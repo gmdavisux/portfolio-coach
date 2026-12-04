@@ -1,0 +1,44 @@
+{
+  "home": {
+    "name": "Dana Reyes",
+    "whatWho": "I help small hardware companies turn rough product ideas into designs that are ready for users and for manufacturing.",
+    "siteName": "Reyes Product Studio",
+    "subhead": "Industrial design consulting, from first sketch to factory-ready files.",
+    "wantedClients": "Tool makers, outdoor gear brands, and small medical-device teams.",
+    "heroImage": "photo of me at the workbench with foam models"
+  },
+  "about": {
+    "whoYou": "I am an independent industrial designer. I join a team for one product, do the design work end to end, and hand over files a factory can use.",
+    "whoHelp": "Small and mid-size hardware companies, usually 5 to 200 people, without an in-house designer.",
+    "services": "research with users, concept sketches, CAD, 3D-printed prototypes, design for manufacturing reviews, vendor-ready files",
+    "background": "Twelve years, first at a consumer electronics design firm and then on my own since 2019.",
+    "namedCredential": "BID, Industrial Design, Syracuse University",
+    "photo": "headshot in the studio",
+    "tools": "SolidWorks, KeyShot, Fusion 360",
+    "personalLine": "I keep a drawer of broken tools that clients have sent me as \"the problem.\""
+  },
+  "caseStudy": {
+    "projectName": "Pocket Loop",
+    "client": "Helion Tools, a maker of hand tools for electrical contractors",
+    "problem": "Electricians carried test leads in a loose pouch. The leads knotted between calls, wasted time, and cheaper leads got nicked.",
+    "role": "Lead industrial designer. I did the research, sketches, CAD and prototypes. Helion's engineer handled tooling with their molder.",
+    "outcome": "A flat caddy that clips to a tool bag and holds two leads wound in a figure eight. It went into production in 2024.",
+    "imagesHave": "van packing photos from research, two pages of sketches, a CAD render, a photo of the 3D-printed prototype on a tool bag, the production part",
+    "yearDuration": "2024, about 14 weeks",
+    "constraints": "Had to be one molded part plus a clip, work with gloves on, and fit the existing tool bag.",
+    "research": "Interviewed eight field electricians and photographed how they packed their vans.",
+    "concepts": "Three directions: a reel, a comb, and a flat caddy. The caddy won because it could be emptied with a glove on.",
+    "cad": "Built the caddy in SolidWorks and printed three rounds of prototypes. The second round showed the lead slots were too tight in cold weather.",
+    "dfm": "Reduced it to one part plus a clip by moving the hinge into a living hinge.",
+    "results": "",
+    "testimonial": "",
+    "private": "Do not show the internal cost sheet."
+  },
+  "contact": {
+    "email": "hello@example.com",
+    "location": "Rochester, New York",
+    "links": "https://www.linkedin.com/in/example",
+    "resume": "",
+    "howStart": "Most projects start with a one-hour call and a short written proposal. Booking work for next quarter."
+  }
+}

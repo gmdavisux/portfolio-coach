@@ -13,6 +13,7 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-body a,.pc-content a{color:var(--pc-accent)}
 .pc-figure{margin:1.5rem 0}
 .pc-hero-figure{margin-top:2rem}
+.pc-hero-figure img{width:100%;max-height:560px;object-fit:cover}
 .pc-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:.5rem;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
 .pc-placeholder-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--pc-accent)}
 .pc-card{color:inherit;transition:transform .15s ease,box-shadow .15s ease}

@@ -10,6 +10,8 @@ export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/
 export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
 export const BOOTSTRAP_JS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js';
 export const BOOTSTRAP_JS_SRI = 'sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz';
+/** Lets the site be browsed straight from an unzipped folder: folder links get index.html added. */
+const FILE_LINK_SHIM = `<script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>`;
 export const MANIFEST_PATH = 'portfolio-coach.json';
 
 export interface RenderOptions {
@@ -131,6 +133,7 @@ ${main}
     </div>
   </footer>
   <script src="${BOOTSTRAP_JS}" integrity="${BOOTSTRAP_JS_SRI}" crossorigin="anonymous"></script>
+  ${FILE_LINK_SHIM}
 </body>
 </html>
 `;

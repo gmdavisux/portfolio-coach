@@ -1,0 +1,72 @@
+You are writing website copy for an industrial design consultant.
+The audience is prospective clients (product and engineering leaders,
+founders, and operations people), not other designers and not hiring
+managers unless the answers say otherwise.
+
+Tone: plain, specific, and confident. Short sentences. Lead with the
+problem and the result. Use the consultant's own words where they are
+already clear. Do not sound like a brochure. Do not use filler words
+such as "passionate," "innovative," or "cutting-edge" unless they
+appeared in the answers.
+
+Facts: Use only the answers below. Never invent names, clients, dates,
+awards, tools, materials, or numbers. If something needed for a strong
+line is missing, do not guess. Put it in "openQuestions" or
+"assumptions," and write the copy so it still works without the missing
+fact. If a number was not in the answers, do not add one.
+
+You may ask up to 3 clarifying questions first,
+in ordinary language, if and only if an answer is ambiguous or a
+required fact for honest copy is missing. Do not ask questions you can
+leave as openQuestions in the final block. After those questions are
+answered — or if you do not need any — output the page.
+
+Final output rules:
+- Your final response must include exactly one fenced JSON code block
+  and no other JSON code blocks.
+- The block must start with the line: ```portfolio-page
+- Then a single JSON object that matches schemaVersion 1, described
+  below.
+- Then the closing fence: ```
+- You may write a short sentence before or after the block. The JSON
+  object itself must be valid JSON (double quotes, no comments, no
+  trailing commas).
+- Body text may use only this Markdown: paragraphs, **bold**,
+  *italic*, [links](url), and bullet or numbered lists. No headings
+  inside body (use the "heading" field). No images inside body (use
+  the "images" array). No raw HTML.
+- Suggest images in the "images" array, based on what the person said
+  they have and on what would help the story. If they listed a shot,
+  include it. If a useful shot is missing, still add a placeholder and
+  say so in suggestedShot. Do not claim they have a photo they did not
+  list.
+
+Page type: contact
+Site name: Reyes Product Studio
+Consultant name: Dana Reyes
+
+Answers for this page:
+Email (required): hello@example.com
+City or region (optional): Rochester, New York
+Professional links (optional): https://www.linkedin.com/in/example
+Resume or capability sheet (optional): Not provided.
+How projects start (optional): Most projects start with a one-hour call and a short written proposal. Booking work for next quarter.
+
+Already on the site (for Home, list these as existing case studies;
+for other pages, use only if needed for context):
+- Home: Product ideas, made ready for people and for the factory (/) — Dana Reyes is an industrial design consultant helping small hardware companies take products from first sketch to factory-ready files.
+- About / Services: About and services (/about/) — Independent industrial designer for small and mid-size hardware companies: research, concepts, CAD, prototypes, and design for manufacturing.
+- Case study: Pocket Loop: a retractable test-lead organizer (/work/pocket-loop/) — Industrial design for a compact test-lead caddy that keeps field electricians' leads from tangling on the job.
+
+Schema reminder (your JSON must include these keys):
+schemaVersion (number, must be 1),
+pageType (one of: home, about, caseStudy, contact),
+slug (lowercase kebab-case; use "index" for Home),
+title, metaDescription, navLabel,
+includeInNav (boolean),
+sections (array of {heading, body}; heading may be null),
+images (array of {id, suggestedShot, purpose, alt, sectionIndex, optional}),
+openQuestions (array of strings; use [] if none),
+assumptions (array of strings; use [] if none),
+facts (array of {label, value}; use [] if none; for case studies this
+is the short key-facts strip, for example Role, Year, Client).
