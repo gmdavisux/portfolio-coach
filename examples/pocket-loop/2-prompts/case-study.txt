@@ -46,6 +46,11 @@ Final output rules:
   in "description" (or in "alt" / "suggestedShot").
 - "pageType" must be exactly one of: "home", "about", "caseStudy",
   "contact" (those spellings; not "Case Study" or "About / Services").
+- "title" is the page headline only. Do not put the site name, the
+  consultant's name, the client, or "Case study" in it, and do not use
+  "|" in it. Put a short detail line (for example client, project type,
+  year) in the optional "subtitle" field instead. The site name is added
+  to the browser tab automatically.
 
 Page type: caseStudy
 Site name: Reyes Product Studio
@@ -77,10 +82,11 @@ Schema reminder (your JSON must include these keys):
 schemaVersion (number, must be 1),
 pageType (exactly one of: "home", "about", "caseStudy", "contact"),
 slug (lowercase kebab-case; use "index" for Home),
-title, metaDescription, navLabel,
+title (the headline alone), metaDescription, navLabel,
+subtitle (optional: one short line shown smaller under the headline),
 includeInNav (boolean),
-sections (array of {heading, body, width}; heading may be null; width is
-  optional, see "Layout" below),
+sections (array of {heading, body, width, newRow}; heading may be null;
+  width and newRow are optional, see "Layout" below),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
@@ -91,7 +97,8 @@ images (array, may be empty). Each image is an object with:
     "gallery" = one of several images shown together.
     Never write a sentence here.),
   description (optional string: any notes or paragraph about the shot),
-  width (optional: "full", "half", or "third"; see "Layout" below),
+  width (optional: a whole number of columns from 1 to 12; see "Layout"),
+  newRow (optional boolean; see "Layout"),
   alt (alt text, written as if the image is present),
   sectionIndex (integer, which section it belongs with, starting at 0),
   optional (boolean),
@@ -100,11 +107,14 @@ assumptions (array of strings; use [] if none),
 facts (array of {label, value}; use [] if none; for case studies this
 is the short key-facts strip, for example Role, Year, Client).
 
-Layout (optional): each section and each image may carry a "width" of
-exactly "full", "half", or "third". Blocks that follow each other fill a
-row side by side on desktop (two halves, or three thirds), and stack on
-phones. Leave "width" out unless you are suggesting a side-by-side layout,
-for example two short sections as "half". Hero images are always full.
+Layout (optional): the page uses a 12-column grid on desktop. Each section
+and each image may carry a "width": a whole number of columns from 1 to
+12 (12 = full width, 6 = half, 4 = a third, 8 = two thirds, 3 = a
+quarter, 9 = three quarters). Blocks that follow each other share a row
+while their widths add up to 12 or less (for example 4 then 8, or 6 then
+6), and stack on phones. Add "newRow": true to make a block start a new
+row even if it would fit. Leave both out unless you are suggesting a
+side-by-side layout. Hero images are always full width.
 
 Example of one image object (copy this shape):
 {

@@ -1,14 +1,16 @@
 import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired } from '../core/questions.ts';
-import { buildPrompt } from '../core/prompt.ts';
+import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback } from '../core/extract.ts';
 import { buildSite, renderPage } from '../core/render.ts';
 import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { WIDTHS, WIDTH_LABEL, imageWidth, type BlockRef } from '../core/blocks.ts';
-import { isLedeSection, setBlockWidth, setFactField, setImageField, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
-import type { ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject, Width } from '../core/types.ts';
+import { COMMON_WIDTHS, OTHER_WIDTHS, imageWidth, sectionWidth, type BlockRef } from '../core/blocks.ts';
+import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
+import { migrateProject } from '../core/migrate.ts';
+import { isLedeSection, setBlockNewRow, setBlockWidth, setFactField, setImageField, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
+import type { ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject } from '../core/types.ts';
 import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 
 // ---------------- state ----------------
@@ -28,14 +30,15 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'edit', label: '3 Edit' },
 ];
 
-let project: SiteProject = loadProject() ?? blank();
+let project: SiteProject = migrateProject(loadProject() ?? blank());
 let images: Record<string, ImageFile> = {}; // key: draftId/imageId
 let view: string = project.pages[0].id; // a draft id, or "publish"
 let tab: Tab = 'build';
 let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
-const results: Record<string, { errors: string[]; warnings: string[]; kept?: boolean }> = {};
+interface CheckResult { errors: string[]; warnings: string[]; kept?: boolean; merged?: number }
+const results: Record<string, CheckResult> = {};
 const objectUrls: Record<string, string> = {};
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
@@ -43,6 +46,12 @@ const PHONE_W = 390;
 const PREVIEW_H = 720;
 
 const persist = () => saveProject(project);
+/** Answers are read-only once the AI has written the page, until the user unlocks them. */
+const locked = (d: PageDraft) => !!d.content && !d.answersUnlocked;
+function siteNames(): string[] {
+  const home = project.pages.find((p) => p.pageType === 'home');
+  return [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
+}
 const current = () => project.pages.find((p) => p.id === view);
 const app = document.getElementById('app')!;
 
@@ -65,6 +74,7 @@ function pageName(d: PageDraft): string {
 }
 
 function status(d: PageDraft): { cls: string; text: string } {
+  if (d.content && changedAnswers(d).length) return { cls: 'mid', text: 'Answers changed' };
   if (d.content) return { cls: 'done', text: d.manualEdits ? 'Page ready (edited)' : 'Page ready' };
   if (missingRequired(d.pageType, d.answers).length) return { cls: 'todo', text: 'Answer questions' };
   return { cls: 'mid', text: 'Prompt ready' };
@@ -146,38 +156,91 @@ function buildPanel(d: PageDraft): string {
 
   <section class="step">
     <h2><span class="num">1</span> Answer the questions</h2>
-    <form class="questions" data-form="${d.id}">
+    ${locked(d) ? `<div class="notice lock-note" data-testid="answers-locked">
+      <strong>Answers are locked.</strong> The AI has written this page from them, so they stay put to match it.
+      To change an answer, unlock them, edit, then use <em>Revise with AI</em> below. Changes you made to the page by hand are kept.
+      <div class="row"><button type="button" class="ghost small" data-act="unlock" data-testid="unlock-answers">Unlock answers</button></div></div>` : ''}
+    <div data-slot="stale">${staleNotice(d)}</div>
+    <form class="questions${locked(d) ? ' locked' : ''}" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
           <span class="qtext">${esc(q.text)} <span class="${q.required ? 'req' : 'opt'}">${q.required ? 'Required' : 'Optional'}</span></span>
           ${q.multiline
-            ? `<textarea name="${q.id}" rows="3">${esc(d.answers[q.id] ?? '')}</textarea>`
-            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}">`}
+            ? `<textarea name="${q.id}" rows="3"${locked(d) ? ' readonly' : ''}>${esc(d.answers[q.id] ?? '')}</textarea>`
+            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${locked(d) ? ' readonly' : ''}>`}
         </label>`).join('')}
     </form>
   </section>
 
-  <section class="step">
+  ${d.content ? reviseStep(d) : `<section class="step">
     <h2><span class="num">2</span> Copy the prompt into any AI</h2>
     <p>Paste it into ChatGPT, Grok, Claude, or any chat AI. It may ask up to three questions first; answer them in that chat.</p>
     <div data-slot="prompt">${promptBlock(d, missing.map((q) => q.label))}</div>
-  </section>
+  </section>`}
 
   <section class="step">
-    <h2><span class="num">3</span> Paste the AI's reply here</h2>
-    <p>Paste the whole reply (chatter is fine). The app finds the <code>portfolio-page</code> block and checks it.</p>
-    ${d.manualEdits ? '<div class="notice">You have edited this page by hand. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
+    <h2><span class="num">3</span> ${d.content ? 'Paste the revised reply here' : "Paste the AI's reply here"}</h2>
+    <p>Paste the whole reply (chatter is fine). The app finds the <code>portfolio-page</code> block and checks it.
+    ${d.content ? 'Anything you changed by hand stays as you left it; everything else is updated from the reply. If the AI also changed something you edited, you get to choose.' : ''}</p>
+    ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">You edited this page by hand before this version of the app tracked edits. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
     <textarea data-reply="${d.id}" rows="8" placeholder="Paste the AI's reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
     <div class="row">
-      <button data-act="check" data-testid="check">Check reply and build page</button>
+      <button data-act="check" data-testid="check">${d.content ? 'Check reply and update page' : 'Check reply and build page'}</button>
       ${d.content ? '<button data-act="clear-content" class="ghost">Remove page copy</button>' : ''}
     </div>
     ${res ? resultBlock(res) : ''}
+    ${conflictsBlock(d)}
     ${d.content ? `<div class="row"><button data-tab-go="preview" data-testid="open-preview">Open the preview &rarr;</button><button data-tab-go="edit" class="ghost">Edit text and images</button></div>` : ''}
     ${d.content ? aiNotes(d) : ''}
   </section>
 
   ${d.pageType === 'caseStudy' ? '<p><button data-act="remove-case" class="danger ghost">Remove this case study</button></p>' : ''}`;
+}
+
+/** Shown when answers changed after the page was written. */
+function staleNotice(d: PageDraft, withButton = true): string {
+  if (!d.content) return '';
+  const n = changedAnswers(d).length;
+  if (!n) return '';
+  return `<div class="notice stale" data-testid="stale">You changed ${n === 1 ? 'an answer' : `${n} answers`} since the AI wrote this page, so the page may be out of date.
+    ${withButton ? '<button type="button" class="small" data-act="goto-revise">Revise with AI</button>' : 'Use <em>Revise with AI</em> below to update it.'}</div>`;
+}
+
+function reviseStep(d: PageDraft): string {
+  return `<section class="step" id="revise">
+    <h2><span class="num">2</span> Revise with AI</h2>
+    <p>Want the AI to improve this page or catch up with changed answers? Say what you want (optional), copy the prompt, and paste it into the same chat or a new one.
+    It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.</p>
+    <label class="q"><span class="qtext">What should change? <span class="opt">Optional</span></span>
+      <textarea data-revise-notes rows="3" data-testid="revise-notes" placeholder="For example: make the intro shorter, or mention the patent.">${esc(d.reviseNotes ?? '')}</textarea></label>
+    <textarea readonly rows="10" class="prompt" data-testid="revise-prompt" id="revise-prompt">${esc(buildRevisePrompt(d, project))}</textarea>
+    <div class="row"><button data-act="copy" data-copy-from="#revise-prompt" data-testid="copy-revise">Copy revise prompt</button><span class="copied" aria-live="polite"></span></div>
+    <details class="orig"><summary>The original prompt (starts the page from scratch)</summary>
+      <div data-slot="prompt">${promptBlock(d, missingRequired(d.pageType, d.answers).map((q) => q.label))}</div></details>
+  </section>`;
+}
+
+const showVal = (path: string, v: unknown) => { const s = displayValue(path, v); return s ? esc(s) : '<em>(empty)</em>'; };
+
+function conflictsBlock(d: PageDraft): string {
+  const cs = d.conflicts ?? [];
+  if (!cs.length) return '';
+  return `<div class="conflicts" data-testid="conflicts">
+    <strong>The AI suggested changes to ${cs.length === 1 ? 'a field' : `${cs.length} fields`} you edited by hand.</strong>
+    <p>Your version is on the page now. Choose which to keep for each one.</p>
+    <div class="row"><button type="button" class="small" data-act="keep-all" data-testid="keep-all">Keep all mine</button>
+      <button type="button" class="ghost small" data-act="take-all" data-testid="take-all">Use all of the AI's</button></div>
+    <ol>${cs.map((c, i) => `<li data-testid="conflict-${i}"><div class="clabel">${esc(c.label)}</div>
+      <div class="cvals"><div><span>Yours</span><p>${showVal(c.path, c.mine)}</p></div><div><span>AI's</span><p>${showVal(c.path, c.ai)}</p></div></div>
+      <div class="row"><button type="button" class="small" data-conflict-keep="${i}">Keep mine</button>
+        <button type="button" class="ghost small" data-conflict-take="${i}">Use AI's</button></div></li>`).join('')}</ol></div>`;
+}
+
+/** Small banner for the Preview and Edit tabs. */
+function reviseBar(d: PageDraft): string {
+  const stale = changedAnswers(d).length > 0;
+  return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
+    <button type="button" class="small${stale ? '' : ' ghost'}" data-act="goto-revise" data-testid="goto-revise">Revise with AI</button></div>`;
 }
 
 function promptBlock(d: PageDraft, missing: string[]): string {
@@ -188,12 +251,14 @@ function promptBlock(d: PageDraft, missing: string[]): string {
     <div class="row"><button data-act="copy" data-testid="copy">Copy prompt</button><span class="copied" aria-live="polite"></span></div>`;
 }
 
-function resultBlock(r: { errors: string[]; warnings: string[]; kept?: boolean }): string {
+function resultBlock(r: CheckResult): string {
   const head = r.kept
     ? '<div class="notice" data-testid="kept">Kept your manual edits. The new reply was not applied.</div>'
     : r.errors.length
       ? `<div class="errors" data-testid="errors"><strong>The reply needs fixing:</strong><ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`
-      : '<div class="ok" data-testid="ok">Looks good. The page is built.</div>';
+      : r.merged !== undefined
+        ? `<div class="ok" data-testid="ok">Page updated.${r.merged ? ` Kept ${r.merged === 1 ? 'the field' : `all ${r.merged} fields`} you edited by hand.` : ''}</div>`
+        : '<div class="ok" data-testid="ok">Looks good. The page is built.</div>';
   return `${head}
   ${r.warnings.length ? `<div class="warnings"><strong>Heads up:</strong><ul>${r.warnings.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}`;
 }
@@ -208,7 +273,8 @@ function aiNotes(d: PageDraft): string {
 function previewPanel(d: PageDraft): string {
   const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
   return `
-  <p class="lead">Click any text to edit it right here. Hover over a block (or Tab to it) to choose its width: <strong>Full</strong>, <strong>Half</strong> or <strong>Third</strong>. Blocks that follow each other share a row on desktop. Changes save automatically.</p>
+  ${reviseBar(d)}
+  <p class="lead">Click any text to edit it right here. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…) or make it start a <strong>New row</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. Changes save automatically.</p>
   ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes can be replaced with your photos in the Edit tab.</div>' : ''}
   <div class="row view-toggle" role="group" aria-label="Preview size">
     <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
@@ -243,7 +309,7 @@ function fitPreview(): void {
 }
 window.addEventListener('resize', fitPreview);
 
-const SINGLE_LINE = new Set(['title', 'heading', 'fact-label', 'fact-value']);
+const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value']);
 
 /** Make the preview iframe editable and send its edits into the page data. */
 function wirePreview(frame: HTMLIFrameElement): void {
@@ -272,6 +338,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const f = Number(el.dataset.pcFact);
     switch (el.dataset.pcField) {
       case 'title': return c.title;
+      case 'subtitle': return c.subtitle ?? '';
       case 'heading': return c.sections[i]?.heading ?? '';
       case 'body': return c.sections[i]?.body ?? '';
       case 'fact-label': return c.facts[f]?.label ?? '';
@@ -285,6 +352,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     let res: EditResult;
     switch (el.dataset.pcField) {
       case 'title': res = setPageField(c, 'title', v); break;
+      case 'subtitle': res = setPageField(c, 'subtitle', v); break;
       case 'heading': res = setSectionField(c, i, 'heading', v); break;
       case 'body': res = setSectionField(c, i, 'body', v); break;
       case 'fact-label': res = setFactField(c, f, 'label', v); break;
@@ -332,22 +400,32 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (SINGLE_LINE.has(el.dataset.pcField!)) text = text.replace(/\s*\n\s*/g, ' ');
     doc.execCommand('insertText', false, text);
   });
-  doc.addEventListener('click', (e) => {
-    const target = e.target as Element;
-    if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
-    const btn = target.closest<HTMLElement>('[data-pc-width]');
-    const blk = btn?.closest<HTMLElement>('[data-pc-block]');
-    if (!btn || !blk) return;
-    const w = btn.dataset.pcWidth as Width;
-    const ref: BlockRef = blk.dataset.pcBlock === 'text'
-      ? { kind: 'text', sectionIndex: Number(blk.dataset.pcSection) }
-      : { kind: 'image', imageIndex: Number(blk.dataset.pcImage) };
-    const res = setBlockWidth(content(), ref, w);
+  const blockOf = (el: Element | null) => el?.closest<HTMLElement>('[data-pc-block]') ?? null;
+  const refOf = (blk: HTMLElement): BlockRef => blk.dataset.pcBlock === 'text'
+    ? { kind: 'text', sectionIndex: Number(blk.dataset.pcSection) }
+    : { kind: 'image', imageIndex: Number(blk.dataset.pcImage) };
+  const blockSel = (blk: HTMLElement) =>
+    `[data-pc-block="${blk.dataset.pcBlock}"][${blk.dataset.pcBlock === 'text' ? `data-pc-section="${blk.dataset.pcSection}"` : `data-pc-image="${blk.dataset.pcImage}"`}]`;
+  const relayout = (res: EditResult, refocus: string) => {
     if (res.error) return;
     commitContent(res.page);
     previewScroll = win.scrollY;
-    previewRefocus = `[data-pc-block="${blk.dataset.pcBlock}"][${blk.dataset.pcBlock === 'text' ? `data-pc-section="${blk.dataset.pcSection}"` : `data-pc-image="${blk.dataset.pcImage}"`}] [data-pc-width="${w}"]`;
+    previewRefocus = refocus;
     frame.srcdoc = previewHtml(current()!);
+  };
+  doc.addEventListener('click', (e) => {
+    const target = e.target as Element;
+    if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
+    const btn = target.closest<HTMLElement>('[data-pc-newrow]');
+    const blk = blockOf(btn);
+    if (!btn || !blk) return;
+    relayout(setBlockNewRow(content(), refOf(blk), btn.getAttribute('aria-pressed') !== 'true'), `${blockSel(blk)} [data-pc-newrow]`);
+  });
+  doc.addEventListener('change', (e) => {
+    const sel = (e.target as Element).closest<HTMLSelectElement>('select[data-pc-width]');
+    const blk = blockOf(sel);
+    if (!sel || !blk) return;
+    relayout(setBlockWidth(content(), refOf(blk), Number(sel.value)), `${blockSel(blk)} [data-pc-width]`);
   });
 }
 
@@ -355,7 +433,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
 function commitContent(page: PortfolioPageV1): void {
   const d = current();
   if (!d) return;
+  const changed = d.content ? changedPaths(d.content, page) : [];
   d.content = page;
+  d.editedFields = addEdited(d.editedFields, changed);
   d.manualEdits = true;
   persist();
   const btn = app.querySelector(`[data-go="${d.id}"]`);
@@ -369,23 +449,42 @@ function commitContent(page: PortfolioPageV1): void {
 }
 
 // ---------- tab 3: edit ----------
-function widthSelect(key: string, label: string, value: Width): string {
-  return `<label class="widthsel"><span>Width on desktop</span>
-    <select data-edit-width="${key}" aria-label="Width on desktop: ${esc(label)}" data-testid="width-${key.replace(':', '-')}">
-    ${WIDTHS.map((w) => `<option value="${w}" ${w === value ? 'selected' : ''}>${WIDTH_LABEL[w]}</option>`).join('')}</select></label>`;
+function widthSelect(key: string, label: string, value: number, newRow: boolean): string {
+  const opt = ([c, l]: [number, string]) => `<option value="${c}" ${c === value ? 'selected' : ''}>${l}</option>`;
+  const id = key.replace(':', '-');
+  return `<div class="widthsel"><label><span>Width on desktop</span>
+    <select data-edit-width="${key}" aria-label="Width on desktop: ${esc(label)}" data-testid="width-${id}">
+    <optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>
+    <optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>
+    <label class="check"><input type="checkbox" data-edit-newrow="${key}" data-testid="newrow-${id}" ${newRow ? 'checked' : ''}> Start a new row</label></div>`;
 }
+/** The tracked field path for an edit-tab key such as "section:2:body". */
+function keyPath(c: PortfolioPageV1, key: string): string {
+  const [kind, a, b] = key.split(':');
+  if (kind === 'page') return a;
+  if (kind === 'section') return `sections.${a}.${b}`;
+  if (kind === 'fact') return `facts.${a}.${b}`;
+  return `images.${c.images[Number(a)]?.id}.${b}`;
+}
+let editedNow: Set<string> = new Set();
+let editPage: PortfolioPageV1 | null = null;
+const editedTag = (key: string) => editPage && editedNow.has(keyPath(editPage, key)) ? ' <span class="edited-tag" title="The AI will leave this alone when you revise">Edited by you</span>' : '';
 const field = (key: string, label: string, value: string, multiline = false, rows = 4) => `
-  <label class="q"><span class="qtext">${esc(label)}</span>
+  <label class="q"><span class="qtext">${esc(label)}${editedTag(key)}</span>
   ${multiline
     ? `<textarea data-edit="${key}" rows="${rows}" data-testid="edit-${key.replaceAll(':', '-')}">${esc(value)}</textarea>`
     : `<input data-edit="${key}" value="${esc(value)}" data-testid="edit-${key.replaceAll(':', '-')}">`}
   <small class="field-error" data-err-for="${key}" role="alert"></small></label>`;
 
 function editPanel(d: PageDraft, c: PortfolioPageV1): string {
+  editedNow = new Set(d.editedFields ?? []);
+  editPage = c;
   return `
-  <p class="lead">Change any text, swap images, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab.</p>
+  ${reviseBar(d)}
+  <p class="lead">Change any text, swap images, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
   <section class="step"><h2>Page</h2>
-    ${field('page:title', 'Page title (also the browser tab title)', c.title)}
+    ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
+    ${field('page:subtitle', 'Line under the headline (optional: client, project type, year)', c.subtitle ?? '')}
     ${field('page:navLabel', 'Menu label', c.navLabel)}
     ${field('page:metaDescription', 'Search and link-preview description', c.metaDescription, true, 2)}
     ${field('page:slug', 'Web address name (slug)', c.slug)}
@@ -400,7 +499,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
         <h3>${lede ? 'Intro (shown at the top of the page)' : `Section ${i + 1}`}</h3>
         ${lede ? '' : field(`section:${i}:heading`, 'Heading', s.heading ?? '')}
         ${field(`section:${i}:body`, 'Text (Markdown: **bold**, *italic*, - bullets, [links](https://…))', s.body, true, 5)}
-        ${lede ? '' : widthSelect(`text:${i}`, `section ${i + 1}`, s.width ?? 'full')}
+        ${lede ? '' : widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s), !!s.newRow)}
       </div>`;
     }).join('')}
   </section>
@@ -418,7 +517,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
           ${field(`image:${i}:suggestedShot`, 'Suggested shot (shown on the placeholder)', im.suggestedShot)}
           ${field(`image:${i}:alt`, 'Alt text', im.alt)}
           ${field(`image:${i}:description`, 'Notes / description (not shown on the page)', im.description ?? '', true, 2)}
-          ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im))}
+          ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im), !!im.newRow)}
         </div></div>`;
     }).join('')}
   </section>`;
@@ -442,6 +541,7 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
     case 'page': {
       const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
       res = setPageField(c, a as 'title', value, { takenSlugs: taken });
+      if (!res.error && a === 'subtitle') { commitContent(res.page); return undefined; }
       break;
     }
     case 'section': res = setSectionField(c, Number(a), b as 'heading' | 'body', String(value)); break;
@@ -506,6 +606,11 @@ app.addEventListener('input', (e) => {
   } else if (el.dataset.reply && d) {
     d.rawReply = el.value;
     persist();
+  } else if (el.dataset.reviseNotes !== undefined && d?.content) {
+    d.reviseNotes = el.value;
+    persist();
+    const ta = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
+    if (ta) ta.value = buildRevisePrompt(d, project);
   } else if (el.dataset.edit && d?.content && el.type !== 'checkbox') {
     const err = applyEditKey(d, el.dataset.edit, el.value);
     const out = app.querySelector<HTMLElement>(`[data-err-for="${el.dataset.edit}"]`);
@@ -534,7 +639,12 @@ app.addEventListener('change', async (e) => {
   } else if (el.dataset.editWidth && d?.content) {
     const [kind, idx] = el.dataset.editWidth.split(':');
     const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
-    const res = setBlockWidth(d.content, ref, el.value as Width);
+    const res = setBlockWidth(d.content, ref, Number(el.value));
+    if (!res.error) commitContent(res.page);
+  } else if (el.dataset.editNewrow && d?.content) {
+    const [kind, idx] = el.dataset.editNewrow.split(':');
+    const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
+    const res = setBlockNewRow(d.content, ref, el.checked);
     if (!res.error) commitContent(res.page);
   } else if (el.dataset.edit && d?.content && el.type === 'checkbox') {
     applyEditKey(d, el.dataset.edit, el.checked);
@@ -555,6 +665,10 @@ function savePublishFields(): void {
 }
 
 function refreshPromptAndNav(d: PageDraft): void {
+  const stale = app.querySelector('[data-slot=stale]');
+  if (stale) stale.innerHTML = staleNotice(d);
+  const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
+  if (rp && d.content) rp.value = buildRevisePrompt(d, project);
   const slot = app.querySelector('[data-slot=prompt]');
   const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
   if (slot) {
@@ -607,10 +721,24 @@ app.addEventListener('click', async (e) => {
     return;
   }
   const d = current();
+  if (d?.content && (el.dataset.conflictKeep || el.dataset.conflictTake)) {
+    const i = Number(el.dataset.conflictKeep ?? el.dataset.conflictTake);
+    const c = d.conflicts?.[i];
+    if (!c) return;
+    if (el.dataset.conflictTake) {
+      const r = takeAi(d.content, d.editedFields ?? [], c);
+      d.content = r.page;
+      d.editedFields = r.edited;
+    }
+    d.conflicts = d.conflicts!.filter((_, j) => j !== i);
+    persist();
+    renderKeepScroll();
+    return;
+  }
   switch (el.dataset.act) {
     case 'example': {
       if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
-      project = exampleProject();
+      project = migrateProject(exampleProject());
       const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
       cs.rawReply = EXAMPLE_REPLIES.caseStudy;
       images = {};
@@ -650,14 +778,44 @@ app.addEventListener('click', async (e) => {
       tab = 'build';
       render();
       break;
+    case 'unlock':
+      if (!d) return;
+      d.answersUnlocked = true;
+      persist();
+      renderKeepScroll();
+      app.querySelector<HTMLElement>('[data-form] input, [data-form] textarea')?.focus();
+      break;
+    case 'goto-revise':
+      tab = 'build';
+      render();
+      document.getElementById('revise')?.scrollIntoView();
+      app.querySelector<HTMLElement>('[data-revise-notes]')?.focus();
+      break;
+    case 'keep-all':
+      if (d) { d.conflicts = []; persist(); renderKeepScroll(); }
+      break;
+    case 'take-all':
+      if (d?.content) {
+        for (const c of d.conflicts ?? []) {
+          const r = takeAi(d.content!, d.editedFields ?? [], c);
+          d.content = r.page;
+          d.editedFields = r.edited;
+        }
+        d.conflicts = [];
+        d.manualEdits = (d.editedFields ?? []).length > 0;
+        persist();
+        renderKeepScroll();
+      }
+      break;
     case 'copy': {
-      const ta = app.querySelector<HTMLTextAreaElement>('textarea.prompt')!;
+      const ta = (el.dataset.copyFrom ? app.querySelector<HTMLTextAreaElement>(el.dataset.copyFrom) : null)
+        ?? el.closest('section, details')!.querySelector<HTMLTextAreaElement>('textarea.prompt')!;
       let ok = false;
       try { await navigator.clipboard.writeText(ta.value); ok = true; } catch {
         ta.select();
         ok = document.execCommand('copy');
       }
-      app.querySelector('.copied')!.textContent = ok ? 'Copied! Now paste it into your AI.' : 'Select the text and copy it by hand.';
+      el.parentElement!.querySelector('.copied')!.textContent = ok ? 'Copied! Now paste it into your AI.' : 'Select the text and copy it by hand.';
       break;
     }
     case 'check': {
@@ -665,15 +823,29 @@ app.addEventListener('click', async (e) => {
       const reply = app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value;
       d.rawReply = reply;
       const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
-      const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken });
+      const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
       results[d.id] = { errors: r.ok ? [] : r.errors, warnings: r.warnings };
       if (r.ok) {
-        if (d.content && d.manualEdits &&
-          !confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
-          results[d.id] = { errors: [], warnings: [], kept: true };
+        const accept = () => { d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false; d.reviseNotes = ''; };
+        if (d.content && d.manualEdits && !d.editedFields) {
+          // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
+          if (!confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
+            results[d.id] = { errors: [], warnings: [], kept: true };
+          } else {
+            d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+          }
+        } else if (d.content) {
+          const m = mergeRevision(d.content, r.page, d.editedFields ?? []);
+          d.content = m.page;
+          d.editedFields = m.edited;
+          d.conflicts = m.conflicts;
+          d.manualEdits = m.edited.length > 0;
+          if (m.dropped.length)
+            r.warnings.push(`The new reply no longer has ${m.dropped.length === 1 ? 'a part' : 'some parts'} you had edited (${m.dropped.map((x) => x.label).join('; ')}), so ${m.dropped.length === 1 ? 'that edit was' : 'those edits were'} dropped.`);
+          results[d.id] = { errors: [], warnings: r.warnings, merged: m.edited.length };
+          accept();
         } else {
-          d.content = r.page;
-          d.manualEdits = false;
+          d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
         }
       }
       persist();
@@ -681,7 +853,10 @@ app.addEventListener('click', async (e) => {
       break;
     }
     case 'clear-content':
-      if (d) { d.content = undefined; d.manualEdits = false; delete results[d.id]; tab = 'build'; persist(); render(); }
+      if (d) {
+        d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined;
+        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id]; tab = 'build'; persist(); render();
+      }
       break;
     case 'zip': {
       ensureSiteUrl();

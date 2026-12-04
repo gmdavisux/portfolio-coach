@@ -65,7 +65,8 @@ try {
   assert(prompt.includes('Measurable results (optional): Not provided.'), 'prompt marks skipped optional answers');
   assert(prompt.includes('Consultant name: Dana Reyes'), 'prompt picks up the Home answers');
   assert(!/\{\{\w+\}\}/.test(prompt), 'prompt has no unfilled placeholders');
-  assert(/Layout \(optional\)[\s\S]*"half"/.test(prompt), 'prompt mentions optional width');
+  assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12[\s\S]*"newRow": true/.test(prompt), 'prompt explains 12-column widths and row breaks');
+  assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
   step('answers produce the prompt');
 
   await page.getByTestId('copy').click();
@@ -98,6 +99,10 @@ try {
   assert(await page.getByText('The AI assumed').isVisible(), 'assumptions are shown before publishing');
   assert(!(await page.getByTestId('tab-preview').isDisabled()) && !(await page.getByTestId('tab-edit').isDisabled()), 'tabs enabled');
   step('the sample reply validates and enables the tabs');
+  await page.getByTestId('answers-locked').waitFor();
+  assert(await page.locator('[data-form] [name=projectName]').getAttribute('readonly') !== null, 'answers are read-only once the page is built');
+  assert(await page.getByTestId('revise-prompt').isVisible(), 'step 2 becomes Revise with AI');
+  step('answers lock after the reply is accepted; Revise with AI replaces step 2');
 
   // Keyboard: arrow keys move between tabs
   await page.getByTestId('tab-build').focus();
@@ -127,6 +132,9 @@ try {
   await page.getByTestId('tab-preview').click();
   const frame = page.frameLocator('[data-testid=preview]');
   await frame.getByRole('heading', { level: 1 }).filter({ hasText: 'Pocket Loop' }).waitFor();
+  assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop: a retractable test-lead organizer', 'case study h1 is the headline alone');
+  assert((await frame.locator('.pc-subtitle').innerText()) === 'Helion Tools · Product design · 2024', 'details sit in a smaller line under the h1');
+  assert((await frame.locator('.pc-hero').count()) === 0, 'no dark header band on a case study');
   assert(await frame.getByText('Image needed').first().isVisible(), 'placeholders visible in preview');
   assert((await frame.locator('img[alt="Pocket Loop on a bag, edited alt"]').count()) === 1, 'attached hero image with edited alt in preview');
   assert((await frame.locator('.col-lg-6[data-pc-section="1"], .col-lg-6[data-pc-section="2"]').count()) === 2, 'example starts with a 2-column row');
@@ -145,20 +153,30 @@ try {
   await titleEl.press('Enter');
   step('text edited in place in the preview (heading, markdown body, title)');
 
-  // Widths: Preview button for "Made to be molded" (section 4)...
-  await frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width="half"]').click();
-  await frame.locator('.col-lg-6[data-pc-section="4"]').waitFor();
+  // Widths: Preview menu sets "Made to be molded" (section 4) to 1/3...
+  await frame.locator('[data-pc-block="text"][data-pc-section="4"] select[data-pc-width]').selectOption('4');
+  await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
+  step('width set to 1/3 from the preview menu');
+  // ...and a row break before "Approach" (section 2), so it no longer sits beside the problem
+  await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-newrow]').click();
+  await frame.locator('.pc-newrow[data-pc-section="2"]').waitFor();
+  assert(await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-newrow]').getAttribute('aria-pressed') === 'true', 'New row button shows it is on');
+  assert((await frame.locator('.pc-row').filter({ has: frame.locator('[data-pc-section="1"]') }).locator('.pc-block').count()) === 1, 'the problem now has its row to itself');
   await page.screenshot({ path: join(ART, '2-preview.png'), fullPage: true });
-  step('width set from the preview control');
+  step('row break set from the preview');
 
   // ...and the Edit tab select for "Outcome" (section 5); Edit tab shows the preview edits
   await page.getByTestId('tab-edit').click();
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'Edit tab shows the in-preview heading edit');
   assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'Edit tab shows the in-preview body edit');
   assert((await page.getByTestId('edit-page-title').inputValue()) === 'Pocket Loop: edited in place', 'Edit tab shows the title edit');
-  assert((await page.getByTestId('width-text-4').inputValue()) === 'half', 'Edit tab shows the width set in the preview');
-  await page.getByTestId('width-text-5').selectOption('half');
+  assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'Edit tab shows the width set in the preview');
+  assert(await page.getByTestId('newrow-text-2').isChecked(), 'Edit tab shows the row break set in the preview');
+  assert((await page.locator('.edited-tag').count()) >= 3, 'hand-edited fields are tagged "Edited by you"');
+  await page.getByTestId('width-text-5').selectOption('8');
+  await page.getByTestId('newrow-text-3').check();
+  await page.getByTestId('newrow-text-3').uncheck();
   await page.getByTestId('edit-section-3-body').fill('Edited in the **Edit** tab.');
   await page.getByTestId('edit-page-slug').fill('Bad Slug');
   assert((await page.locator('[data-err-for="page:slug"]').innerText()).includes('lowercase'), 'invalid slug is explained, not applied');
@@ -192,10 +210,12 @@ try {
   assert(built.includes('Edited in the <strong>Edit</strong> tab.'), 'built page has the Edit-tab text');
   assert(built.includes('<title>Pocket Loop: edited in place | Reyes Product Studio</title>'), 'built page has the edited title');
   assert(built.includes('alt="Pocket Loop on a bag, edited alt"'), 'built page has the edited alt text');
-  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-block-half">[\s\S]*?Why it mattered[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-block-half">[\s\S]*?<h2>Approach<\/h2>/.test(built), 'built page has a 2-column row (problem + approach)');
-  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-block-half"[^>]*>[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-block-half">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 2-column row set from Preview + Edit');
+  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6 pc-newrow">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: the row break puts Approach on its own row');
+  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
+  assert(/<h1 class="display-6 fw-bold mb-2 pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
+  assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl/.test(built), 'built page has no editing markup');
-  step('download zip: edited text, edited alt, and 2-column rows are in the built site');
+  step('download zip: edited text, edited alt, 1/3 + 2/3 row, row break and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub
   await page.getByTestId('publish').click();
@@ -211,20 +231,16 @@ try {
   await site.waitForURL(/work\/pocket-loop\/(index\.html)?$/);
   assert((await site.title()).startsWith('Pocket Loop: edited in place'), 'case study has its own (edited) title');
   await site.setViewportSize({ width: 1280, height: 900 });
-  const [a, b] = await Promise.all([
-    site.locator('.pc-row').first().locator('.pc-block').nth(0).boundingBox(),
-    site.locator('.pc-row').first().locator('.pc-block').nth(1).boundingBox(),
-  ]);
-  assert(a && b && Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 1, 'the two half-width blocks sit side by side on desktop');
+  const splitRow = site.locator('.pc-row').filter({ has: site.getByRole('heading', { name: 'Made to be molded' }) });
+  const [a, b] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
+  assert(a && b && Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 1, 'the 1/3 and 2/3 blocks sit side by side on desktop');
+  assert(Math.abs(b.width / a.width - 2) < 0.25, `the 2/3 block is about twice as wide as the 1/3 block (${a.width} vs ${b.width})`);
   await site.screenshot({ path: join(ART, '5-site-case-study.png'), fullPage: true });
   await site.setViewportSize({ width: 390, height: 800 });
-  const [m1, m2] = await Promise.all([
-    site.locator('.pc-row').first().locator('.pc-block').nth(0).boundingBox(),
-    site.locator('.pc-row').first().locator('.pc-block').nth(1).boundingBox(),
-  ]);
+  const [m1, m2] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
   assert(m1 && m2 && m2.y > m1.y + m1.height - 1, 'the same blocks stack on a phone');
   await site.close();
-  step('downloaded site: 2 columns on desktop, stacked on a phone');
+  step('downloaded site: 1/3 + 2/3 on desktop, stacked on a phone');
 
   // Edits survive a reload
   await page.reload();
@@ -232,24 +248,56 @@ try {
   await page.getByTestId('nav-caseStudy').click();
   await page.getByTestId('tab-edit').click();
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'edit persisted');
-  assert((await page.getByTestId('width-text-5').inputValue()) === 'half', 'width persisted');
+  assert((await page.getByTestId('width-text-5').inputValue()) === '8', 'width persisted');
+  assert(await page.getByTestId('newrow-text-2').isChecked(), 'row break persisted');
   step('edits and widths are saved in the browser across reloads');
 
-  // Pasting a new reply on an edited page warns first
+  // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
   await page.getByTestId('tab-build').click();
-  acceptDialogs = false;
-  await page.getByTestId('check').click();
-  await page.getByTestId('kept').waitFor();
-  assert(dialogs.some((m) => m.includes('edits you made by hand')), 'overwrite warning was shown');
-  await page.getByTestId('tab-edit').click();
-  assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'declining keeps the edits');
-  await page.getByTestId('tab-build').click();
-  acceptDialogs = true;
+  await page.getByTestId('answers-locked').waitFor();
+  await page.getByTestId('unlock-answers').click();
+  assert(await page.locator('[data-form] [name=outcome]').getAttribute('readonly') === null, 'unlocking makes the answers editable');
+  const outcomeField = page.locator('[data-form] [name=outcome]');
+  const oldOutcome = await outcomeField.inputValue();
+  await outcomeField.fill(oldOutcome + ' It now ships in two colors.');
+  await page.getByTestId('stale').waitFor();
+  assert((await page.getByTestId('stale').innerText()).includes('may be out of date'), 'changing an answer shows a gentle out-of-date notice');
+  await page.getByTestId('revise-notes').fill('Mention the two colors in the outcome.');
+  const revise = await page.getByTestId('revise-prompt').inputValue();
+  assert(revise.includes('"title": "Pocket Loop: edited in place"'), 'revise prompt carries the hand-edited page');
+  assert(/Fields the consultant edited by hand:[\s\S]*Headline \(title\)/.test(revise), 'revise prompt lists hand-edited fields');
+  assert(revise.includes('Now: ' + oldOutcome + ' It now ships in two colors.'), 'revise prompt shows the changed answer');
+  assert(revise.includes('Mention the two colors in the outcome.'), 'revise prompt includes the instructions');
+  await page.getByTestId('copy-revise').click();
+  assert((await page.evaluate(() => navigator.clipboard.readText())) === revise, 'Copy revise prompt puts it on the clipboard');
+  step('unlocked answers, changed one; out-of-date notice and a revise prompt with edits, changes and instructions');
+
+  const aiPage = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
+  aiPage.title = 'Pocket Loop: revised by AI';
+  aiPage.sections[2].body = 'AI revised the approach.';
+  aiPage.metaDescription = 'AI revised description.';
+  const dialogsBefore = dialogs.length;
+  await page.getByTestId('reply').fill('Here you go:\n```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('check').click();
   await page.getByTestId('ok').waitFor();
+  assert(dialogs.length === dialogsBefore, 'no overwrite warning: the reply is merged instead');
+  assert((await page.getByTestId('ok').innerText()).includes('you edited by hand'), 'merge says hand edits were kept');
+  await page.getByTestId('conflicts').waitFor();
+  await page.screenshot({ path: join(ART, '6-revise-conflicts.png'), fullPage: true });
+  const titleConflict = page.locator('[data-testid^="conflict-"]').filter({ hasText: 'Headline' });
+  assert((await titleConflict.innerText()).includes('Pocket Loop: revised by AI'), 'conflict shows the AI\'s headline next to mine');
+  await titleConflict.getByRole('button', { name: "Use AI's" }).click();
+  await page.getByTestId('keep-all').click();
+  assert((await page.getByTestId('conflicts').count()) === 0, 'review list closes once everything is decided');
+  assert(await page.getByTestId('answers-locked').isVisible(), 'answers lock again after accepting the revision');
   await page.getByTestId('tab-edit').click();
-  assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'The problem', 'accepting replaces the edits');
-  step('a new reply on an edited page warns first; declining keeps edits, accepting replaces them');
+  assert((await page.getByTestId('edit-page-title').inputValue()) === 'Pocket Loop: revised by AI', 'taking the AI\'s value for one field applies it');
+  assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'keep mine: the hand-edited heading survived');
+  assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'the hand-edited outcome survived');
+  assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
+  assert((await page.getByTestId('edit-page-metaDescription').inputValue()) === 'AI revised description.', 'untouched description took the AI\'s text');
+  assert((await page.getByTestId('width-text-4').inputValue()) === '4' && await page.getByTestId('newrow-text-2').isChecked(), 'hand-set layout survived');
+  step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

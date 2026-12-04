@@ -5,8 +5,13 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .navbar-brand{font-weight:600;letter-spacing:.02em}
 .pc-hero{background:var(--pc-dark)!important}
 .pc-hero h1{max-width:22ch}
+.pc-headline{max-width:28ch}
 .pc-lede p{margin-bottom:.5rem}
-.pc-facts dd{color:#fff}
+.pc-hero .pc-facts dd{color:#fff}
+.pc-head{padding-top:2.5rem}
+.pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--pc-accent)}
+.pc-subtitle{font-size:1.15rem;font-weight:500}
+.pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.75rem 0;margin-left:0;margin-right:0}
 .pc-content{max-width:960px}
 .pc-row{margin:2.5rem 0}
 .pc-row+.pc-row{margin-top:2.5rem}
@@ -43,5 +48,9 @@ export const EDIT_CSS = `
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .5rem;border-radius:4px;font:inherit;cursor:pointer}
 .pc-wctl button:focus-visible{outline:2px solid #e8590c}
 .pc-wctl button[aria-pressed=true]{background:#e8590c;color:#fff}
-.pc-block-half,.pc-block-third{outline:1px dotted #ced4da;outline-offset:6px}
+.pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
+.pc-newrow{box-shadow:inset 0 3px 0 rgba(232,89,12,.35)}
+.pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pc-wctl select{font:inherit;border:1px solid #ced4da;border-radius:4px;padding:.05rem .2rem;background:#fff}
+[data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 `;

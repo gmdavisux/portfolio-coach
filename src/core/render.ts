@@ -4,7 +4,8 @@
 import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { SITE_CSS, EDIT_CSS } from './site-css.ts';
-import { WIDTHS, WIDTH_CLASS, WIDTH_LABEL, hasLede, packRows, pageBlocks, type Block } from './blocks.ts';
+import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, packRows, pageBlocks, type Block } from './blocks.ts';
+import { splitTitle } from './titles.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
@@ -142,24 +143,37 @@ ${main}
 `;
 }
 
+/** The headline alone, plus a smaller line under it (subtitle, or parts split off an old "A | B | Site" title). */
+export function headingParts(p: PortfolioPageV1, siteNames: string[]): { headline: string; subtitle: string } {
+  const split = splitTitle(p.title, siteNames);
+  return { headline: split.headline, subtitle: p.subtitle?.trim() || split.extra.join(' · ') };
+}
+const heading = (ctx: Ctx, p: PortfolioPageV1) => headingParts(p, [ctx.siteName, ctx.ownerName]);
+
+/** Browser tab title: "Headline | Site name". The site name never appears in on-page headings. */
 function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
-  return p.pageType === 'home' ? p.title : `${p.title} | ${ctx.siteName}`;
+  const { headline } = heading(ctx, p);
+  return headline.toLowerCase() === ctx.siteName.toLowerCase() ? headline : `${headline} | ${ctx.siteName}`;
 }
 
 const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
 
-function widthControls(ctx: Ctx, current: Block['width']): string {
+function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
-  return `<div class="pc-wctl" role="group" aria-label="Block width on desktop" contenteditable="false">${WIDTHS.map((w) =>
-    `<button type="button" data-pc-width="${w}" aria-pressed="${w === current}" title="${WIDTH_LABEL[w]} width">${WIDTH_LABEL[w]}</button>`).join('')}</div>`;
+  const opt = ([c, l]: [number, string]) => `<option value="${c}"${c === b.width ? ' selected' : ''}>${l}</option>`;
+  return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
+    `<label><span class="pc-vh">Width on desktop</span><select data-pc-width title="Width on desktop">` +
+    `<optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>` +
+    `<optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>` +
+    `<button type="button" data-pc-newrow aria-pressed="${b.newRow}" title="Start a new row with this block">New row</button></div>`;
 }
 
 function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): string {
-  const cls = `${WIDTH_CLASS[b.width]} pc-block pc-block-${b.width}`;
+  const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}${b.newRow ? ' pc-newrow' : ''}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
-    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}"`)}>${widthControls(ctx, b.width)}
+    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}"`)}>${widthControls(ctx, b)}
         <div class="pc-text">
           ${s.heading ? `<h2${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h2>` : ''}
           <div class="pc-body"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
@@ -167,7 +181,7 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): stri
       </div>`;
   }
   const slot = p.images[b.imageIndex];
-  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b.width)}${figure(ctx, p.slug, slot, prefix)}</div>`;
+  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p.slug, slot, prefix)}</div>`;
 }
 
 /**
@@ -185,26 +199,43 @@ function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   return p.images.filter((im) => im.purpose === 'hero').map((im) => figure(ctx, p.slug, im, prefix, 'pc-hero-figure')).join('');
 }
 
-function heroBand(ctx: Ctx, p: PortfolioPageV1, badge: string | null, prefix: string): { html: string; usedLede: boolean } {
+/**
+ * Top of the page. Home gets the big dark band; every other page gets a plain heading area under
+ * the navbar. Either way the h1 is the headline alone, with details in a smaller line below it.
+ */
+function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
+  const dark = p.pageType === 'home';
+  const { headline, subtitle } = heading(ctx, p);
   const lede = hasLede(p) ? p.sections[0].body : null;
+  const muted = dark ? 'text-white-50' : 'text-body-secondary';
+  const badge = p.pageType === 'caseStudy' ? '<p class="pc-kicker mb-2">Case study</p>' : '';
+  const sub = subtitle || ctx.opts.editable
+    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, 'data-pc-field="subtitle" data-placeholder="Add a short line: client, project type, year"')}>${esc(subtitle)}</p>`
+    : '';
   const facts = p.facts.length
     ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3"><dt class="text-white-50 small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}"`)}>${esc(f.value)}</dd></div>`).join('')}</dl>`
+        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}"`)}>${esc(f.value)}</dd></div>`).join('')}</dl>`
     : '';
-  const html = `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
+  const inner = `${badge}
+            <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, 'data-pc-field="title"')}>${esc(headline)}</h1>
+            ${sub}
+            ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
+            ${facts}`;
+  const top = dark
+    ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
       <div class="container">
         <div class="row py-3">
           <div class="col-lg-9">
-            ${badge ? `<span class="badge text-bg-secondary mb-3">${esc(badge)}</span>` : ''}
-            <h1 class="display-5 fw-bold mb-3"${ed(ctx, 'data-pc-field="title"')}>${esc(p.title)}</h1>
-            ${lede ? `<div class="fs-5 text-white-50 mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
-            ${facts}
+            ${inner}
           </div>
         </div>
       </div>
-    </div>
-    <div class="container">${heroImages(ctx, p, prefix)}</div>`;
-  return { html, usedLede: lede !== null };
+    </div>`
+    : `    <div class="container pc-content pc-head">
+            ${inner}
+    </div>`;
+  return `${top}
+    <div class="container${dark ? '' : ' pc-content'}">${heroImages(ctx, p, prefix)}</div>`;
 }
 
 function workCards(ctx: Ctx, prefix: string): string {
@@ -217,7 +248,7 @@ function workCards(ctx: Ctx, prefix: string): string {
       ? `<img src="${esc(src)}" class="card-img-top" alt="${esc(hero!.alt)}" loading="lazy">`
       : `<div class="card-img-top pc-card-ph" aria-hidden="true">${esc(p.navLabel)}</div>`;
     return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}">${media}
-          <div class="card-body"><h3 class="h5 card-title">${esc(p.title)}</h3><p class="card-text">${esc(p.metaDescription)}</p></div></a></div>`;
+          <div class="card-body"><h3 class="h5 card-title">${esc(heading(ctx, p).headline)}</h3><p class="card-text">${esc(p.metaDescription)}</p></div></a></div>`;
   }).join('\n        ');
   return `    <section class="container pc-section" id="work">
       <h2>Work</h2>
@@ -244,9 +275,7 @@ function contactDetails(draft: PageDraft | undefined): string {
 export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
   const ctx = ctxFor(project, images, opts);
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
-  const badge = page.pageType === 'caseStudy' ? 'Case study' : null;
-  const hero = heroBand(ctx, page, badge, prefix);
-  let main = hero.html + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
+  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';

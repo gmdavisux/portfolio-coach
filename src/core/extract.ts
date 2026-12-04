@@ -1,10 +1,18 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
-import { defaultWidth, parseWidth } from './blocks.ts';
+import { defaultWidth, parseBool, parseWidth } from './blocks.ts';
+import { splitTitle } from './titles.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
 export const FENCE_LABEL = 'portfolio-page';
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export interface ValidateOptions {
+  expectedPageType?: PageType;
+  takenSlugs?: string[];
+  /** Site name and owner name; removed from titles like "Headline | Site name". */
+  siteNames?: string[];
+}
 
 export type ExtractResult =
   | { ok: true; page: PortfolioPageV1; warnings: string[] }
@@ -83,7 +91,7 @@ function describeJsonError(src: string, err: unknown): string {
 
 export function extractHandback(
   reply: string,
-  opts: { expectedPageType?: PageType; takenSlugs?: string[] } = {},
+  opts: ValidateOptions = {},
 ): ExtractResult {
   const warnings: string[] = [];
   if (!reply.trim()) return { ok: false, errors: ['Paste the AI\'s reply first.'], warnings };
@@ -148,7 +156,8 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'alt', 'sectionIndex', 'optional'];
+const OPTIONAL_TOP = ['subtitle'];
 
 /** First enum value that appears as a whole word in text, by earliest index. */
 function firstWordMatch<T extends string>(text: string, values: readonly T[]): T | null {
@@ -212,14 +221,14 @@ function keepOriginalText(target: Record<string, unknown>, field: string, origin
 
 export function validatePage(
   data: unknown,
-  opts: { expectedPageType?: PageType; takenSlugs?: string[] } = {},
+  opts: ValidateOptions = {},
   warnings: string[] = [],
 ): ExtractResult {
   const errors: string[] = [];
   if (!isObj(data)) return { ok: false, errors: ['The block must be a single JSON object ({ ... }).'], warnings };
 
   for (const k of REQUIRED) if (!(k in data)) errors.push(`There is no ${FIELD_NAMES[k]}.`);
-  const extra = Object.keys(data).filter((k) => !REQUIRED.includes(k));
+  const extra = Object.keys(data).filter((k) => !REQUIRED.includes(k) && !OPTIONAL_TOP.includes(k));
   if (extra.length) warnings.push(`Ignored unknown field(s): ${extra.join(', ')}.`);
 
   if ('schemaVersion' in data && data.schemaVersion !== 1) errors.push('schemaVersion must be the number 1.');
@@ -250,6 +259,20 @@ export function validatePage(
 
   for (const k of ['title', 'metaDescription', 'navLabel'] as const)
     if (k in data && !nonEmpty(data[k])) errors.push(`The ${FIELD_NAMES[k]} is empty.`);
+  if ('subtitle' in data && data.subtitle != null && !isStr(data.subtitle)) {
+    warnings.push('The subtitle was not text, so it was left out.');
+    delete data.subtitle;
+  }
+  if (nonEmpty(data.title)) {
+    // The heading must be the headline alone: move "| Client case study | Site name" parts out.
+    const split = splitTitle(data.title, opts.siteNames);
+    if (split.headline !== data.title.trim()) {
+      const moved = split.extra.join(' · ');
+      if (moved && !nonEmpty(data.subtitle)) data.subtitle = moved;
+      warnings.push(`The title was ${JSON.stringify(data.title)}. The heading now shows just "${split.headline}"${moved && data.subtitle === moved ? `, with "${moved}" in smaller text below it` : ''}. The site name only appears in the browser tab.`);
+      data.title = split.headline;
+    }
+  }
   if (nonEmpty(data.metaDescription) && data.metaDescription.length > 200)
     warnings.push('The meta description is long; search results usually cut it off around 160 characters.');
   if ('includeInNav' in data && typeof data.includeInNav !== 'boolean') errors.push('includeInNav must be true or false.');
@@ -265,10 +288,11 @@ export function validatePage(
         if (!('heading' in s)) errors.push(`${n} has no heading (use null for none).`);
         else if (s.heading !== null && !isStr(s.heading)) errors.push(`${n}'s heading must be text or null.`);
         const w = parseWidth(s.width);
-        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it must be "full", "half", or "third". Used "full".`);
-        else if (!w.missing && w.coerced && typeof s.width === 'string' && s.width.trim().toLowerCase() !== w.value)
-          warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; used "${w.value}". It must be exactly "full", "half", or "third".`);
-        s.width = w.value ?? 'full';
+        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it should be 1 to 12 columns (12 = full, 6 = half, 4 = a third). Used full width.`);
+        s.width = w.value ?? 12;
+        const nr = parseBool(s.newRow);
+        if (s.newRow !== undefined && nr === null) warnings.push(`${n}'s newRow was ${JSON.stringify(s.newRow)}; it should be true or false. Ignored it.`);
+        if (nr) s.newRow = true; else delete s.newRow;
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
           if (/<\/?[a-z][^>]*>/i.test(s.body)) warnings.push(`${n} contains raw HTML; it will be shown as plain text.`);
@@ -298,10 +322,11 @@ export function validatePage(
         }
         im.purpose = purpose.value;
         const w = parseWidth(im.width);
-        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it must be "full", "half", or "third". Used "${defaultWidth(purpose.value)}".`);
-        else if (!w.missing && w.coerced && typeof im.width === 'string' && im.width.trim().toLowerCase() !== w.value)
-          warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; used "${w.value}". It must be exactly "full", "half", or "third".`);
-        im.width = purpose.value === 'hero' ? 'full' : (w.value ?? defaultWidth(purpose.value));
+        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it should be 1 to 12 columns. Used the default.`);
+        im.width = purpose.value === 'hero' ? 12 : (w.value ?? defaultWidth(purpose.value));
+        const nr = parseBool(im.newRow);
+        if (im.newRow !== undefined && nr === null) warnings.push(`${n}'s newRow was ${JSON.stringify(im.newRow)}; it should be true or false. Ignored it.`);
+        if (nr && purpose.value !== 'hero') im.newRow = true; else delete im.newRow;
         if (!nonEmpty(im.alt)) errors.push(`${n} has no alt text.`);
         if (!Number.isInteger(im.sectionIndex) || (im.sectionIndex as number) < 0) errors.push(`${n}'s sectionIndex must be a whole number from 0.`);
         else if (sectionCount && (im.sectionIndex as number) >= sectionCount)
@@ -342,14 +367,16 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     pageType: p.pageType,
     slug: p.slug,
     title: p.title.trim(),
+    ...(p.subtitle?.trim() ? { subtitle: p.subtitle.trim() } : {}),
     metaDescription: p.metaDescription.trim(),
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
-    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 'full' })),
+    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12, ...(s.newRow ? { newRow: true } : {}) })),
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
-      width: i.width ?? 'full',
+      width: i.width ?? defaultWidth(i.purpose),
+      ...(i.newRow ? { newRow: true } : {}),
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,
     })),

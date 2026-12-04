@@ -3,64 +3,120 @@
 // The saved data has no separate block list. The order is derived: each section's text
 // block comes first, followed by the images attached to that section (in the order the
 // images list gives them). That keeps old saved projects and old AI replies working.
-import { WIDTHS, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type Width } from './types.ts';
+import type { ImagePurpose, ImageSlot, PortfolioPageV1, Width } from './types.ts';
 
-export { WIDTHS };
 export type { Width };
 
-export const WIDTH_COLS: Record<Width, number> = { full: 12, half: 6, third: 4 };
-/** Stacks full width on phones; uses the column width from the lg breakpoint (desktop) up. */
-export const WIDTH_CLASS: Record<Width, string> = {
-  full: 'col-12 col-lg-12',
-  half: 'col-12 col-lg-6',
-  third: 'col-12 col-lg-4',
-};
-export const WIDTH_LABEL: Record<Width, string> = { full: 'Full', half: 'Half', third: 'Third' };
+export const MIN_COLS = 1;
+export const MAX_COLS = 12;
+
+/** The widths the menus offer first, as [columns, label]. */
+export const COMMON_WIDTHS: [number, string][] = [
+  [3, '1/4'], [4, '1/3'], [5, '5/12'], [6, '1/2'], [7, '7/12'], [8, '2/3'], [9, '3/4'], [12, 'Full'],
+];
+/** The rest, offered under "Other (1–12 columns)". */
+export const OTHER_WIDTHS: [number, string][] = [[1, '1/12'], [2, '1/6'], [10, '5/6'], [11, '11/12']];
+
+export function widthLabel(cols: number): string {
+  return [...COMMON_WIDTHS, ...OTHER_WIDTHS].find(([c]) => c === cols)?.[1] ?? `${cols}/12`;
+}
+
+/** Stacks full width on phones; uses the column span from the lg breakpoint (desktop) up. */
+export const widthClass = (cols: number): string => `col-12 col-lg-${cols}`;
 
 export type Block =
-  | { kind: 'text'; sectionIndex: number; width: Width }
-  | { kind: 'image'; imageIndex: number; width: Width };
+  | { kind: 'text'; sectionIndex: number; width: number; newRow: boolean }
+  | { kind: 'image'; imageIndex: number; width: number; newRow: boolean };
 
 export type BlockRef = { kind: 'text'; sectionIndex: number } | { kind: 'image'; imageIndex: number };
 
-/** Width used when a block has none: full, except gallery images (third, as before widths existed). */
-export function defaultWidth(kind: 'text' | ImagePurpose): Width {
-  return kind === 'gallery' ? 'third' : 'full';
+/** Width used when a block has none: full, except gallery images (a third, as before). */
+export function defaultWidth(kind: 'text' | ImagePurpose): number {
+  return kind === 'gallery' ? 4 : 12;
 }
 
-export const imageWidth = (im: ImageSlot): Width => im.width ?? defaultWidth(im.purpose);
+const LEGACY: Record<string, number> = { full: 12, half: 6, third: 4 };
 
-/** A first section with no heading is the intro: it is shown in the hero band, not as a block. */
+/** Columns from a stored width, migrating the old "full" / "half" / "third" values. */
+export function toCols(w: unknown): number | undefined {
+  if (typeof w === 'number' && Number.isInteger(w) && w >= MIN_COLS && w <= MAX_COLS) return w;
+  if (typeof w === 'string' && LEGACY[w]) return LEGACY[w];
+  return undefined;
+}
+
+export const sectionWidth = (s: { width?: unknown }): number => toCols(s.width) ?? 12;
+export const imageWidth = (im: ImageSlot): number => toCols(im.width) ?? defaultWidth(im.purpose);
+
+/** A first section with no heading is the intro: it is shown at the top, not as a block. */
 export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sections[0]?.heading === null;
 
-const WIDTH_PATTERNS: [RegExp, Width][] = [
-  [/\bthird\b|\b1\s*\/\s*3\b|\b33\s*%|\bthree[\s-]*col|\b3[\s-]*col/i, 'third'],
-  [/\bhalf\b|\b1\s*\/\s*2\b|\b50\s*%|\btwo[\s-]*col|\b2[\s-]*col|side[\s-]*by[\s-]*side/i, 'half'],
-  [/\bfull\b|\b100\s*%|\bwhole\b|\bentire\b|\bwide\b/i, 'full'],
+const clampCols = (n: number) => Math.min(MAX_COLS, Math.max(MIN_COLS, Math.round(n)));
+
+const WORDS: [RegExp, number][] = [
+  [/\bthree[\s-]*quarters?\b/i, 9],
+  [/\btwo[\s-]*thirds?\b/i, 8],
+  [/\b(one[\s-]*)?quarter\b|\bone[\s-]*fourth\b/i, 3],
+  [/\b(one[\s-]*)?third\b|\bthree[\s-]*columns?\b/i, 4],
+  [/\bhalf\b|\btwo[\s-]*columns?\b|\bside[\s-]*by[\s-]*side\b/i, 6],
+  [/\bfull\b|\bwhole\b|\bentire\b|\bwide\b/i, 12],
 ];
 
 export type WidthParse =
   | { missing: true; value: null }
-  | { missing: false; value: Width; coerced: boolean }
+  | { missing: false; value: number; coerced: boolean }
   | { missing: false; value: null; coerced: true; original: string };
 
 /**
- * Forgiving width parser. Exact values (any case, spaces trimmed) pass. Otherwise the earliest
- * hint wins ("1/2", "50%", "two columns", "one third"...). Unknown text gives value null so the
- * caller can use the default and warn.
+ * Forgiving width parser. Accepts 1–12 columns (number or "6", "6 columns", "col-lg-6"),
+ * fractions ("1/3", "5/12"), percentages ("33%", "75%"), decimals below 1 ("0.5"), the old
+ * "full" / "half" / "third", and words ("two thirds", "a quarter", "side by side").
+ * Unknown text gives value null so the caller can use the default and warn.
  */
 export function parseWidth(raw: unknown): WidthParse {
   if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return { missing: true, value: null };
-  const text = typeof raw === 'string' ? raw.trim() : JSON.stringify(raw);
+  if (typeof raw === 'number') {
+    if (Number.isInteger(raw) && raw >= 1 && raw <= 12) return { missing: false, value: raw, coerced: false };
+    if (raw > 0 && raw < 1) return { missing: false, value: clampCols(raw * 12), coerced: true };
+    if (raw > 12 && raw <= 100) return { missing: false, value: clampCols((raw / 100) * 12), coerced: true };
+    return { missing: false, value: null, coerced: true, original: String(raw) };
+  }
+  const text = String(raw).trim();
   const lower = text.toLowerCase();
-  if ((WIDTHS as readonly string[]).includes(lower)) return { missing: false, value: lower as Width, coerced: lower !== raw };
-  let best: { v: Width; at: number } | null = null;
-  for (const [re, v] of WIDTH_PATTERNS) {
-    const m = re.exec(text);
-    if (m && (best === null || m.index < best.at)) best = { v, at: m.index };
+  if (LEGACY[lower]) return { missing: false, value: LEGACY[lower], coerced: lower !== 'full' && lower !== 'half' && lower !== 'third' };
+  let m: RegExpExecArray | null;
+  if ((m = /^(?:col(?:-[a-z]+)?-)?(\d{1,2})(?:\s*(?:\/\s*12|cols?|columns?))?$/i.exec(lower))) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 12) return { missing: false, value: n, coerced: true };
+  }
+  if ((m = /(\d+)\s*\/\s*(\d+)/.exec(lower))) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (b > 0 && a > 0 && a <= b) return { missing: false, value: clampCols((a / b) * 12), coerced: true };
+  }
+  if ((m = /(\d+(?:\.\d+)?)\s*%/.exec(lower))) {
+    const pct = Number(m[1]);
+    if (pct > 0 && pct <= 100) return { missing: false, value: clampCols((pct / 100) * 12), coerced: true };
+  }
+  if ((m = /^0?\.(\d+)$/.exec(lower))) return { missing: false, value: clampCols(Number(lower) * 12), coerced: true };
+  let best: { v: number; at: number } | null = null;
+  for (const [re, v] of WORDS) {
+    const w = re.exec(text);
+    if (w && (best === null || w.index < best.at)) best = { v, at: w.index };
   }
   if (best) return { missing: false, value: best.v, coerced: true };
   return { missing: false, value: null, coerced: true, original: text };
+}
+
+/** Forgiving yes/no for newRow. */
+export function parseBool(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const s = raw.trim().toLowerCase();
+    if (['true', 'yes', 'y', '1', 'on'].includes(s)) return true;
+    if (['false', 'no', 'n', '0', 'off', ''].includes(s)) return false;
+  }
+  if (raw === 1) return true;
+  if (raw === 0) return false;
+  return null;
 }
 
 /**
@@ -71,35 +127,29 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
   const out: Block[] = [];
   const lede = hasLede(p);
   p.sections.forEach((s, i) => {
-    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: s.width ?? 'full' });
+    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), newRow: !!s.newRow });
     p.images.forEach((im, j) => {
       if (im.sectionIndex === i && im.purpose !== 'hero' && include(im, j))
-        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im) });
+        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im), newRow: !!im.newRow });
     });
   });
   return out;
 }
 
-/** Fill rows left to right, 12 columns each; a block that does not fit starts a new row. */
+/**
+ * Fill rows left to right: blocks share a row while their columns add up to 12 or less.
+ * A block marked newRow always starts a new row.
+ */
 export function packRows(blocks: Block[]): Block[][] {
   const rows: Block[][] = [];
   let row: Block[] = [];
   let used = 0;
+  const flush = () => { if (row.length) rows.push(row); row = []; used = 0; };
   for (const b of blocks) {
-    const cols = WIDTH_COLS[b.width];
-    if (used + cols > 12) {
-      rows.push(row);
-      row = [];
-      used = 0;
-    }
+    if (b.newRow || used + b.width > 12) flush();
     row.push(b);
-    used += cols;
-    if (used >= 12) {
-      rows.push(row);
-      row = [];
-      used = 0;
-    }
+    used += b.width;
   }
-  if (row.length) rows.push(row);
+  flush();
   return rows;
 }

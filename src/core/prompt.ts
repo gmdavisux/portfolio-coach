@@ -1,12 +1,13 @@
 // Builds the copy-and-paste prompt from the Notion plan's v0 template.
 import { QUESTIONS, PAGE_TYPE_LABEL } from './questions.ts';
 import type { PageDraft, SiteProject } from './types.ts';
+import { fieldLabel } from './merge.ts';
 import { pagePath } from './paths.ts';
 
 export const MAX_CLARIFYING_QUESTIONS = 3;
 export const NOT_PROVIDED = 'Not provided.';
 
-export const PROMPT_TEMPLATE = `You are writing website copy for an industrial design consultant.
+const INTRO = `You are writing website copy for an industrial design consultant.
 The audience is prospective clients (product and engineering leaders,
 founders, and operations people), not other designers and not hiring
 managers unless the answers say otherwise.
@@ -21,15 +22,16 @@ Facts: Use only the answers below. Never invent names, clients, dates,
 awards, tools, materials, or numbers. If something needed for a strong
 line is missing, do not guess. Put it in "openQuestions" or
 "assumptions," and write the copy so it still works without the missing
-fact. If a number was not in the answers, do not add one.
+fact. If a number was not in the answers, do not add one.`;
 
-You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
+const CLARIFY = `You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
 in ordinary language, if and only if an answer is ambiguous or a
 required fact for honest copy is missing. Do not ask questions you can
 leave as openQuestions in the final block. After those questions are
-answered — or if you do not need any — output the page.
+answered — or if you do not need any — output the page.`;
 
-Final output rules:
+/** Output and copy rules shared by the first prompt and the revise prompt. */
+export const OUTPUT_RULES = `Final output rules:
 - Your final response must include exactly one fenced JSON code block
   and no other JSON code blocks.
 - The block must start with the line: \`\`\`portfolio-page
@@ -54,6 +56,66 @@ Final output rules:
   in "description" (or in "alt" / "suggestedShot").
 - "pageType" must be exactly one of: "home", "about", "caseStudy",
   "contact" (those spellings; not "Case Study" or "About / Services").
+- "title" is the page headline only. Do not put the site name, the
+  consultant's name, the client, or "Case study" in it, and do not use
+  "|" in it. Put a short detail line (for example client, project type,
+  year) in the optional "subtitle" field instead. The site name is added
+  to the browser tab automatically.`;
+
+export const SCHEMA_TEXT = `Schema reminder (your JSON must include these keys):
+schemaVersion (number, must be 1),
+pageType (exactly one of: "home", "about", "caseStudy", "contact"),
+slug (lowercase kebab-case; use "index" for Home),
+title (the headline alone), metaDescription, navLabel,
+subtitle (optional: one short line shown smaller under the headline),
+includeInNav (boolean),
+sections (array of {heading, body, width, newRow}; heading may be null;
+  width and newRow are optional, see "Layout" below),
+images (array, may be empty). Each image is an object with:
+  id (lowercase-hyphen name, e.g. "sketches"),
+  suggestedShot (what to photograph or upload),
+  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery" —
+    just that one word, in lowercase, with no other text.
+    "hero" = large image at the top of the page;
+    "inline" = sits with a section;
+    "gallery" = one of several images shown together.
+    Never write a sentence here.),
+  description (optional string: any notes or paragraph about the shot),
+  width (optional: a whole number of columns from 1 to 12; see "Layout"),
+  newRow (optional boolean; see "Layout"),
+  alt (alt text, written as if the image is present),
+  sectionIndex (integer, which section it belongs with, starting at 0),
+  optional (boolean),
+openQuestions (array of strings; use [] if none),
+assumptions (array of strings; use [] if none),
+facts (array of {label, value}; use [] if none; for case studies this
+is the short key-facts strip, for example Role, Year, Client).
+
+Layout (optional): the page uses a 12-column grid on desktop. Each section
+and each image may carry a "width": a whole number of columns from 1 to
+12 (12 = full width, 6 = half, 4 = a third, 8 = two thirds, 3 = a
+quarter, 9 = three quarters). Blocks that follow each other share a row
+while their widths add up to 12 or less (for example 4 then 8, or 6 then
+6), and stack on phones. Add "newRow": true to make a block start a new
+row even if it would fit. Leave both out unless you are suggesting a
+side-by-side layout. Hero images are always full width.
+
+Example of one image object (copy this shape):
+{
+  "id": "hero",
+  "suggestedShot": "The production part clipped to a tool bag",
+  "purpose": "hero",
+  "description": "Wide shot of the finished caddy on a job site",
+  "alt": "Caddy clipped to an electrician's tool bag",
+  "sectionIndex": 0,
+  "optional": false
+}`;
+
+export const PROMPT_TEMPLATE = `${INTRO}
+
+${CLARIFY}
+
+${OUTPUT_RULES}
 
 Page type: {{pageType}}
 Site name: {{siteName}}
@@ -66,49 +128,7 @@ Already on the site (for Home, list these as existing case studies;
 for other pages, use only if needed for context):
 {{existingPagesBlock}}
 
-Schema reminder (your JSON must include these keys):
-schemaVersion (number, must be 1),
-pageType (exactly one of: "home", "about", "caseStudy", "contact"),
-slug (lowercase kebab-case; use "index" for Home),
-title, metaDescription, navLabel,
-includeInNav (boolean),
-sections (array of {heading, body, width}; heading may be null; width is
-  optional, see "Layout" below),
-images (array, may be empty). Each image is an object with:
-  id (lowercase-hyphen name, e.g. "sketches"),
-  suggestedShot (what to photograph or upload),
-  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery" —
-    just that one word, in lowercase, with no other text.
-    "hero" = large image at the top of the page;
-    "inline" = sits with a section;
-    "gallery" = one of several images shown together.
-    Never write a sentence here.),
-  description (optional string: any notes or paragraph about the shot),
-  width (optional: "full", "half", or "third"; see "Layout" below),
-  alt (alt text, written as if the image is present),
-  sectionIndex (integer, which section it belongs with, starting at 0),
-  optional (boolean),
-openQuestions (array of strings; use [] if none),
-assumptions (array of strings; use [] if none),
-facts (array of {label, value}; use [] if none; for case studies this
-is the short key-facts strip, for example Role, Year, Client).
-
-Layout (optional): each section and each image may carry a "width" of
-exactly "full", "half", or "third". Blocks that follow each other fill a
-row side by side on desktop (two halves, or three thirds), and stack on
-phones. Leave "width" out unless you are suggesting a side-by-side layout,
-for example two short sections as "half". Hero images are always full.
-
-Example of one image object (copy this shape):
-{
-  "id": "hero",
-  "suggestedShot": "The production part clipped to a tool bag",
-  "purpose": "hero",
-  "description": "Wide shot of the finished caddy on a job site",
-  "alt": "Caddy clipped to an electrician's tool bag",
-  "sectionIndex": 0,
-  "optional": false
-}`;
+${SCHEMA_TEXT}`;
 
 export function answersBlock(page: PageDraft): string {
   return QUESTIONS[page.pageType]
@@ -150,5 +170,77 @@ export function buildPrompt(page: PageDraft, project: SiteProject): string {
     consultantName,
     answersBlock: answersBlock(page),
     existingPagesBlock: existingPagesBlock(page, project),
+  });
+}
+
+/** Answers that changed since the page copy was accepted, as [question label, was, now]. */
+export function changedAnswers(page: PageDraft): [string, string, string][] {
+  const before = page.acceptedAnswers ?? page.answers;
+  return QUESTIONS[page.pageType]
+    .map((x): [string, string, string] => [x.label, (before[x.id] ?? '').trim(), (page.answers[x.id] ?? '').trim()])
+    .filter(([, was, now]) => was !== now);
+}
+
+/**
+ * Follow-up prompt for "Revise with AI": the page as it is now (including hand edits), what
+ * changed in the answers, the user's instructions, and a rule to keep hand-edited fields.
+ */
+export function buildRevisePrompt(page: PageDraft, project: SiteProject): string {
+  if (!page.content) throw new Error('Nothing to revise yet.');
+  const { siteName, consultantName } = siteIdentity(project);
+  const c = page.content;
+  const edited = (page.editedFields ?? []).filter((x) => x);
+  const changes = changedAnswers(page);
+  const notes = (page.reviseNotes ?? '').trim();
+  const show = (v: string) => (v ? v : NOT_PROVIDED);
+  return fill(`${INTRO}
+
+You already wrote this page. Please revise it. The current version is
+below, including changes the consultant made by hand.
+
+${OUTPUT_RULES}
+
+Page type: {{pageType}}
+Site name: {{siteName}}
+Consultant name: {{consultantName}}
+
+Current page (JSON):
+\`\`\`json
+{{pageJson}}
+\`\`\`
+
+Fields the consultant edited by hand:
+{{editedBlock}}
+Keep these exactly as they are unless the instructions below ask you to
+change them.
+
+Answers that changed since this version:
+{{changesBlock}}
+
+All answers for this page (current):
+{{answersBlock}}
+
+Instructions from the consultant:
+{{notes}}
+
+Rules for the revision:
+- Change only what the changed answers or the instructions call for.
+  Keep everything else as it is.
+- Keep each image's "id" the same, so attached photos stay matched. Add
+  new images with new ids; remove one only if it no longer fits.
+- Keep the section order unless the instructions ask otherwise.
+- Return the full page (every field, not just the changes) in the same
+  format: exactly one \`\`\`portfolio-page block. Do not ask clarifying
+  questions; list anything missing in "openQuestions".
+
+${SCHEMA_TEXT}`, {
+    pageType: page.pageType,
+    siteName,
+    consultantName,
+    pageJson: JSON.stringify(c, null, 2),
+    editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
+    changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',
+    answersBlock: answersBlock(page),
+    notes: notes || 'None. Update the page to reflect the changed answers.',
   });
 }

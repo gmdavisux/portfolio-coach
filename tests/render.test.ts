@@ -27,7 +27,7 @@ describe('buildSite', () => {
     expect(cs).toContain('<title>Pocket Loop: a retractable test-lead organizer | Reyes Product Studio</title>');
     expect(cs).toContain('<meta name="description" content="Industrial design for a compact test-lead caddy');
     expect(cs).toContain('<link rel="canonical" href="https://example.github.io/work/pocket-loop/">');
-    expect(text(files, 'index.html')).toContain('<title>Product ideas, made ready for people and for the factory</title>');
+    expect(text(files, 'index.html')).toContain('<title>Product ideas, made ready for people and for the factory | Reyes Product Studio</title>');
   });
 
   it('puts the case study in the nav of every page, with correct relative links', () => {
@@ -112,29 +112,53 @@ describe('width layout in the built site', () => {
 
   it('puts two half-width sections in one row of col-lg-6 columns (stacking on mobile)', () => {
     const html = cs();
-    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-block-half">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-block-half">[\s\S]*?<h2>Approach<\/h2>/);
+    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>Approach<\/h2>/);
     // the two halves share exactly one row; the next block (full) starts another
     const row = /<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/.exec(html)![1];
     expect(row.match(/col-lg-6/g)).toHaveLength(2);
   });
 
+  const rowsOf = (html: string) => [...html.matchAll(/<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/g)]
+    .map((m) => [...m[1].matchAll(/class="col-12 col-lg-(\d+) pc-block/g)].map((x) => Number(x[1])));
+
+  it('puts a 1/3 block and a 2/3 block side by side', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    c.sections[1].width = 4;
+    c.sections[2].width = 8;
+    const html = cs(p);
+    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?The problem[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?Approach/);
+    expect(rowsOf(html)[0]).toEqual([4, 8]);
+  });
+
+  it('starts a new row where a block is marked newRow', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    c.sections[1].width = 4;
+    c.sections[2].width = 4;
+    c.sections[2].newRow = true;
+    const rows = rowsOf(cs(p));
+    expect(rows[0]).toEqual([4]);
+    expect(rows[1][0]).toBe(4);
+  });
+
   it('renders thirds in one row and keeps full blocks alone', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
-    c.sections[3].width = 'third';
-    c.sections[4].width = 'third';
-    c.sections[5].width = 'third';
+    c.sections[3].width = 4;
+    c.sections[4].width = 4;
+    c.sections[5].width = 4;
     const html = cs(p);
-    expect(html.match(/col-12 col-lg-4 pc-block pc-block-third/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(html.match(/col-12 col-lg-4 pc-block pc-w-4/g)!.length).toBeGreaterThanOrEqual(3);
     expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?col-lg-4[\s\S]*?Outcome/);
   });
 
   it('wraps full blocks as col-12 col-lg-12 and never uses a width for hero images', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
-    c.images[0].width = 'third'; // hero
+    c.images[0].width = 4; // hero
     const html = cs(p);
-    expect(html).toContain('class="col-12 col-lg-12 pc-block pc-block-full"');
+    expect(html).toContain('class="col-12 col-lg-12 pc-block pc-w-12"');
     expect(html).toMatch(/pc-hero-figure/);
     expect(html).not.toMatch(/pc-block[^"]*">[^]*pc-hero-figure/);
   });
@@ -146,8 +170,19 @@ describe('width layout in the built site', () => {
       for (const i of d.content!.images) delete i.width;
     }
     const html = cs(p);
-    expect(html).not.toContain('pc-block-half');
-    expect(html).toContain('col-12 col-lg-4 pc-block pc-block-third'); // the sketches gallery image
+    expect(html).not.toContain('pc-w-6');
+    expect(html).toContain('col-12 col-lg-4 pc-block pc-w-4'); // the sketches gallery image
+  });
+
+  it('renders saved content with the old width words as columns', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    (c.sections[4] as { width?: unknown }).width = 'third';
+    (c.sections[5] as { width?: unknown }).width = 'half';
+    const html = cs(p);
+    expect(html).toContain('col-12 col-lg-4 pc-block pc-w-4');
+    expect(html).toMatch(/col-lg-4 pc-block pc-w-4">\s*<div class="pc-text">\s*<h2>Made to be molded/);
+    expect(html).toMatch(/col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Outcome/);
     expect(html).toContain('<h2>The problem</h2>');
   });
 
@@ -173,8 +208,76 @@ describe('editable preview markup', () => {
     expect(html).toContain('data-pc-field="body" data-pc-section="1"');
     expect(html).toContain('data-pc-field="fact-value" data-pc-fact="0"');
     expect(html).toContain('data-pc-block="image" data-pc-image="1"');
-    expect(html).toMatch(/data-pc-width="half" aria-pressed="true"/);
+    expect(html).toMatch(/<select data-pc-width[^>]*>[\s\S]*?<option value="6" selected>1\/2<\/option>/);
+    expect(html).toContain('Other (1–12 columns)');
+    expect(html).toContain('data-pc-newrow aria-pressed="false"');
+    expect(html).toContain('data-pc-field="subtitle"');
     expect(html).toContain('.pc-wctl');
     expect(renderPage(p, c, {}, { inlineCss: true })).not.toContain('data-pc-');
+  });
+});
+
+describe('headings and the page header', () => {
+  const site = (p = filledExample()) => buildSite(p).files;
+  const page = (files: OutFile[], path: string) => text(files, path);
+  const h1 = (html: string) => /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)![1];
+  const PAGES = ['index.html', 'about/index.html', 'work/pocket-loop/index.html', 'contact/index.html'];
+
+  it('shows the big dark header band only on the home page', () => {
+    const files = site();
+    expect(page(files, 'index.html')).toContain('pc-hero');
+    for (const path of PAGES.slice(1)) {
+      const html = page(files, path);
+      expect(html).not.toContain('pc-hero"');
+      expect(html).not.toContain('bg-dark text-white');
+      expect(html).toContain('pc-head');
+      expect(html).toContain('navbar'); // the normal navbar is still there
+    }
+  });
+
+  it('uses the headline alone as the h1 on every page type, never the site name', () => {
+    const files = site();
+    for (const path of PAGES) {
+      const heading = h1(page(files, path));
+      expect(heading).not.toContain('|');
+      expect(heading).not.toContain('Reyes Product Studio');
+    }
+    expect(h1(page(files, 'work/pocket-loop/index.html'))).toBe('Pocket Loop: a retractable test-lead organizer');
+  });
+
+  it('puts client and project details in a smaller line under the case study headline', () => {
+    const html = page(site(), 'work/pocket-loop/index.html');
+    expect(html).toMatch(/<\/h1>\s*<p class="pc-subtitle[^"]*"[^>]*>Helion Tools · Product design · 2024<\/p>/);
+    expect(html).toContain('<p class="pc-kicker mb-2">Case study</p>');
+  });
+
+  it('keeps the site name only in the browser tab title and the navbar brand', () => {
+    for (const path of PAGES.slice(1)) {
+      const html = page(site(), path);
+      const withoutHead = html.replace(/<title>[^<]*<\/title>/, '').replace(/<a class="navbar-brand[^>]*>[^<]*<\/a>/, '');
+      expect(withoutHead).not.toMatch(/<h[1-6][^>]*>[^<]*Reyes Product Studio/);
+      expect(html).toMatch(/<title>[^<|]+ \| Reyes Product Studio<\/title>/);
+    }
+  });
+
+  it('cleans an old "Headline | Client case study | Site" title on every page type', () => {
+    const p = filledExample();
+    for (const d of p.pages) {
+      d.content!.title = `${d.content!.navLabel} story | Coupa Case Study | Reyes Product Studio`;
+      delete d.content!.subtitle;
+    }
+    const files = site(p);
+    for (const path of PAGES) {
+      const html = page(files, path);
+      expect(h1(html)).toMatch(/^[^|]+ story$/);
+      expect(html).toMatch(/class="pc-subtitle[^"]*"[^>]*>Coupa Case Study<\/p>/);
+      expect(html).toMatch(/<title>[^<|]+ story \| Reyes Product Studio<\/title>/);
+    }
+  });
+
+  it('lists case studies on home by headline only', () => {
+    const p = filledExample();
+    p.pages.find((d) => d.pageType === 'caseStudy')!.content!.title = 'Pocket Loop | Helion | Reyes Product Studio';
+    expect(page(site(p), 'index.html')).toContain('<h3 class="h5 card-title">Pocket Loop</h3>');
   });
 });

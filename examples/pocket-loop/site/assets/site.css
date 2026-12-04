@@ -4,8 +4,13 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .navbar-brand{font-weight:600;letter-spacing:.02em}
 .pc-hero{background:var(--pc-dark)!important}
 .pc-hero h1{max-width:22ch}
+.pc-headline{max-width:28ch}
 .pc-lede p{margin-bottom:.5rem}
-.pc-facts dd{color:#fff}
+.pc-hero .pc-facts dd{color:#fff}
+.pc-head{padding-top:2.5rem}
+.pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--pc-accent)}
+.pc-subtitle{font-size:1.15rem;font-weight:500}
+.pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.75rem 0;margin-left:0;margin-right:0}
 .pc-content{max-width:960px}
 .pc-row{margin:2.5rem 0}
 .pc-row+.pc-row{margin-top:2.5rem}

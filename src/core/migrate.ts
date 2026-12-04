@@ -1,0 +1,37 @@
+// Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
+import { toCols } from './blocks.ts';
+import { splitTitle } from './titles.ts';
+import type { PortfolioPageV1, SiteProject } from './types.ts';
+
+export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioPageV1 {
+  const p = structuredClone(c);
+  for (const s of p.sections) {
+    const w = toCols(s.width);
+    if (w === undefined) delete s.width; else s.width = w;
+  }
+  for (const im of p.images) {
+    const w = toCols(im.width);
+    if (w === undefined) delete im.width; else im.width = w;
+    if (im.purpose === 'hero') { im.width = 12; delete im.newRow; }
+  }
+  if (!p.subtitle) {
+    const split = splitTitle(p.title, siteNames);
+    if (split.headline !== p.title) {
+      p.title = split.headline;
+      if (split.extra.length) p.subtitle = split.extra.join(' · ');
+    }
+  }
+  return p;
+}
+
+export function migrateProject(project: SiteProject): SiteProject {
+  const p = structuredClone(project);
+  const home = p.pages.find((d) => d.pageType === 'home');
+  const siteNames = [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
+  for (const d of p.pages) {
+    if (!d.content) continue;
+    d.content = migratePage(d.content, siteNames);
+    if (!d.acceptedAnswers) d.acceptedAnswers = { ...d.answers };
+  }
+  return p;
+}

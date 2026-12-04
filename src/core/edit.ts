@@ -14,6 +14,7 @@ const clone = (p: PortfolioPageV1): PortfolioPageV1 => structuredClone(p);
 const norm = (s: string) => s.replace(/\r\n?/g, '\n');
 
 export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width): EditResult {
+  if (!Number.isInteger(width) || width < 1 || width > 12) return { page, error: 'Width must be 1 to 12 columns.' };
   const p = clone(page);
   if (ref.kind === 'text') {
     if (!p.sections[ref.sectionIndex]) return { page, error: 'No such section.' };
@@ -22,6 +23,16 @@ export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width
     if (!p.images[ref.imageIndex]) return { page, error: 'No such image.' };
     p.images[ref.imageIndex].width = width;
   }
+  return { page: p };
+}
+
+/** Force (or stop forcing) a block onto a new row. */
+export function setBlockNewRow(page: PortfolioPageV1, ref: BlockRef, newRow: boolean): EditResult {
+  const p = clone(page);
+  const target = ref.kind === 'text' ? p.sections[ref.sectionIndex] : p.images[ref.imageIndex];
+  if (!target) return { page, error: 'No such block.' };
+  if (newRow) target.newRow = true;
+  else delete target.newRow;
   return { page: p };
 }
 
@@ -60,7 +71,7 @@ export function setFactField(page: PortfolioPageV1, index: number, field: 'label
 
 export function setPageField(
   page: PortfolioPageV1,
-  field: 'title' | 'metaDescription' | 'navLabel' | 'slug' | 'includeInNav',
+  field: 'title' | 'subtitle' | 'metaDescription' | 'navLabel' | 'slug' | 'includeInNav',
   value: string | boolean,
   opts: { takenSlugs?: string[] } = {},
 ): EditResult {
@@ -70,6 +81,11 @@ export function setPageField(
     return { page: p };
   }
   const v = String(value).replace(/\s+/g, ' ').trim();
+  if (field === 'subtitle') {
+    if (v) p.subtitle = v;
+    else delete p.subtitle;
+    return { page: p };
+  }
   if (!v) return { page, error: 'This cannot be empty.' };
   if (field === 'slug') {
     if (!SLUG_RE.test(v)) return { page, error: 'Use lowercase words joined by hyphens, like "pocket-loop".' };

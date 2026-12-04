@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import { splitTitle } from '../src/core/titles.ts';
+import { extractHandback } from '../src/core/extract.ts';
+import { EXAMPLE_REPLIES } from '../src/core/example.ts';
+import { migrateProject } from '../src/core/migrate.ts';
+import { addEdited, changedPaths, displayValue, fieldLabel, getPath, mergeRevision, takeAi } from '../src/core/merge.ts';
+import { setBlockNewRow, setBlockWidth, setImageField, setPageField, setSectionField } from '../src/core/edit.ts';
+import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
+import { filledExample } from './helpers.ts';
+import type { PortfolioPageV1 } from '../src/core/types.ts';
+
+const csDraft = (p = filledExample()) => p.pages.find((d) => d.pageType === 'caseStudy')!;
+const raw = () => JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
+const wrap = (o: unknown) => '```portfolio-page\n' + JSON.stringify(o) + '\n```';
+
+describe('titles', () => {
+  const names = ['Testfolio', 'Gary Davis'];
+  it('splits "Headline | details | Site" into a headline and details, dropping the site name', () => {
+    expect(splitTitle('Replenishing Suppliers | Coupa Case Study | Testfolio', names))
+      .toEqual({ headline: 'Replenishing Suppliers', extra: ['Coupa Case Study'] });
+    expect(splitTitle('Replenishing Suppliers - Testfolio', names)).toEqual({ headline: 'Replenishing Suppliers', extra: [] });
+    expect(splitTitle('Testfolio | About', names)).toEqual({ headline: 'About', extra: [] });
+    expect(splitTitle('Pocket Loop: a test-lead organizer', names)).toEqual({ headline: 'Pocket Loop: a test-lead organizer', extra: [] });
+    expect(splitTitle('Self-serve - Order intake', names).headline).toBe('Self-serve - Order intake'); // not a site name
+  });
+  it('moves extra title parts into the subtitle when checking a reply, with a plain warning', () => {
+    const o = raw();
+    o.title = 'Pocket Loop | Helion Tools case study | Reyes Product Studio';
+    delete o.subtitle;
+    const r = extractHandback(wrap(o), { siteNames: ['Reyes Product Studio', 'Dana Reyes'] });
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.page.title).toBe('Pocket Loop');
+    expect(r.page.subtitle).toBe('Helion Tools case study');
+    expect(r.warnings.join('\n')).toMatch(/heading now shows just "Pocket Loop", with "Helion Tools case study" in smaller text/);
+  });
+  it('keeps a subtitle the AI wrote and accepts it as a known field', () => {
+    const r = extractHandback(EXAMPLE_REPLIES.caseStudy);
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.page.subtitle).toBe('Helion Tools · Product design · 2024');
+    expect(r.warnings).toEqual([]);
+  });
+});
+
+describe('migrating saved projects', () => {
+  it('turns old width words into columns, splits old titles, and records accepted answers', () => {
+    const p = filledExample();
+    const cs = csDraft(p);
+    (cs.content!.sections[1] as { width?: unknown }).width = 'half';
+    (cs.content!.images[2] as { width?: unknown }).width = 'third';
+    cs.content!.title = 'Pocket Loop | Helion case study | Reyes Product Studio';
+    delete cs.content!.subtitle;
+    const m = migrateProject(p);
+    const c = csDraft(m).content!;
+    expect(c.sections[1].width).toBe(6);
+    expect(c.images[2].width).toBe(4);
+    expect(c.title).toBe('Pocket Loop');
+    expect(c.subtitle).toBe('Helion case study');
+    expect(csDraft(m).acceptedAnswers).toEqual(cs.answers);
+    expect(migrateProject(m)).toEqual(m); // safe to run again
+    expect(cs.content!.sections[1].width).toBe('half'); // input untouched
+  });
+});
+
+describe('edit tracking', () => {
+  it('names each changed field by a stable path', () => {
+    const p = csDraft().content!;
+    let q = setPageField(p, 'title', 'New headline').page;
+    q = setSectionField(q, 2, 'body', 'Rewritten.').page;
+    q = setImageField(q, 1, 'alt', 'New alt').page;
+    q = setBlockWidth(q, { kind: 'text', sectionIndex: 3 }, 4).page;
+    q = setBlockNewRow(q, { kind: 'text', sectionIndex: 3 }, true).page;
+    q = setPageField(q, 'subtitle', 'Helion').page;
+    expect(changedPaths(p, q).sort()).toEqual([
+      `images.${p.images[1].id}.alt`, 'sections.2.body', 'sections.3.newRow', 'sections.3.width', 'subtitle', 'title',
+    ].sort());
+    expect(changedPaths(p, p)).toEqual([]);
+    expect(addEdited(['title'], ['sections.2.body', 'title'])).toEqual(['sections.2.body', 'title']);
+  });
+  it('labels fields in plain language', () => {
+    const p = csDraft().content!;
+    expect(fieldLabel(p, 'title')).toBe('Headline');
+    expect(fieldLabel(p, 'sections.0.body')).toBe('Intro text');
+    expect(fieldLabel(p, 'sections.2.body')).toBe('"Approach" text');
+    expect(fieldLabel(p, 'images.hero.alt')).toBe('Image "hero" alt text');
+    expect(fieldLabel(p, 'sections.2.newRow')).toBe('"Approach" row break');
+    expect(displayValue('sections.2.newRow', true)).toBe('Starts a new row');
+    expect(displayValue('sections.2.newRow', undefined)).toBe('Shares the row when it fits');
+    expect(displayValue('sections.2.width', 8)).toBe('2/3 width');
+    expect(displayValue('sections.2.width', undefined)).toBe('Full width');
+    expect(displayValue('title', '')).toBe('');
+  });
+});
+
+describe('merging a revised reply', () => {
+  const base = () => csDraft().content!;
+  const revised = (p: PortfolioPageV1) => {
+    const ai = structuredClone(p);
+    ai.title = 'Pocket Loop, revised by AI';
+    ai.sections[2].body = 'AI rewrote the approach.';
+    ai.sections[5].body = 'AI rewrote the outcome.';
+    ai.metaDescription = 'AI description.';
+    return ai;
+  };
+
+  it('takes the AI\'s new values where nothing was edited by hand', () => {
+    const m = mergeRevision(base(), revised(base()), []);
+    expect(m.page.title).toBe('Pocket Loop, revised by AI');
+    expect(m.conflicts).toEqual([]);
+  });
+
+  it('keeps hand edits and reports where the AI wanted something else', () => {
+    const mine = setSectionField(setPageField(base(), 'title', 'My headline').page, 5, 'body', 'My outcome.').page;
+    const edited = ['title', 'sections.5.body', 'sections.1.body'];
+    const m = mergeRevision(mine, revised(base()), edited);
+    expect(m.page.title).toBe('My headline');
+    expect(m.page.sections[5].body).toBe('My outcome.');
+    expect(m.page.sections[2].body).toBe('AI rewrote the approach.'); // not edited: AI wins
+    expect(m.page.metaDescription).toBe('AI description.');
+    expect(m.conflicts.map((c) => [c.path, c.mine, c.ai])).toEqual([
+      ['sections.5.body', 'My outcome.', 'AI rewrote the outcome.'],
+      ['title', 'My headline', 'Pocket Loop, revised by AI'],
+    ]);
+    // sections.1.body was edited but the AI left it unchanged: kept, no conflict
+    expect(m.edited).toEqual(['sections.1.body', 'sections.5.body', 'title']);
+  });
+
+  it('lets the user take the AI\'s value for one field', () => {
+    const mine = setPageField(base(), 'title', 'My headline').page;
+    const m = mergeRevision(mine, revised(base()), ['title']);
+    const t = takeAi(m.page, m.edited, m.conflicts[0]);
+    expect(t.page.title).toBe('Pocket Loop, revised by AI');
+    expect(t.edited).toEqual([]);
+  });
+
+  it('keeps image edits by id even if the AI reorders images, and reports edits it cannot keep', () => {
+    const p = base();
+    const id = p.images[1].id;
+    const mine = setImageField(p, 1, 'alt', 'My alt').page;
+    const ai = structuredClone(p);
+    ai.images.reverse();
+    ai.sections.pop();
+    const m = mergeRevision(setSectionField(mine, 5, 'body', 'Mine').page, ai, [`images.${id}.alt`, 'sections.5.body']);
+    expect(m.page.images.find((x) => x.id === id)!.alt).toBe('My alt');
+    expect(m.dropped.map((d) => d.path)).toEqual(['sections.5.body']);
+    expect(getPath(m.page, 'sections.5.body')).toBeUndefined();
+  });
+
+  it('keeps hand-set widths and row breaks too', () => {
+    const p = base();
+    const mine = setBlockNewRow(setBlockWidth(p, { kind: 'text', sectionIndex: 3 }, 4).page, { kind: 'text', sectionIndex: 3 }, true).page;
+    const ai = structuredClone(p);
+    ai.sections[3].width = 6;
+    const m = mergeRevision(mine, ai, ['sections.3.width', 'sections.3.newRow']);
+    expect(m.page.sections[3]).toMatchObject({ width: 4, newRow: true });
+  });
+});
+
+describe('revise prompt', () => {
+  it('includes the current page with hand edits, the edited fields, changed answers and instructions', () => {
+    const p = filledExample();
+    const d = csDraft(p);
+    d.acceptedAnswers = { ...d.answers };
+    d.content = setPageField(d.content!, 'title', 'Pocket Loop: my own headline').page;
+    d.editedFields = ['title'];
+    d.answers = { ...d.answers, outcome: 'Shipped to 2,000 contractors.' };
+    d.reviseNotes = 'Make the intro shorter.';
+    const out = buildRevisePrompt(d, p);
+    expect(out).toContain('"title": "Pocket Loop: my own headline"');
+    expect(out).toMatch(/```json\n\{\n  "schemaVersion": 1/);
+    expect(out).toMatch(/Fields the consultant edited by hand:\n- Headline \(title\)\nKeep these exactly as they are unless the instructions/);
+    expect(out).toMatch(/- Outcome\n  Was: .+\n  Now: Shipped to 2,000 contractors\./);
+    expect(out).toContain('Instructions from the consultant:\nMake the intro shorter.');
+    expect(out).toContain('Return the full page (every field, not just the changes) in the same\n  format: exactly one ```portfolio-page block');
+    expect(out).toContain("Keep each image's \"id\" the same");
+    expect(out).toContain('Site name: Reyes Product Studio');
+    expect(changedAnswers(d)).toHaveLength(1);
+  });
+  it('says so when nothing changed and there are no instructions', () => {
+    const p = filledExample();
+    const d = csDraft(p);
+    d.acceptedAnswers = { ...d.answers };
+    const out = buildRevisePrompt(d, p);
+    expect(out).toContain('Fields the consultant edited by hand:\n- None.');
+    expect(out).toContain('Answers that changed since this version:\n- None.');
+    expect(out).toContain('None. Update the page to reflect the changed answers.');
+  });
+  it('asks for a headline-only title and explains column widths and row breaks in the main prompt', () => {
+    const out = buildPrompt(csDraft(), filledExample());
+    expect(out).toMatch(/"title" is the page headline only\. Do not put the site name/);
+    expect(out).toContain('"subtitle"');
+    expect(out).toMatch(/a whole number of columns from 1 to\s+12/);
+    expect(out).toMatch(/"newRow": true/);
+  });
+});

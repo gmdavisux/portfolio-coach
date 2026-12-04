@@ -3,15 +3,20 @@
 export type PageType = 'home' | 'about' | 'caseStudy' | 'contact';
 export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'contact'];
 
-export const WIDTHS = ['full', 'half', 'third'] as const;
-/** Block width at desktop size (full / half / third of the row). Always full on mobile. */
-export type Width = (typeof WIDTHS)[number];
+/**
+ * Block width at desktop size, in Bootstrap grid columns: 1 to 12 (12 = full row, 6 = half,
+ * 4 = third, 8 = two thirds, 3 = quarter...). Always full width on phones.
+ * Saved data from before this change may still hold "full" / "half" / "third"; see toCols().
+ */
+export type Width = number;
 
 export interface Section {
   heading: string | null;
   body: string; // limited Markdown
-  /** Optional. Missing means full. */
+  /** Optional. Missing means 12 (full). */
   width?: Width;
+  /** Optional. Start a new row even if this block would fit beside the previous one. */
+  newRow?: boolean;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
@@ -24,8 +29,10 @@ export interface ImageSlot {
   purpose: ImagePurpose;
   /** Optional notes about the shot. Used when an AI writes a paragraph in "purpose". */
   description?: string;
-  /** Optional. Missing means full (gallery images: third). Ignored for hero images. */
+  /** Optional. Missing means 12 (gallery images: 4). Ignored for hero images. */
   width?: Width;
+  /** Optional. Start a new row even if this block would fit beside the previous one. */
+  newRow?: boolean;
   alt: string;
   sectionIndex: number;
   optional: boolean;
@@ -41,7 +48,10 @@ export interface PortfolioPageV1 {
   schemaVersion: 1;
   pageType: PageType;
   slug: string;
+  /** The headline alone (no site name, no "|" parts). */
   title: string;
+  /** Optional smaller line under the headline: client, project type, year. */
+  subtitle?: string;
   metaDescription: string;
   navLabel: string;
   includeInNav: boolean;
@@ -50,6 +60,13 @@ export interface PortfolioPageV1 {
   openQuestions: string[];
   assumptions: string[];
   facts: Fact[];
+}
+
+export interface Conflict {
+  path: string;
+  label: string;
+  mine: unknown;
+  ai: unknown;
 }
 
 /** An image file the user attached to a placeholder. */
@@ -72,6 +89,16 @@ export interface PageDraft {
   rawReply?: string;
   /** True once the user has changed the AI's copy or layout by hand. */
   manualEdits?: boolean;
+  /** Field paths the user changed by hand, e.g. "title", "sections.2.body", "images.hero.alt". */
+  editedFields?: string[];
+  /** The answers as they were when the current page copy was accepted (to show what changed). */
+  acceptedAnswers?: Record<string, string>;
+  /** Answers are read-only once the AI has written the page, unless the user unlocks them. */
+  answersUnlocked?: boolean;
+  /** Optional instructions for the next "Revise with AI" prompt. */
+  reviseNotes?: string;
+  /** Fields where a revised AI reply differs from a hand edit; the hand edit was kept. */
+  conflicts?: Conflict[];
 }
 
 export interface SiteSettings {

@@ -10,10 +10,14 @@ without writing code, and without any AI built into the app.
    (chatter around it is fine), checks it against a strict schema, and lists anything
    missing in plain words. It never guesses.
 4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
-   text to **edit it in place**, and hover a block to choose its **width**.
+   text to **edit it in place**, and hover a block to choose its **width** (any of the 12 grid
+   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or force a **new row**.
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
    or leave a visible placeholder), and set widths.
-6. **Download the site as a zip** or **publish it to GitHub Pages**.
+6. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
+   is now (your hand edits included), what changed in your answers, and your instructions. When
+   you paste the revised reply, your hand edits are kept and you choose where the AI disagreed.
+7. **Download the site as a zip** or **publish it to GitHub Pages**.
 
 The site is built deterministically from templates: the AI only writes copy. Each page is a
 real static file with its own title and description (`/work/pocket-loop/`), the menu and
@@ -31,22 +35,52 @@ Each page has three tabs (arrow keys, Home and End move between them):
    - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
      Markdown source while you type (`**bold**`, `*italic*`, `- list`, `[link](url)`) and renders
      again when you click away. Pasting is plain text only, so nothing unsafe gets in.
-   - Hover over a block, or Tab to it, to see **Full / Half / Third** buttons.
+   - Hover over a block, or Tab to it, to see a **width** menu and a **New row** button.
+   - The subtitle line under the headline is editable too (an empty one shows a hint).
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
-   alt text and notes), a **width** menu for every text and image block, and a file picker per image.
-   Picking another file replaces that image in place.
+   alt text and notes), a **width** menu and a **Start a new row** checkbox for every text and
+   image block, and a file picker per image. Picking another file replaces that image in place.
+   Fields you changed by hand are tagged **Edited by you**.
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
-publishing. If you paste a new AI reply for a page you have edited by hand, the app asks before
-replacing your edits.
+publishing.
 
-**Widths.** Every text block and image block can be `full`, `half` or `third` at desktop size
-(Bootstrap `col-12 col-lg-12 / col-lg-6 / col-lg-4`; always full width on phones). Blocks flow
-left to right into rows of 12 columns, so two halves, or three thirds, share a row. Default is
-full; gallery images default to a third (as before), and hero images are always full. The AI may
-suggest widths with an optional `width` field; the app is forgiving ("Half", "1/2", "50%", "two
-columns" all mean half; anything it cannot read becomes the default, with a warning).
+**Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
+(`col-12 col-lg-N`; always full width on phones). The menus offer 1/4, 1/3, 5/12, 1/2, 7/12,
+2/3, 3/4 and Full, plus "Other (1–12 columns)" for 1/12, 1/6, 5/6 and 11/12. Blocks flow left
+to right and share a row while their widths add up to 12 or less, so 1/3 + 2/3, 1/2 + 1/2 or
+1/4 + 1/4 + 1/2 sit side by side; the next block that does not fit starts a new row. **New row**
+forces a block onto a new row even when it would fit. Defaults: full, gallery images a third,
+hero images always full. Saved pages from before this used `"full"`, `"half"` and `"third"`;
+they are converted to 12, 6 and 4 when loaded.
+
+**Headings.** Each page's h1 is the headline alone. Details such as the client, project type and
+year go in a smaller **subtitle** line under it. The site name appears only in the navbar brand
+and the browser tab (`Headline | Site name`). Only the home page has the large dark header band;
+other pages have a plain heading under the navbar. If a reply (or an older saved page) has a title
+like `Replenishing Suppliers | Coupa Case Study | Testfolio`, the app keeps `Replenishing
+Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops the site name.
+
+## Revising with AI without losing your edits
+
+- Once a page's reply is accepted, its **answers lock** (read-only, with a note). **Unlock
+  answers** to change them. If answers differ from the ones the page was written from, a notice
+  says the page may be out of date and offers **Revise with AI**.
+- Step 2 on the Build tab becomes **Revise with AI**: an optional "What should change?" box and
+  a revise prompt to copy. The prompt holds the current page JSON (with your hand edits), the
+  list of fields you edited, the changed answers (was / now), your instructions, a rule to keep
+  hand-edited fields unless your instructions say otherwise, and a request for the full page in
+  the same `portfolio-page` format. The original prompt is still available under a fold.
+- The app records which fields you edit by hand (headline, subtitle, each section's heading,
+  text, width and row break, each image's text, width and row break, facts, slug, menu label...).
+  When you paste a revised reply it merges **field by field**: fields you did not touch take the
+  AI's new values, and fields you edited keep yours. Where the AI wanted something different for a
+  field you edited, a review list shows both versions with **Keep mine** / **Use AI's**, plus
+  **Keep all mine** and **Use all of the AI's**. Accepting a reply locks the answers again.
+- Images are matched by `id`, so attached photos stay put. If the AI removes a section you had
+  edited, the app says that edit could not be kept.
+- Pages edited by hand in an older version (before field tracking) still ask before replacing.
 
 ## Run it locally
 
@@ -131,15 +165,21 @@ they survive a reload. They are not synced anywhere.
 
 ## Hand-back schema notes
 
-`schemaVersion` 1, as in the Notion plan, plus two optional fields: `width` on each section and
-image, and `description` on each image. Enum fields (`purpose`, `width`, `pageType`) are matched
-forgivingly and a warning explains any correction. Saved projects and replies from before these
-fields existed still load: a missing `width` means full (gallery: third).
+`schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
+(1–12 columns) and `newRow` (boolean) on each section and image; and `description` on each image.
+`purpose` and `pageType` are matched forgivingly, with a warning explaining any correction.
+`width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
+like "two thirds"; anything unreadable becomes the default, with a warning. Titles containing
+`|` parts or the site name are cleaned (see Headings). Saved projects and replies from before
+these fields existed still load. The Notion spec has not been updated with these fields.
 
 ## Known gaps in v0
 
 - Industrial design consulting only; one theme; no color or layout controls yet.
-- Blocks cannot be reordered, added or deleted by hand yet (only their text, images and widths). Order comes from the AI's sections.
+- Blocks cannot be reordered, added or deleted by hand yet (only their text, images, widths and row breaks). Order comes from the AI's sections.
+- Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
+  a section before one you edited, your edit lands on whichever section now sits at that position
+  (the review list shows both versions, so you can spot it).
 - In-place preview editing works on text only: images, alt text and widths of images are changed in the Edit tab (widths also in the preview).
 - No import of an existing site or of `portfolio-coach.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
