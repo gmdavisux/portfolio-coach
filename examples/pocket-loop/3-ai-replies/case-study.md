@@ -23,10 +23,12 @@ Here is the case study page in the requested format.
     },
     {
       "heading": "The problem",
+      "width": "half",
       "body": "Leads lived in a loose pouch, knotted together between calls. Electricians wasted time untangling them, and cheaper leads were getting nicked. The client wanted something that clipped to a bag, paid for itself in saved time, and could be molded without a high part count."
     },
     {
       "heading": "Approach",
+      "width": "half",
       "body": "I interviewed eight field electricians and photographed how they packed a van. Early sketches compared a reel, a comb, and a flat caddy. The caddy won because it could be emptied with a glove on and did not add a moving part."
     },
     {

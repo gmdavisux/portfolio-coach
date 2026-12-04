@@ -3,7 +3,8 @@
 // but every page is a real file (/work/<slug>/index.html) with its own title.
 import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
-import { SITE_CSS } from './site-css.ts';
+import { SITE_CSS, EDIT_CSS } from './site-css.ts';
+import { WIDTHS, WIDTH_CLASS, WIDTH_LABEL, hasLede, packRows, pageBlocks, type Block } from './blocks.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
@@ -19,6 +20,8 @@ export interface RenderOptions {
   inlineCss?: boolean;
   /** Override image URLs (preview uses blob: URLs). Receives the store key "slug/id". */
   imageUrl?: (key: string) => string | undefined;
+  /** In-app preview only: adds data attributes, width buttons and editing styles. Never used for the built site. */
+  editable?: boolean;
 }
 
 interface Ctx {
@@ -105,7 +108,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   const base = ctx.project.settings.siteUrl.replace(/\/+$/, '');
   const canonical = page && base ? `\n  <link rel="canonical" href="${esc(`${base}/${dir}`)}">` : '';
   const css = ctx.opts.inlineCss
-    ? `<style>${SITE_CSS}</style>`
+    ? `<style>${SITE_CSS}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
     : `<link href="${prefix}assets/site.css" rel="stylesheet">`;
   return `<!doctype html>
 <html lang="en">
@@ -143,21 +146,39 @@ function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
   return p.pageType === 'home' ? p.title : `${p.title} | ${ctx.siteName}`;
 }
 
-/** Sections with their inline/gallery images. Section 0 with a null heading is treated as the lede. */
-function sectionsHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string, skipLede: boolean): string {
-  const out: string[] = [];
-  p.sections.forEach((s, i) => {
-    if (i === 0 && skipLede) return;
-    const imgs = p.images.filter((im) => im.sectionIndex === i && im.purpose !== 'hero');
-    const inlineImgs = imgs.filter((im) => im.purpose === 'inline').map((im) => figure(ctx, p.slug, im, prefix)).join('');
-    const gallery = imgs.filter((im) => im.purpose === 'gallery').map((im) => `<div class="col-6 col-lg-4">${figure(ctx, p.slug, im, prefix)}</div>`).join('');
-    out.push(`    <section class="pc-section">
-      ${s.heading ? `<h2>${esc(s.heading)}</h2>` : ''}
-      <div class="pc-body">${markdownToHtml(s.body)}</div>
-      ${inlineImgs}${gallery ? `<div class="row g-3 pc-gallery">${gallery}</div>` : ''}
-    </section>`);
-  });
-  return out.join('\n');
+const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
+
+function widthControls(ctx: Ctx, current: Block['width']): string {
+  if (!ctx.opts.editable) return '';
+  return `<div class="pc-wctl" role="group" aria-label="Block width on desktop" contenteditable="false">${WIDTHS.map((w) =>
+    `<button type="button" data-pc-width="${w}" aria-pressed="${w === current}" title="${WIDTH_LABEL[w]} width">${WIDTH_LABEL[w]}</button>`).join('')}</div>`;
+}
+
+function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): string {
+  const cls = `${WIDTH_CLASS[b.width]} pc-block pc-block-${b.width}`;
+  if (b.kind === 'text') {
+    const s = p.sections[b.sectionIndex];
+    const i = b.sectionIndex;
+    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}"`)}>${widthControls(ctx, b.width)}
+        <div class="pc-text">
+          ${s.heading ? `<h2${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h2>` : ''}
+          <div class="pc-body"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
+        </div>
+      </div>`;
+  }
+  const slot = p.images[b.imageIndex];
+  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b.width)}${figure(ctx, p.slug, slot, prefix)}</div>`;
+}
+
+/**
+ * Text and image blocks in order, packed into Bootstrap rows (12 columns). Full = col-lg-12,
+ * half = col-lg-6, third = col-lg-4; every column is col-12 on phones.
+ */
+function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
+  const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
+  return packRows(pageBlocks(p, visible))
+    .map((row) => `    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix)).join('\n')}\n    </div>`)
+    .join('\n');
 }
 
 function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
@@ -165,18 +186,18 @@ function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
 }
 
 function heroBand(ctx: Ctx, p: PortfolioPageV1, badge: string | null, prefix: string): { html: string; usedLede: boolean } {
-  const lede = p.sections[0]?.heading === null ? p.sections[0].body : null;
+  const lede = hasLede(p) ? p.sections[0].body : null;
   const facts = p.facts.length
-    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f) =>
-        `<div class="col-6 col-md-3"><dt class="text-white-50 small text-uppercase mb-1">${esc(f.label)}</dt><dd class="fw-semibold mb-0">${esc(f.value)}</dd></div>`).join('')}</dl>`
+    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
+        `<div class="col-6 col-md-3"><dt class="text-white-50 small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}"`)}>${esc(f.value)}</dd></div>`).join('')}</dl>`
     : '';
   const html = `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
       <div class="container">
         <div class="row py-3">
           <div class="col-lg-9">
             ${badge ? `<span class="badge text-bg-secondary mb-3">${esc(badge)}</span>` : ''}
-            <h1 class="display-5 fw-bold mb-3">${esc(p.title)}</h1>
-            ${lede ? `<div class="fs-5 text-white-50 mb-2 pc-lede">${markdownToHtml(lede)}</div>` : ''}
+            <h1 class="display-5 fw-bold mb-3"${ed(ctx, 'data-pc-field="title"')}>${esc(p.title)}</h1>
+            ${lede ? `<div class="fs-5 text-white-50 mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
             ${facts}
           </div>
         </div>
@@ -225,7 +246,7 @@ export function renderPage(project: SiteProject, page: PortfolioPageV1, images: 
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
   const badge = page.pageType === 'caseStudy' ? 'Case study' : null;
   const hero = heroBand(ctx, page, badge, prefix);
-  let main = hero.html + `\n    <div class="container pc-content">\n${sectionsHtml(ctx, page, prefix, hero.usedLede)}\n`;
+  let main = hero.html + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';

@@ -9,14 +9,44 @@ without writing code, and without any AI built into the app.
 3. **Paste the AI's reply back.** The app finds the ```` ```portfolio-page ```` block
    (chatter around it is fine), checks it against a strict schema, and lists anything
    missing in plain words. It never guesses.
-4. **Attach images** for the shots the AI suggested, or leave a visible placeholder.
-5. **Preview**, then **download the site as a zip** or **publish it to GitHub Pages**.
+4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
+   text to **edit it in place**, and hover a block to choose its **width**.
+5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
+   or leave a visible placeholder), and set widths.
+6. **Download the site as a zip** or **publish it to GitHub Pages**.
 
 The site is built deterministically from templates: the AI only writes copy. Each page is a
 real static file with its own title and description (`/work/pocket-loop/`), the menu and
 home-page grid update on every page, and a `sitemap.xml` is written for you.
 
 The spec lives in the Notion plan, section "v0: Prompt hand-off version (Dec 4)".
+
+## Tabs, editing and layout
+
+Each page has three tabs (arrow keys, Home and End move between them):
+
+1. **Build page**: the questions, the prompt, and the paste-the-reply box. Warnings and the AI's
+   assumptions are shown here.
+2. **Preview** (enabled once a reply is valid): the real page, at desktop width (or "Phone").
+   - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
+     Markdown source while you type (`**bold**`, `*italic*`, `- list`, `[link](url)`) and renders
+     again when you click away. Pasting is plain text only, so nothing unsafe gets in.
+   - Hover over a block, or Tab to it, to see **Full / Half / Third** buttons.
+3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
+   description, slug, key facts, each section's heading and text, each image's suggested shot,
+   alt text and notes), a **width** menu for every text and image block, and a file picker per image.
+   Picking another file replaces that image in place.
+
+Edits save as you type, show up in all three places, and are used by the zip and by GitHub
+publishing. If you paste a new AI reply for a page you have edited by hand, the app asks before
+replacing your edits.
+
+**Widths.** Every text block and image block can be `full`, `half` or `third` at desktop size
+(Bootstrap `col-12 col-lg-12 / col-lg-6 / col-lg-4`; always full width on phones). Blocks flow
+left to right into rows of 12 columns, so two halves, or three thirds, share a row. Default is
+full; gallery images default to a third (as before), and hero images are always full. The AI may
+suggest widths with an optional `width` field; the app is forgiving ("Half", "1/2", "50%", "two
+columns" all mean half; anything it cannot read becomes the default, with a warning).
 
 ## Run it locally
 
@@ -35,7 +65,7 @@ Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Unit tests for the core (prompt, extractor/validator, renderer, zip, publish with a mocked GitHub) |
+| `npm test` | Unit tests for the core (prompt, extractor/validator, blocks and widths, edit operations, renderer, zip, publish with a mocked GitHub) |
 | `npm run build` | Type-checks and builds the static app into `dist/` |
 | `npm run preview` | Serves the built `dist/` |
 | `npm run smoke` | Headless-browser test of the built app (needs Chrome; set `CHROME_PATH` if it isn't found). Run `npm run build` first |
@@ -99,9 +129,18 @@ link preview, and search engines can see it.
 Your answers, page copy, and images are saved in your browser (localStorage + IndexedDB), so
 they survive a reload. They are not synced anywhere.
 
+## Hand-back schema notes
+
+`schemaVersion` 1, as in the Notion plan, plus two optional fields: `width` on each section and
+image, and `description` on each image. Enum fields (`purpose`, `width`, `pageType`) are matched
+forgivingly and a warning explains any correction. Saved projects and replies from before these
+fields existed still load: a missing `width` means full (gallery: third).
+
 ## Known gaps in v0
 
 - Industrial design consulting only; one theme; no color or layout controls yet.
+- Blocks cannot be reordered, added or deleted by hand yet (only their text, images and widths). Order comes from the AI's sections.
+- In-place preview editing works on text only: images, alt text and widths of images are changed in the Edit tab (widths also in the preview).
 - No import of an existing site or of `portfolio-coach.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
   in `portfolio-coach.json`).

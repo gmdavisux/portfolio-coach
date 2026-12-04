@@ -7,8 +7,12 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-hero h1{max-width:22ch}
 .pc-lede p{margin-bottom:.5rem}
 .pc-facts dd{color:#fff}
-.pc-content{max-width:860px}
+.pc-content{max-width:960px}
+.pc-row{margin:2.5rem 0}
+.pc-row+.pc-row{margin-top:2.5rem}
 .pc-section{margin:3rem auto}
+.pc-block .pc-figure{margin:0}
+.pc-text h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
 .pc-section h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
 .pc-body a,.pc-content a{color:var(--pc-accent)}
 .pc-figure{margin:1.5rem 0}
@@ -23,4 +27,21 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-pager{max-width:860px;margin:3rem auto}
 .site-footer{background:var(--pc-dark);color:#adb5bd}
 @media print{.header,.site-footer,.pc-pager{display:none}body{padding-top:0}}
+`;
+
+/** Extra styles used only inside the in-app preview (in-place editing and width buttons). Never written to the built site. */
+export const EDIT_CSS = `
+[data-pc-field]{cursor:text;border-radius:3px}
+[data-pc-field]:hover{outline:2px dashed rgba(232,89,12,.45);outline-offset:3px}
+[data-pc-field]:focus{outline:2px solid #e8590c;outline-offset:3px}
+.pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
+.pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
+.pc-block{position:relative}
+.pc-block:focus{outline:2px solid #e8590c33;outline-offset:6px}
+.pc-wctl{position:absolute;top:-1.6rem;right:0;display:flex;gap:2px;z-index:5;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;opacity:0;transition:opacity .1s}
+.pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1}
+.pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .5rem;border-radius:4px;font:inherit;cursor:pointer}
+.pc-wctl button:focus-visible{outline:2px solid #e8590c}
+.pc-wctl button[aria-pressed=true]{background:#e8590c;color:#fff}
+.pc-block-half,.pc-block-third{outline:1px dotted #ced4da;outline-offset:6px}
 `;

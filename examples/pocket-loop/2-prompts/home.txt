@@ -69,7 +69,8 @@ pageType (exactly one of: "home", "about", "caseStudy", "contact"),
 slug (lowercase kebab-case; use "index" for Home),
 title, metaDescription, navLabel,
 includeInNav (boolean),
-sections (array of {heading, body}; heading may be null),
+sections (array of {heading, body, width}; heading may be null; width is
+  optional, see "Layout" below),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
@@ -80,6 +81,7 @@ images (array, may be empty). Each image is an object with:
     "gallery" = one of several images shown together.
     Never write a sentence here.),
   description (optional string: any notes or paragraph about the shot),
+  width (optional: "full", "half", or "third"; see "Layout" below),
   alt (alt text, written as if the image is present),
   sectionIndex (integer, which section it belongs with, starting at 0),
   optional (boolean),
@@ -87,6 +89,12 @@ openQuestions (array of strings; use [] if none),
 assumptions (array of strings; use [] if none),
 facts (array of {label, value}; use [] if none; for case studies this
 is the short key-facts strip, for example Role, Year, Client).
+
+Layout (optional): each section and each image may carry a "width" of
+exactly "full", "half", or "third". Blocks that follow each other fill a
+row side by side on desktop (two halves, or three thirds), and stack on
+phones. Leave "width" out unless you are suggesting a side-by-side layout,
+for example two short sections as "half". Hero images are always full.
 
 Example of one image object (copy this shape):
 {

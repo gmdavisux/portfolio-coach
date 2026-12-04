@@ -1,5 +1,6 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
+import { defaultWidth, parseWidth } from './blocks.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
 export const FENCE_LABEL = 'portfolio-page';
@@ -147,7 +148,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'alt', 'sectionIndex', 'optional'];
 
 /** First enum value that appears as a whole word in text, by earliest index. */
 function firstWordMatch<T extends string>(text: string, values: readonly T[]): T | null {
@@ -263,6 +264,11 @@ export function validatePage(
         if (!isObj(s)) return errors.push(`${n} is not an object with heading and body.`);
         if (!('heading' in s)) errors.push(`${n} has no heading (use null for none).`);
         else if (s.heading !== null && !isStr(s.heading)) errors.push(`${n}'s heading must be text or null.`);
+        const w = parseWidth(s.width);
+        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it must be "full", "half", or "third". Used "full".`);
+        else if (!w.missing && w.coerced && typeof s.width === 'string' && s.width.trim().toLowerCase() !== w.value)
+          warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; used "${w.value}". It must be exactly "full", "half", or "third".`);
+        s.width = w.value ?? 'full';
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
           if (/<\/?[a-z][^>]*>/i.test(s.body)) warnings.push(`${n} contains raw HTML; it will be shown as plain text.`);
@@ -291,6 +297,11 @@ export function validatePage(
           warnings.push(`${n}'s purpose was ${shown}; it must be exactly "hero", "inline", or "gallery". Used "${purpose.value}" instead${purpose.original ? ', and kept the original text in "description"' : ''}.`);
         }
         im.purpose = purpose.value;
+        const w = parseWidth(im.width);
+        if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it must be "full", "half", or "third". Used "${defaultWidth(purpose.value)}".`);
+        else if (!w.missing && w.coerced && typeof im.width === 'string' && im.width.trim().toLowerCase() !== w.value)
+          warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; used "${w.value}". It must be exactly "full", "half", or "third".`);
+        im.width = purpose.value === 'hero' ? 'full' : (w.value ?? defaultWidth(purpose.value));
         if (!nonEmpty(im.alt)) errors.push(`${n} has no alt text.`);
         if (!Number.isInteger(im.sectionIndex) || (im.sectionIndex as number) < 0) errors.push(`${n}'s sectionIndex must be a whole number from 0.`);
         else if (sectionCount && (im.sectionIndex as number) >= sectionCount)
@@ -334,10 +345,11 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     metaDescription: p.metaDescription.trim(),
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
-    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim() })),
+    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 'full' })),
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
+      width: i.width ?? 'full',
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,
     })),

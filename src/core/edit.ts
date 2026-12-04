@@ -1,0 +1,86 @@
+// Pure edit operations on a page's validated content. Each returns a NEW page, or the same page
+// plus an error message when the change is not allowed. The UI applies the result and saves it.
+import { hasLede } from './blocks.ts';
+import type { BlockRef } from './blocks.ts';
+import type { PortfolioPageV1, Width } from './types.ts';
+
+export interface EditResult {
+  page: PortfolioPageV1;
+  error?: string;
+}
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const clone = (p: PortfolioPageV1): PortfolioPageV1 => structuredClone(p);
+const norm = (s: string) => s.replace(/\r\n?/g, '\n');
+
+export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width): EditResult {
+  const p = clone(page);
+  if (ref.kind === 'text') {
+    if (!p.sections[ref.sectionIndex]) return { page, error: 'No such section.' };
+    p.sections[ref.sectionIndex].width = width;
+  } else {
+    if (!p.images[ref.imageIndex]) return { page, error: 'No such image.' };
+    p.images[ref.imageIndex].width = width;
+  }
+  return { page: p };
+}
+
+export function setSectionField(page: PortfolioPageV1, index: number, field: 'heading' | 'body', value: string): EditResult {
+  const s = page.sections[index];
+  if (!s) return { page, error: 'No such section.' };
+  const v = norm(value).trim();
+  if (field === 'body' && !v) return { page, error: 'The text cannot be empty.' };
+  if (field === 'heading' && !v && index === 0 && s.heading !== null) return { page, error: 'The first heading cannot be empty.' };
+  const p = clone(page);
+  if (field === 'body') p.sections[index].body = v;
+  else p.sections[index].heading = v || null;
+  return { page: p };
+}
+
+export function setImageField(page: PortfolioPageV1, index: number, field: 'alt' | 'suggestedShot' | 'description', value: string): EditResult {
+  if (!page.images[index]) return { page, error: 'No such image.' };
+  const v = norm(value).trim();
+  if (field !== 'description' && !v) return { page, error: field === 'alt' ? 'Alt text cannot be empty.' : 'The suggested shot cannot be empty.' };
+  const p = clone(page);
+  if (field === 'description') {
+    if (v) p.images[index].description = v;
+    else delete p.images[index].description;
+  } else p.images[index][field] = v;
+  return { page: p };
+}
+
+export function setFactField(page: PortfolioPageV1, index: number, field: 'label' | 'value', value: string): EditResult {
+  if (!page.facts[index]) return { page, error: 'No such fact.' };
+  const v = value.replace(/\s+/g, ' ').trim();
+  if (!v) return { page, error: 'A fact needs both a label and a value.' };
+  const p = clone(page);
+  p.facts[index][field] = v;
+  return { page: p };
+}
+
+export function setPageField(
+  page: PortfolioPageV1,
+  field: 'title' | 'metaDescription' | 'navLabel' | 'slug' | 'includeInNav',
+  value: string | boolean,
+  opts: { takenSlugs?: string[] } = {},
+): EditResult {
+  const p = clone(page);
+  if (field === 'includeInNav') {
+    p.includeInNav = !!value;
+    return { page: p };
+  }
+  const v = String(value).replace(/\s+/g, ' ').trim();
+  if (!v) return { page, error: 'This cannot be empty.' };
+  if (field === 'slug') {
+    if (!SLUG_RE.test(v)) return { page, error: 'Use lowercase words joined by hyphens, like "pocket-loop".' };
+    if (page.pageType === 'home' && v !== 'index') return { page, error: 'The Home page slug must stay "index".' };
+    if (page.pageType !== 'home' && v === 'index') return { page, error: 'Only the Home page may use "index".' };
+    if (['images', 'assets', 'work'].includes(v) && page.pageType !== 'caseStudy') return { page, error: `"${v}" is reserved.` };
+    if (opts.takenSlugs?.includes(v)) return { page, error: `Another page already uses "${v}".` };
+  }
+  p[field] = v;
+  return { page: p };
+}
+
+/** True when the first section is shown as the intro in the hero band (so it has no width). */
+export const isLedeSection = (p: PortfolioPageV1, index: number): boolean => index === 0 && hasLede(p);
