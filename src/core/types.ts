@@ -8,10 +8,16 @@ export interface Section {
   body: string; // limited Markdown
 }
 
+export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
+export type ImagePurpose = (typeof IMAGE_PURPOSES)[number];
+
 export interface ImageSlot {
   id: string;
   suggestedShot: string;
-  purpose: 'hero' | 'inline' | 'gallery';
+  /** Exactly one of hero, inline, or gallery. */
+  purpose: ImagePurpose;
+  /** Optional notes about the shot. Used when an AI writes a paragraph in "purpose". */
+  description?: string;
   alt: string;
   sectionIndex: number;
   optional: boolean;

@@ -97,8 +97,9 @@ describe('extractHandback', () => {
       expect(all).toMatch(/slug must be lowercase/);
       expect(all).toMatch(/includeInNav must be true or false/);
       expect(all).toMatch(/only 6 sections/);
-      expect(all).toMatch(/purpose must be hero, inline, or gallery/);
+      expect(all).not.toMatch(/purpose must be/);
       expect(all).toMatch(/Two images share the id/);
+      expect(r.warnings.join('\n')).toMatch(/Used "inline" instead/);
     }
   });
 
@@ -108,6 +109,87 @@ describe('extractHandback', () => {
     expect(extractHandback(wrap(valid()), { expectedPageType: 'about' }).ok).toBe(false);
     const r = extractHandback(wrap(valid()), { takenSlugs: ['pocket-loop'] });
     expect(!r.ok && r.errors[0]).toMatch(/already uses the slug/);
+  });
+
+  it('accepts a ChatGPT-style reply that puts a paragraph in purpose', () => {
+    const obj = valid();
+    obj.images[0].purpose = 'This should be the main hero photograph at the top of the case study, showing the finished product in use.';
+    obj.images[1].purpose = 'A supporting photo of the van, displayed in a gallery of process images next to the Approach section.';
+    const r = extractHandback(wrap(obj, 'Sure — here is the page in the requested format.', 'Let me know if you want changes.'));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].description).toBe(obj.images[0].purpose);
+      expect(r.page.images[1].purpose).toBe('gallery');
+      expect(r.page.images[1].description).toBe(obj.images[1].purpose);
+      const w = r.warnings.join('\n');
+      expect(w).toMatch(/Image 1's purpose was/);
+      expect(w).toMatch(/Used "hero"/);
+      expect(w).toMatch(/Image 2's purpose was/);
+      expect(w).toMatch(/Used "gallery"/);
+      expect(w).toMatch(/kept the original text in "description"/);
+    }
+  });
+
+  it('trims and lowercases an exact purpose, without a warning', () => {
+    const obj = valid();
+    obj.images[0].purpose = '  HERO  ';
+    obj.images[1].purpose = 'Gallery';
+    const r = extractHandback(wrap(obj));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[1].purpose).toBe('gallery');
+      expect(r.page.images[0].description).toBeUndefined();
+      expect(r.warnings.join('\n')).not.toMatch(/purpose was/);
+    }
+  });
+
+  it('defaults purpose to hero then inline when no enum word is present, and keeps the paragraph', () => {
+    const obj = valid();
+    obj.images[0].purpose = 'A wide shot of the product on a bench.';
+    obj.images[1].purpose = 'Detail of the living hinge.';
+    const r = extractHandback(wrap(obj));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[1].purpose).toBe('inline');
+      expect(r.page.images[0].description).toBe('A wide shot of the product on a bench.');
+      expect(r.page.images[1].description).toBe('Detail of the living hinge.');
+      expect(r.warnings.join('\n')).toMatch(/Used "hero"/);
+      expect(r.warnings.join('\n')).toMatch(/Used "inline"/);
+    }
+  });
+
+  it('keeps an existing description and appends the original purpose paragraph', () => {
+    const obj = valid();
+    obj.images[0].purpose = 'hero image of the finished part on a job site';
+    obj.images[0].description = 'Already noted.';
+    const r = extractHandback(wrap(obj));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].description).toBe('Already noted.\nhero image of the finished part on a job site');
+    }
+  });
+
+  it('coerces informal page types like "Case Study" and "About / Services"', () => {
+    const cs = { ...valid(), pageType: 'Case Study' };
+    const r = extractHandback(wrap(cs), { expectedPageType: 'caseStudy' });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.page.pageType).toBe('caseStudy');
+    expect(r.warnings.join('\n')).toMatch(/Page type was "Case Study"; used "caseStudy"/);
+
+    const about = { ...valid(), pageType: 'About / Services', slug: 'about', images: [] };
+    const a = extractHandback(wrap(about), { expectedPageType: 'about' });
+    expect(a.ok).toBe(true);
+    if (a.ok) expect(a.page.pageType).toBe('about');
+  });
+
+  it('still rejects a page type that cannot be inferred', () => {
+    const r = extractHandback(wrap({ ...valid(), pageType: 'blog' }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join('\n')).toMatch(/Page type must be one of/);
   });
 
   it('warns (not fails) about unknown fields, raw HTML and a missing outcome section', () => {

@@ -1,6 +1,6 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
-import { PAGE_TYPES, type PageType, type PortfolioPageV1 } from './types.ts';
+import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
 export const FENCE_LABEL = 'portfolio-page';
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -147,6 +147,68 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'alt', 'sectionIndex', 'optional'];
+
+/** First enum value that appears as a whole word in text, by earliest index. */
+function firstWordMatch<T extends string>(text: string, values: readonly T[]): T | null {
+  const lower = text.toLowerCase();
+  let best: { value: T; index: number } | null = null;
+  for (const v of values) {
+    const m = new RegExp(`\\b${v}\\b`, 'i').exec(lower);
+    if (m && (best === null || m.index < best.index)) best = { value: v, index: m.index };
+  }
+  return best?.value ?? null;
+}
+
+/**
+ * Normalize an image purpose. Trim + lowercase first. If the text is not exactly
+ * hero|inline|gallery, look for one of those words inside it; otherwise default
+ * to hero for the first image and inline for the rest.
+ */
+export function coerceImagePurpose(raw: unknown, imageIndex: number): { value: ImagePurpose; coerced: boolean; original?: string } {
+  if (isStr(raw)) {
+    const trimmed = raw.trim();
+    const lower = trimmed.toLowerCase();
+    if ((IMAGE_PURPOSES as readonly string[]).includes(lower)) return { value: lower as ImagePurpose, coerced: false };
+    const found = firstWordMatch(trimmed, IMAGE_PURPOSES);
+    if (found) return { value: found, coerced: true, original: trimmed };
+    if (trimmed) return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true, original: trimmed };
+  } else if (raw != null && raw !== '') {
+    return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true, original: JSON.stringify(raw) };
+  }
+  return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true };
+}
+
+const PAGE_TYPE_ALIASES: Record<string, PageType> = {
+  home: 'home', homepage: 'home', index: 'home',
+  about: 'about', services: 'about', aboutservices: 'about',
+  casestudy: 'caseStudy',
+  contact: 'contact',
+};
+
+/** Normalize a pageType. Accepts "Case Study", "about / services", etc. */
+export function coercePageType(raw: unknown): { value: PageType | null; coerced: boolean } {
+  if (!isStr(raw)) return { value: null, coerced: false };
+  const trimmed = raw.trim();
+  if ((PAGE_TYPES as readonly string[]).includes(trimmed)) return { value: trimmed as PageType, coerced: false };
+  const compact = trimmed.toLowerCase().replace(/[\s_/-]+/g, '');
+  if (PAGE_TYPE_ALIASES[compact]) return { value: PAGE_TYPE_ALIASES[compact], coerced: true };
+  const patterns: [RegExp, PageType][] = [
+    [/\bcase[\s_-]*stud(?:y|ies)\b/i, 'caseStudy'],
+    [/\bcontact\b/i, 'contact'],
+    [/\babout\b/i, 'about'],
+    [/\bhome(?:page)?\b/i, 'home'],
+  ];
+  for (const [re, v] of patterns) if (re.test(trimmed)) return { value: v, coerced: true };
+  return { value: null, coerced: false };
+}
+
+function keepOriginalText(target: Record<string, unknown>, field: string, original: string): void {
+  const existing = isStr(target[field]) ? (target[field] as string).trim() : '';
+  if (!existing) target[field] = original;
+  else if (existing !== original && !existing.includes(original)) target[field] = `${existing}\n${original}`;
+}
+
 export function validatePage(
   data: unknown,
   opts: { expectedPageType?: PageType; takenSlugs?: string[] } = {},
@@ -161,10 +223,19 @@ export function validatePage(
 
   if ('schemaVersion' in data && data.schemaVersion !== 1) errors.push('schemaVersion must be the number 1.');
 
+  if ('pageType' in data) {
+    const coerced = coercePageType(data.pageType);
+    if (!coerced.value) {
+      errors.push(`Page type must be one of: ${PAGE_TYPES.join(', ')} (got ${JSON.stringify(data.pageType)}).`);
+    } else {
+      if (coerced.coerced) {
+        warnings.push(`Page type was ${JSON.stringify(data.pageType)}; used "${coerced.value}". It must be exactly one of: ${PAGE_TYPES.join(', ')}.`);
+      }
+      data.pageType = coerced.value;
+    }
+  }
   const pt = data.pageType;
-  if ('pageType' in data && !PAGE_TYPES.includes(pt as PageType))
-    errors.push(`Page type must be one of: ${PAGE_TYPES.join(', ')} (got ${JSON.stringify(pt)}).`);
-  else if (opts.expectedPageType && pt !== opts.expectedPageType)
+  if (opts.expectedPageType && typeof pt === 'string' && PAGE_TYPES.includes(pt as PageType) && pt !== opts.expectedPageType)
     errors.push(`This reply is for a "${String(pt)}" page, but you are working on a "${opts.expectedPageType}" page.`);
 
   if ('slug' in data) {
@@ -213,13 +284,20 @@ export function validatePage(
         else if (seen.has(im.id)) errors.push(`Two images share the id "${im.id}".`);
         else seen.add(im.id);
         if (!nonEmpty(im.suggestedShot)) errors.push(`${n} has no suggestedShot.`);
-        if (!['hero', 'inline', 'gallery'].includes(im.purpose as string)) errors.push(`${n}'s purpose must be hero, inline, or gallery.`);
+        const purpose = coerceImagePurpose(im.purpose, i);
+        if (purpose.coerced) {
+          if (purpose.original) keepOriginalText(im, 'description', purpose.original);
+          const shown = im.purpose == null || im.purpose === '' ? 'missing' : JSON.stringify(im.purpose);
+          warnings.push(`${n}'s purpose was ${shown}; it must be exactly "hero", "inline", or "gallery". Used "${purpose.value}" instead${purpose.original ? ', and kept the original text in "description"' : ''}.`);
+        }
+        im.purpose = purpose.value;
         if (!nonEmpty(im.alt)) errors.push(`${n} has no alt text.`);
         if (!Number.isInteger(im.sectionIndex) || (im.sectionIndex as number) < 0) errors.push(`${n}'s sectionIndex must be a whole number from 0.`);
         else if (sectionCount && (im.sectionIndex as number) >= sectionCount)
           errors.push(`${n} points to section ${(im.sectionIndex as number) + 1}, but there are only ${sectionCount} sections.`);
         if (typeof im.optional !== 'boolean') errors.push(`${n}'s optional must be true or false.`);
-        const extraIm = Object.keys(im).filter((k) => !['id', 'suggestedShot', 'purpose', 'alt', 'sectionIndex', 'optional'].includes(k));
+        if (isStr(im.description)) im.description = im.description.trim();
+        const extraIm = Object.keys(im).filter((k) => !IMAGE_KEYS.includes(k));
         if (extraIm.length) warnings.push(`${n}: ignored unknown field(s) ${extraIm.join(', ')}.`);
       });
     }
@@ -258,7 +336,9 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     includeInNav: p.includeInNav,
     sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim() })),
     images: p.images.map((i) => ({
-      id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose, alt: i.alt.trim(),
+      id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
+      ...(i.description?.trim() ? { description: i.description.trim() } : {}),
+      alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,
     })),
     openQuestions: [...p.openQuestions],

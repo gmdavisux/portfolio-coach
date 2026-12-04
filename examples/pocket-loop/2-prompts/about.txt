@@ -40,6 +40,12 @@ Final output rules:
   include it. If a useful shot is missing, still add a placeholder and
   say so in suggestedShot. Do not claim they have a photo they did not
   list.
+- For each image, "purpose" must be exactly one of these three short
+  strings and nothing else: "hero", "inline", or "gallery". Never put a
+  sentence or paragraph in "purpose". Put any description of the shot
+  in "description" (or in "alt" / "suggestedShot").
+- "pageType" must be exactly one of: "home", "about", "caseStudy",
+  "contact" (those spellings; not "Case Study" or "About / Services").
 
 Page type: about
 Site name: Reyes Product Studio
@@ -61,13 +67,36 @@ for other pages, use only if needed for context):
 
 Schema reminder (your JSON must include these keys):
 schemaVersion (number, must be 1),
-pageType (one of: home, about, caseStudy, contact),
+pageType (exactly one of: "home", "about", "caseStudy", "contact"),
 slug (lowercase kebab-case; use "index" for Home),
 title, metaDescription, navLabel,
 includeInNav (boolean),
 sections (array of {heading, body}; heading may be null),
-images (array of {id, suggestedShot, purpose, alt, sectionIndex, optional}),
+images (array, may be empty). Each image is an object with:
+  id (lowercase-hyphen name, e.g. "sketches"),
+  suggestedShot (what to photograph or upload),
+  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery" —
+    just that one word, in lowercase, with no other text.
+    "hero" = large image at the top of the page;
+    "inline" = sits with a section;
+    "gallery" = one of several images shown together.
+    Never write a sentence here.),
+  description (optional string: any notes or paragraph about the shot),
+  alt (alt text, written as if the image is present),
+  sectionIndex (integer, which section it belongs with, starting at 0),
+  optional (boolean),
 openQuestions (array of strings; use [] if none),
 assumptions (array of strings; use [] if none),
 facts (array of {label, value}; use [] if none; for case studies this
 is the short key-facts strip, for example Role, Year, Client).
+
+Example of one image object (copy this shape):
+{
+  "id": "hero",
+  "suggestedShot": "The production part clipped to a tool bag",
+  "purpose": "hero",
+  "description": "Wide shot of the finished caddy on a job site",
+  "alt": "Caddy clipped to an electrician's tool bag",
+  "sectionIndex": 0,
+  "optional": false
+}

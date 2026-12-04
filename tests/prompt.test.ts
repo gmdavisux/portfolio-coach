@@ -34,6 +34,11 @@ describe('buildPrompt', () => {
     expect(p).toContain('Measurable results (optional): Not provided.');
     expect(p).toContain('Never invent names, clients, dates');
     expect(p).toContain('```portfolio-page');
+    expect(p).toContain('purpose" must be exactly one of these three short');
+    expect(p).toContain('"hero", "inline", or "gallery"');
+    expect(p).toMatch(/Never put a\s+sentence or paragraph in "purpose"/);
+    expect(p).toContain('"purpose": "hero"');
+    expect(p).toContain('"description": "Wide shot of the finished caddy on a job site"');
   });
 
   it('lists pages already on the site', () => {
