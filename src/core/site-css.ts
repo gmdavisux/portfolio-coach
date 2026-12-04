@@ -1,0 +1,25 @@
+// Theme for generated sites. Kept small; Bootstrap 5.3 does the heavy lifting.
+export const SITE_CSS = `:root{--pc-accent:#e8590c;--pc-dark:#16181b}
+body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.6}
+.header{background:var(--pc-dark)}
+.navbar-brand{font-weight:600;letter-spacing:.02em}
+.pc-hero{background:var(--pc-dark)!important}
+.pc-hero h1{max-width:22ch}
+.pc-lede p{margin-bottom:.5rem}
+.pc-facts dd{color:#fff}
+.pc-content{max-width:860px}
+.pc-section{margin:3rem auto}
+.pc-section h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
+.pc-body a,.pc-content a{color:var(--pc-accent)}
+.pc-figure{margin:1.5rem 0}
+.pc-hero-figure{margin-top:2rem}
+.pc-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:.5rem;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
+.pc-placeholder-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--pc-accent)}
+.pc-card{color:inherit;transition:transform .15s ease,box-shadow .15s ease}
+.pc-card:hover{transform:translateY(-3px);box-shadow:0 .5rem 1.25rem rgba(0,0,0,.12)}
+.pc-card img{aspect-ratio:4/3;object-fit:cover}
+.pc-card-ph{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;background:#e9ecef;color:#6c757d;font-weight:600}
+.pc-pager{max-width:860px;margin:3rem auto}
+.site-footer{background:var(--pc-dark);color:#adb5bd}
+@media print{.header,.site-footer,.pc-pager{display:none}body{padding-top:0}}
+`;

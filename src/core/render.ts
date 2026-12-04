@@ -1,0 +1,312 @@
+// Deterministic static-site renderer. Same project + images in => same files out.
+// HTML structure follows the Bootstrap 5 layout of usersimple.com (Gary's portfolio),
+// but every page is a real file (/work/<slug>/index.html) with its own title.
+import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
+import { pageDir, rootPrefix, imagePath } from './paths.ts';
+import { SITE_CSS } from './site-css.ts';
+import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
+
+export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
+export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
+export const BOOTSTRAP_JS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js';
+export const BOOTSTRAP_JS_SRI = 'sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz';
+export const MANIFEST_PATH = 'portfolio-coach.json';
+
+export interface RenderOptions {
+  /** Inline the CSS instead of linking assets/site.css (used for the in-app preview). */
+  inlineCss?: boolean;
+  /** Override image URLs (preview uses blob: URLs). Receives the store key "slug/id". */
+  imageUrl?: (key: string) => string | undefined;
+}
+
+interface Ctx {
+  project: SiteProject;
+  pages: PortfolioPageV1[]; // validated content, in site order
+  images: ImageStore;
+  opts: RenderOptions;
+  siteName: string;
+  ownerName: string;
+}
+
+const ORDER: Record<PortfolioPageV1['pageType'], number> = { home: 0, about: 1, caseStudy: 2, contact: 3 };
+
+/** Validated pages in stable site order: Home, About, case studies (as added), Contact. */
+export function sitePages(project: SiteProject): PortfolioPageV1[] {
+  return project.pages
+    .map((d, i) => ({ c: d.content, i }))
+    .filter((x): x is { c: PortfolioPageV1; i: number } => !!x.c)
+    .sort((a, b) => ORDER[a.c.pageType] - ORDER[b.c.pageType] || a.i - b.i)
+    .map((x) => x.c);
+}
+
+function ctxFor(project: SiteProject, images: ImageStore, opts: RenderOptions): Ctx {
+  const homeDraft = project.pages.find((p) => p.pageType === 'home');
+  const ownerName = homeDraft?.answers.name?.trim() || 'Portfolio';
+  const siteName = homeDraft?.answers.siteName?.trim() || ownerName;
+  return { project, pages: sitePages(project), images, opts, siteName, ownerName };
+}
+
+function imgSrc(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string): string | null {
+  const key = `${slug}/${slot.id}`;
+  const file = ctx.images[key];
+  if (!file) return null;
+  return ctx.opts.imageUrl?.(key) ?? prefix + imagePath(slug, slot.id, file.ext);
+}
+
+function figure(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string, cls = ''): string {
+  const src = imgSrc(ctx, slug, slot, prefix);
+  if (src) {
+    return `<figure class="pc-figure ${cls}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded"></figure>`;
+  }
+  if (slot.optional) return '';
+  return `<figure class="pc-figure ${cls}"><div class="pc-placeholder" role="img" aria-label="${esc(slot.alt)}">` +
+    `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div></figure>`;
+}
+
+function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): string {
+  const items: string[] = [];
+  const link = (p: PortfolioPageV1, cls: string) => {
+    const isCur = current && current.slug === p.slug && current.pageType === p.pageType;
+    return `<a class="${cls}${isCur ? ' active' : ''}"${isCur ? ' aria-current="page"' : ''} href="${prefix}${pageDir(p)}">${esc(p.navLabel)}</a>`;
+  };
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy' && p.includeInNav);
+  for (const p of ctx.pages) {
+    if (p.pageType === 'caseStudy' || !p.includeInNav) continue;
+    if (p.pageType === 'contact' && work.length) items.push(workMenu());
+    items.push(`<li class="nav-item">${link(p, 'nav-link')}</li>`);
+  }
+  if (work.length && !ctx.pages.some((p) => p.pageType === 'contact' && p.includeInNav)) items.push(workMenu());
+  function workMenu(): string {
+    const inWork = current?.pageType === 'caseStudy';
+    return `<li class="nav-item dropdown">` +
+      `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false">Work</a>` +
+      `<ul class="dropdown-menu">${work.map((p) => `<li>${link(p, 'dropdown-item')}</li>`).join('')}</ul></li>`;
+  }
+  return `<header class="container-fluid fixed-top header">
+    <nav class="navbar navbar-dark navbar-expand-md">
+      <div class="container">
+        <a class="navbar-brand" href="${prefix || './'}">${esc(ctx.ownerName)}</a>
+        <button class="navbar-toggler collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
+        <div class="collapse navbar-collapse" id="siteNav">
+          <ul class="navbar-nav ms-auto">
+            ${items.join('\n            ')}
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </header>`;
+}
+
+function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, description: string, main: string): string {
+  const dir = page ? pageDir(page) : '';
+  const prefix = rootPrefix(dir);
+  const base = ctx.project.settings.siteUrl.replace(/\/+$/, '');
+  const canonical = page && base ? `\n  <link rel="canonical" href="${esc(`${base}/${dir}`)}">` : '';
+  const css = ctx.opts.inlineCss
+    ? `<style>${SITE_CSS}</style>`
+    : `<link href="${prefix}assets/site.css" rel="stylesheet">`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${esc(title)}</title>
+  <meta name="description" content="${esc(description)}">
+  <meta property="og:title" content="${esc(title)}">
+  <meta property="og:description" content="${esc(description)}">
+  <meta property="og:type" content="website">${canonical}
+  <meta name="generator" content="Portfolio Coach v0">
+  <link href="${BOOTSTRAP_CSS}" rel="stylesheet" integrity="${BOOTSTRAP_CSS_SRI}" crossorigin="anonymous">
+  ${css}
+</head>
+<body>
+  ${navHtml(ctx, page, prefix)}
+  <main id="content">
+${main}
+  </main>
+  <footer class="site-footer py-4 mt-5">
+    <div class="container d-flex flex-wrap justify-content-between gap-2 small">
+      <span>&copy; ${esc(ctx.ownerName)}</span>
+      <span>Built with Portfolio Coach</span>
+    </div>
+  </footer>
+  <script src="${BOOTSTRAP_JS}" integrity="${BOOTSTRAP_JS_SRI}" crossorigin="anonymous"></script>
+</body>
+</html>
+`;
+}
+
+function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
+  return p.pageType === 'home' ? p.title : `${p.title} | ${ctx.siteName}`;
+}
+
+/** Sections with their inline/gallery images. Section 0 with a null heading is treated as the lede. */
+function sectionsHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string, skipLede: boolean): string {
+  const out: string[] = [];
+  p.sections.forEach((s, i) => {
+    if (i === 0 && skipLede) return;
+    const imgs = p.images.filter((im) => im.sectionIndex === i && im.purpose !== 'hero');
+    const inlineImgs = imgs.filter((im) => im.purpose === 'inline').map((im) => figure(ctx, p.slug, im, prefix)).join('');
+    const gallery = imgs.filter((im) => im.purpose === 'gallery').map((im) => `<div class="col-6 col-lg-4">${figure(ctx, p.slug, im, prefix)}</div>`).join('');
+    out.push(`    <section class="pc-section">
+      ${s.heading ? `<h2>${esc(s.heading)}</h2>` : ''}
+      <div class="pc-body">${markdownToHtml(s.body)}</div>
+      ${inlineImgs}${gallery ? `<div class="row g-3 pc-gallery">${gallery}</div>` : ''}
+    </section>`);
+  });
+  return out.join('\n');
+}
+
+function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
+  return p.images.filter((im) => im.purpose === 'hero').map((im) => figure(ctx, p.slug, im, prefix, 'pc-hero-figure')).join('');
+}
+
+function heroBand(ctx: Ctx, p: PortfolioPageV1, badge: string | null, prefix: string): { html: string; usedLede: boolean } {
+  const lede = p.sections[0]?.heading === null ? p.sections[0].body : null;
+  const facts = p.facts.length
+    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f) =>
+        `<div class="col-6 col-md-3"><dt class="text-white-50 small text-uppercase mb-1">${esc(f.label)}</dt><dd class="fw-semibold mb-0">${esc(f.value)}</dd></div>`).join('')}</dl>`
+    : '';
+  const html = `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
+      <div class="container">
+        <div class="row py-3">
+          <div class="col-lg-9">
+            ${badge ? `<span class="badge text-bg-secondary mb-3">${esc(badge)}</span>` : ''}
+            <h1 class="display-5 fw-bold mb-3">${esc(p.title)}</h1>
+            ${lede ? `<div class="fs-5 text-white-50 mb-2 pc-lede">${markdownToHtml(lede)}</div>` : ''}
+            ${facts}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="container">${heroImages(ctx, p, prefix)}</div>`;
+  return { html, usedLede: lede !== null };
+}
+
+function workCards(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const cards = work.map((p) => {
+    const hero = p.images.find((im) => im.purpose === 'hero') ?? p.images[0];
+    const src = hero ? imgSrc(ctx, p.slug, hero, prefix) : null;
+    const media = src
+      ? `<img src="${esc(src)}" class="card-img-top" alt="${esc(hero!.alt)}" loading="lazy">`
+      : `<div class="card-img-top pc-card-ph" aria-hidden="true">${esc(p.navLabel)}</div>`;
+    return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}">${media}
+          <div class="card-body"><h3 class="h5 card-title">${esc(p.title)}</h3><p class="card-text">${esc(p.metaDescription)}</p></div></a></div>`;
+  }).join('\n        ');
+  return `    <section class="container pc-section" id="work">
+      <h2>Work</h2>
+      <div class="row g-4">
+        ${cards}
+      </div>
+    </section>`;
+}
+
+function contactDetails(draft: PageDraft | undefined): string {
+  if (!draft) return '';
+  const a = draft.answers;
+  const rows: string[] = [];
+  const email = a.email?.trim();
+  if (email) rows.push(`<p><a class="btn btn-primary btn-lg" href="mailto:${esc(email)}">Email ${esc(email)}</a></p>`);
+  if (a.location?.trim()) rows.push(`<p class="mb-1"><strong>Location:</strong> ${esc(a.location.trim())}</p>`);
+  const urls = (a.links ?? '').split(/[\s,]+/).filter((u) => /^https?:\/\//i.test(u));
+  if (urls.length) rows.push(`<ul class="list-unstyled">${urls.map((u) => `<li><a href="${esc(u)}" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`).join('')}</ul>`);
+  const resume = a.resume?.trim();
+  if (resume && /^https?:\/\//i.test(resume)) rows.push(`<p><a class="btn btn-outline-secondary" href="${esc(resume)}" rel="noopener">Download capability sheet</a></p>`);
+  return rows.length ? `    <section class="pc-section pc-contact">${rows.join('\n')}</section>` : '';
+}
+
+export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
+  const ctx = ctxFor(project, images, opts);
+  const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
+  const badge = page.pageType === 'caseStudy' ? 'Case study' : null;
+  const hero = heroBand(ctx, page, badge, prefix);
+  let main = hero.html + `\n    <div class="container pc-content">\n${sectionsHtml(ctx, page, prefix, hero.usedLede)}\n`;
+  if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
+  main += '    </div>\n';
+  if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';
+  if (page.pageType === 'caseStudy') main += caseStudyPager(ctx, page, prefix);
+  return layout(ctx, page, pageTitle(ctx, page), page.metaDescription, main);
+}
+
+function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  const i = work.findIndex((p) => p.slug === page.slug);
+  if (i < 0 || work.length < 2) return '';
+  const prev = work[(i - 1 + work.length) % work.length];
+  const next = work[(i + 1) % work.length];
+  return `    <nav class="container d-flex justify-content-between pc-pager" aria-label="More work">
+      <a class="btn btn-outline-secondary" href="${prefix}${pageDir(prev)}">&larr; ${esc(prev.navLabel)}</a>
+      <a class="btn btn-outline-secondary" href="${prefix}${pageDir(next)}">${esc(next.navLabel)} &rarr;</a>
+    </nav>\n`;
+}
+
+/** Minimal home used only when the Home page has not been written yet. */
+function fallbackHome(ctx: Ctx): string {
+  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container"><h1 class="display-5 fw-bold">${esc(ctx.siteName)}</h1></div></div>\n${workCards(ctx, '')}\n`;
+  return layout(ctx, null, ctx.siteName, ctx.siteName, main);
+}
+
+function notFound(ctx: Ctx): string {
+  // GitHub Pages serves 404.html at any depth, so links must be absolute-from-root.
+  // We cannot know the repo sub-path here, so link to the site URL when we have it.
+  const home = ctx.project.settings.siteUrl ? ctx.project.settings.siteUrl.replace(/\/+$/, '') + '/' : '/';
+  const main = `    <div class="container py-5 pc-content"><h1>Page not found</h1><p>That page does not exist. <a href="${esc(home)}">Go to the home page</a>.</p></div>\n`;
+  const html = layout({ ...ctx, pages: [] }, null, `Page not found | ${ctx.siteName}`, 'Page not found', main);
+  return html.replace(/href="assets\/site.css"/, `href="${esc(home)}assets/site.css"`);
+}
+
+export function renderSitemap(project: SiteProject): string {
+  const base = project.settings.siteUrl.replace(/\/+$/, '');
+  const urls = sitePages(project).map((p) => `  <url><loc>${esc(`${base}/${pageDir(p)}`)}</loc></url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join('\n')}
+</urlset>
+`;
+}
+
+export interface BuildResult {
+  files: OutFile[];
+  warnings: string[];
+}
+
+/** Build every file of the site. Output is sorted by path, so it is fully deterministic. */
+export function buildSite(project: SiteProject, images: ImageStore = {}): BuildResult {
+  const ctx = ctxFor(project, images, {});
+  const warnings: string[] = [];
+  const files: OutFile[] = [];
+  const pages = ctx.pages;
+
+  if (!pages.some((p) => p.pageType === 'home')) {
+    warnings.push('The Home page has no AI copy yet, so a simple placeholder home page was used.');
+    files.push({ path: 'index.html', content: fallbackHome(ctx) });
+  }
+  for (const p of pages) {
+    files.push({ path: `${pageDir(p)}index.html`, content: renderPage(project, p, images) });
+    for (const im of p.images) {
+      const f = images[`${p.slug}/${im.id}`];
+      if (f) files.push({ path: imagePath(p.slug, im.id, f.ext), content: f.data });
+      else if (!im.optional) warnings.push(`"${p.title}" is still waiting for an image: ${im.suggestedShot}`);
+    }
+  }
+  if (!project.settings.siteUrl) warnings.push('Set the site address (for example https://yourname.github.io) so the sitemap has full links.');
+  files.push({ path: '404.html', content: notFound(ctx) });
+  files.push({ path: 'assets/site.css', content: SITE_CSS });
+  files.push({ path: 'sitemap.xml', content: renderSitemap(project) });
+  files.push({
+    path: 'robots.txt',
+    content: `User-agent: *\nAllow: /\n${project.settings.siteUrl ? `Sitemap: ${project.settings.siteUrl.replace(/\/+$/, '')}/sitemap.xml\n` : ''}`,
+  });
+  files.push({ path: '.nojekyll', content: '' });
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const manifest = {
+    generator: 'portfolio-coach',
+    version: 1,
+    files: [...files.map((f) => f.path), MANIFEST_PATH].sort(),
+    project,
+  };
+  files.push({ path: MANIFEST_PATH, content: JSON.stringify(manifest, null, 2) + '\n' });
+  return { files, warnings };
+}
