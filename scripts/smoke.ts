@@ -143,7 +143,8 @@ try {
   assert(await previewImages.count() === await previewOutlined.count(), 'every preview image is outlined by default');
   const heroImg = frame.locator('img.pc-img-outline').first();
   await page.waitForFunction(() => {
-    const img = document.querySelector('[data-testid=preview]')?.contentDocument?.querySelector('img.pc-img-outline');
+    const frame = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+    const img = frame?.contentDocument?.querySelector('img.pc-img-outline');
     return !!img && getComputedStyle(img).borderTopLeftRadius !== '0px';
   });
   const heroBorder = await heroImg.evaluate((el) => {
