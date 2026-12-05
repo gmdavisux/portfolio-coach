@@ -156,7 +156,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'outline', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'outline', 'caption', 'alt', 'sectionIndex', 'optional'];
 const OPTIONAL_TOP = ['subtitle'];
 
 /** First enum value that appears as a whole word in text, by earliest index. */
@@ -336,6 +336,7 @@ export function validatePage(
           errors.push(`${n} points to section ${(im.sectionIndex as number) + 1}, but there are only ${sectionCount} sections.`);
         if (typeof im.optional !== 'boolean') errors.push(`${n}'s optional must be true or false.`);
         if (isStr(im.description)) im.description = im.description.trim();
+        if (im.caption !== undefined && !isStr(im.caption)) { warnings.push(`${n}'s caption must be text. Ignored it.`); delete im.caption; }
         const extraIm = Object.keys(im).filter((k) => !IMAGE_KEYS.includes(k));
         if (extraIm.length) warnings.push(`${n}: ignored unknown field(s) ${extraIm.join(', ')}.`);
       });
@@ -381,6 +382,7 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
       width: i.width ?? defaultWidth(i.purpose),
       ...(i.newRow ? { newRow: true } : {}),
       ...(i.outline === false ? { outline: false } : {}),
+      ...(i.caption?.trim() ? { caption: i.caption.trim() } : {}),
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,
     })),

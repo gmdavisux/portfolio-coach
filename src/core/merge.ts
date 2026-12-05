@@ -3,7 +3,7 @@
 // A field path names one editable value:
 //   title, subtitle, metaDescription, navLabel, slug, includeInNav
 //   sections.<index>.heading | body | width | newRow
-//   images.<id>.suggestedShot | alt | description | width | newRow | outline
+//   images.<id>.suggestedShot | alt | description | caption | width | newRow | outline
 //   facts.<index>.label | value
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
 // sections and facts by position.
@@ -12,7 +12,7 @@ import { toCols, widthLabel } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'newRow'] as const;
-const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'newRow', 'outline'] as const;
+const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'newRow', 'outline', 'caption'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;
@@ -35,13 +35,13 @@ export function getPath(p: PortfolioPageV1, path: string): unknown {
   return c ? c.obj[c.key] : undefined;
 }
 
-/** Returns a new page with the value set. Undefined removes a field, as do the defaults: false for newRow, true for outline, and "" for subtitle and description. */
+/** Returns a new page with the value set. Undefined removes a field, as do the defaults: false for newRow, true for outline, and "" for subtitle, description and caption. */
 export function setPath(page: PortfolioPageV1, path: string, value: unknown): PortfolioPageV1 {
   const p = structuredClone(page);
   const c = container(p, path);
   if (!c) return page;
   const isDefault = value === undefined
-    || (value === '' && (c.key === 'subtitle' || c.key === 'description'))
+    || (value === '' && (c.key === 'subtitle' || c.key === 'description' || c.key === 'caption'))
     || (value === false && c.key === 'newRow')
     || (value === true && c.key === 'outline');
   if (isDefault) delete c.obj[c.key];
@@ -78,7 +78,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
   const names: Record<string, string> = {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
     slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width', newRow: 'row break',
-    suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', outline: 'outline', label: 'label', value: 'value',
+    suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', label: 'label', value: 'value',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
   const [list, ref, key] = parts;

@@ -1,0 +1,79 @@
+// Removing an image or a text block from a page, and keeping the removal when the AI revises it.
+//
+// Images have stable ids, so removing one never moves another. Text blocks are positional
+// (sections.<index>), so removing one renumbers the sections after it: the hand-edit list
+// is renumbered with it, and images that sat on the removed block move to the block before.
+// Each removal is also remembered on the draft, so a revised AI reply that brings the
+// block back is trimmed (dropRemoved) before it is merged.
+import { hasLede } from './blocks.ts';
+import type { PortfolioPageV1, Removal } from './types.ts';
+
+export interface RemoveResult {
+  page: PortfolioPageV1;
+  removal?: Removal;
+  /** Where a hand-edit path (or conflict path) points after the removal; null when its field is gone. */
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+const keepPath = (path: string): string | null => path;
+const fail = (page: PortfolioPageV1, error: string): RemoveResult => ({ page, error, mapPath: keepPath });
+
+const norm = (s: string | null) => (s ?? '').trim().toLowerCase();
+
+/** Drop the sections at these indexes. Images on a dropped section move to the nearest section before it. */
+function withoutSections(page: PortfolioPageV1, drop: Set<number>): PortfolioPageV1 {
+  const p = structuredClone(page);
+  const newIndex: number[] = [];
+  let next = 0;
+  page.sections.forEach((_, i) => { newIndex[i] = drop.has(i) ? Math.max(0, next - 1) : next++; });
+  p.sections = page.sections.filter((_, i) => !drop.has(i)).map((s) => structuredClone(s));
+  for (const im of p.images) im.sectionIndex = newIndex[im.sectionIndex] ?? 0;
+  return p;
+}
+
+export function removeImage(page: PortfolioPageV1, index: number): RemoveResult {
+  const im = page.images[index];
+  if (!im) return fail(page, 'No such image.');
+  const p = structuredClone(page);
+  p.images.splice(index, 1);
+  return {
+    page: p,
+    removal: { kind: 'image', id: im.id },
+    mapPath: (path) => (path.startsWith(`images.${im.id}.`) ? null : path),
+  };
+}
+
+export function removeSection(page: PortfolioPageV1, index: number): RemoveResult {
+  const s = page.sections[index];
+  if (!s) return fail(page, 'No such text block.');
+  if (index === 0 && hasLede(page)) return fail(page, 'The intro under the headline can be edited but not removed.');
+  if (page.sections.length === 1) return fail(page, 'A page needs at least one block of text.');
+  return {
+    page: withoutSections(page, new Set([index])),
+    removal: { kind: 'section', heading: s.heading, body: s.body },
+    mapPath: (path) => {
+      const m = /^sections\.(\d+)\.(.+)$/.exec(path);
+      if (!m) return path;
+      const n = Number(m[1]);
+      if (n === index) return null;
+      return n > index ? `sections.${n - 1}.${m[2]}` : path;
+    },
+  };
+}
+
+/** Trim a revised reply: leave out images and text blocks the user already removed. */
+export function dropRemoved(incoming: PortfolioPageV1, removed: Removal[] = []): PortfolioPageV1 {
+  if (!removed.length) return incoming;
+  const ids = new Set(removed.flatMap((r) => (r.kind === 'image' ? [r.id] : [])));
+  const gone = removed.filter((r) => r.kind === 'section');
+  const drop = new Set<number>();
+  incoming.sections.forEach((s, i) => {
+    if (i === 0 && hasLede(incoming)) return;
+    if (gone.some((r) => norm(r.body) === norm(s.body) || (!!r.heading && norm(r.heading) === norm(s.heading)))) drop.add(i);
+  });
+  if (drop.size >= incoming.sections.length) drop.clear();
+  const p = withoutSections(incoming, drop);
+  p.images = p.images.filter((im) => !ids.has(im.id));
+  return p;
+}

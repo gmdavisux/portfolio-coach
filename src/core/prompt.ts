@@ -1,6 +1,6 @@
 // Builds the copy-and-paste prompt from the Notion plan's v0 template.
 import { QUESTIONS, PAGE_TYPE_LABEL } from './questions.ts';
-import type { PageDraft, SiteProject } from './types.ts';
+import type { PageDraft, Removal, SiteProject } from './types.ts';
 import { fieldLabel } from './merge.ts';
 import { pagePath } from './paths.ts';
 
@@ -181,6 +181,11 @@ export function changedAnswers(page: PageDraft): [string, string, string][] {
     .filter(([, was, now]) => was !== now);
 }
 
+function removedLines(removed: Removal[] = []): string {
+  if (!removed.length) return '- None.';
+  return removed.map((r) => r.kind === 'image' ? `- Image "${r.id}"` : `- Text block ${r.heading ? `"${r.heading}"` : 'with no heading'}`).join('\n');
+}
+
 /**
  * Follow-up prompt for "Revise with AI": the page as it is now (including hand edits), what
  * changed in the answers, the user's instructions, and a rule to keep hand-edited fields.
@@ -214,6 +219,10 @@ Fields the consultant edited by hand:
 Keep these exactly as they are unless the instructions below ask you to
 change them.
 
+Parts the consultant removed by hand:
+{{removedBlock}}
+Do not add these back.
+
 Answers that changed since this version:
 {{changesBlock}}
 
@@ -239,6 +248,7 @@ ${SCHEMA_TEXT}`, {
     consultantName,
     pageJson: JSON.stringify(c, null, 2),
     editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
+    removedBlock: removedLines(page.removed),
     changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',
     answersBlock: answersBlock(page),
     notes: notes || 'None. Update the page to reflect the changed answers.',

@@ -65,15 +65,18 @@ function outlineClass(slot: ImageSlot | undefined): string {
   return slot?.outline === false ? '' : ' pc-img-outline';
 }
 
-function figure(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string, cls = ''): string {
-  const src = imgSrc(ctx, slug, slot, prefix);
+function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls = '', focusable = false): string {
+  const slot = p.images[index];
+  const src = imgSrc(ctx, p.slug, slot, prefix);
   const line = outlineClass(slot);
+  const caption = slot.caption?.trim() ? `<figcaption class="pc-caption">${esc(slot.caption.trim())}</figcaption>` : '';
+  const edit = ed(ctx, `data-pc-figure="${index}"${focusable ? ' tabindex="0"' : ''}`);
   if (src) {
-    return `<figure class="pc-figure ${cls}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}"></figure>`;
+    return `<figure class="pc-figure ${cls}"${edit}><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">${caption}</figure>`;
   }
   if (slot.optional) return '';
-  return `<figure class="pc-figure ${cls}"><div class="pc-placeholder${line}" role="img" aria-label="${esc(slot.alt)}">` +
-    `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div></figure>`;
+  return `<figure class="pc-figure ${cls}"${edit}><div class="pc-placeholder${line}" role="img" aria-label="${esc(slot.alt)}">` +
+    `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
 
 function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): string {
@@ -172,7 +175,8 @@ function widthControls(ctx: Ctx, b: Block): string {
     `<label><span class="pc-vh">Width on desktop</span><select data-pc-width title="Width on desktop">` +
     `<optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>` +
     `<optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>` +
-    `<button type="button" data-pc-newrow aria-pressed="${b.newRow}" title="Start a new row with this block">New row</button></div>`;
+    `<button type="button" data-pc-newrow aria-pressed="${b.newRow}" title="Start a new row with this block">New row</button>` +
+    `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
 }
 
 function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): string {
@@ -180,15 +184,14 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): stri
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
-    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}"`)}>${widthControls(ctx, b)}
+    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
         <div class="pc-text">
           ${s.heading ? `<h2${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h2>` : ''}
           <div class="pc-body"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
         </div>
       </div>`;
   }
-  const slot = p.images[b.imageIndex];
-  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p.slug, slot, prefix)}</div>`;
+  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
 }
 
 /**
@@ -203,7 +206,7 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
 }
 
 function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
-  return p.images.filter((im) => im.purpose === 'hero').map((im) => figure(ctx, p.slug, im, prefix, 'pc-hero-figure')).join('');
+  return p.images.flatMap((im, i) => im.purpose === 'hero' ? [figure(ctx, p, i, prefix, 'pc-hero-figure', true)] : []).join('');
 }
 
 /**

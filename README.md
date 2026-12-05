@@ -10,7 +10,8 @@ without writing code, and without any AI built into the app.
    (chatter around it is fine), checks it against a strict schema, and lists anything
    missing in plain words. It never guesses.
 4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
-   text to **edit it in place**, and hover a block to choose its **width** (any of the 12 grid
+   text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
+   and hover a block to choose its **width** (any of the 12 grid
    columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or force a **new row**.
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
    or leave a visible placeholder), and set widths.
@@ -37,16 +38,31 @@ Each page has three tabs (arrow keys, Home and End move between them):
    - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
      Markdown source while you type (`**bold**`, `*italic*`, `- list`, `[link](url)`) and renders
      again when you click away. Pasting is plain text only, so nothing unsafe gets in.
-   - Hover over a block, or Tab to it, to see a **width** menu and a **New row** button.
+   - **Click an image** (or a striped "Image needed" box) to open a small panel: upload or replace
+     the photo, add a **caption**, edit the **alt text**, turn the **outline** on or off, add notes,
+     or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
+     closes it. Changes show in the preview straight away and are the same hand edits you can
+     make on the Edit tab.
+   - Hover over a block, or Tab to it, to see a **width** menu, a **New row** button and
+     **Options**. For a text block, Options offers **Remove**. Removing always asks first.
    - The subtitle line under the headline is editable too (an empty one shows a hint).
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
-   alt text and notes), a **width** menu and a **Start a new row** checkbox for every text and
+   alt text, caption and notes), a **width** menu and a **Start a new row** checkbox for every text and
    image block, an **Outline** checkbox on each image, and a file picker per image. Picking
    another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
 publishing.
+
+**Removing things.** An image or a text block removed in Preview is gone from the preview, the
+Edit tab, the zip and GitHub publish. Removals are saved with the page and count as hand edits:
+if a later "Revise with AI" reply brings a removed block back, it is left out again (text blocks
+are matched by heading or text), and the revise prompt tells the AI what you removed. Removing a
+text block renumbers the blocks after it, and your hand edits move with their blocks. Images that
+sat on the removed text move up to the block before it. The intro under the headline cannot be
+removed, and neither can a page's last text block. There is no undo. Removing an image also
+deletes its uploaded file.
 
 **Image outline.** Every image is drawn with a thin medium-gray border (1px, `#8a8a8a`, the CSS
 variable `--pc-image-outline`). The border sits on the image itself, not on the card or column,
@@ -162,13 +178,14 @@ src/core/            pure, unit-tested logic (no DOM)
   prompt.ts          the prompt template and builder
   extract.ts         finds the ```portfolio-page block, parses and validates schemaVersion 1
   markdown.ts        the limited Markdown allowed in section bodies (escaped, safe links only)
+  remove.ts          removing an image or text block, and keeping it removed through a revise
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
   site-css.ts        default theme for generated sites (on top of Bootstrap 5.3 from the CDN)
   style.ts           Site style presets, contrast check, and the generated stylesheet
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
   example.ts         EXAMPLE DATA: fictional consultant and the Pocket Loop case study
-src/app/             the browser UI (main.ts, store.ts, app.css)
+src/app/             the browser UI (main.ts, preview-panel.ts, store.ts, app.css)
 tests/               vitest unit tests
 scripts/             build-example.ts, smoke.ts (headless Chrome via playwright-core)
 examples/pocket-loop worked example, including the generated site
@@ -185,8 +202,8 @@ they survive a reload. They are not synced anywhere.
 ## Hand-back schema notes
 
 `schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
-(1–12 columns) and `newRow` (boolean) on each section and image; and `description` and `outline`
-on each image. `outline` may be `false` to turn that image's gray border off. If `outline` is
+(1–12 columns) and `newRow` (boolean) on each section and image; and `description`, `caption` and
+`outline` on each image. `caption` is a short line shown under the image; leave it out or empty for none. `outline` may be `false` to turn that image's gray border off. If `outline` is
 missing, or is anything other than a clear no, the border stays on.
 `purpose` and `pageType` are matched forgivingly, with a warning explaining any correction.
 `width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
@@ -202,11 +219,11 @@ these fields existed still load. The Notion spec has not been updated with these
   (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
 - Source Sans, Source Serif and DM Sans load from Google Fonts when you choose them, so visitors'
   browsers will contact Google. System fonts and Georgia don't, and work offline.
-- Blocks cannot be reordered, added or deleted by hand yet (only their text, images, widths and row breaks). Order comes from the AI's sections.
+- Blocks cannot be reordered or added by hand yet; they can be removed, with no undo. Order comes from the AI's sections.
 - Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
   a section before one you edited, your edit lands on whichever section now sits at that position
   (the review list shows both versions, so you can spot it).
-- In-place preview editing works on text only: images, alt text, outlines and widths of images are changed in the Edit tab (widths also in the preview).
+- In-place preview editing covers text, and images (upload, caption, alt text, outline, remove). Removing is also offered for text blocks; their text is edited by clicking it. Blocks still cannot be added back or reordered.
 - No import of an existing site or of `portfolio-coach.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
   in `portfolio-coach.json`).

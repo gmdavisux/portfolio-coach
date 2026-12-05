@@ -38,10 +38,17 @@ export interface ImageSlot {
    * Set false to turn it off. Stored only when off.
    */
   outline?: boolean;
+  /** Optional. A short line shown under the image. Missing or empty means no caption. */
+  caption?: string;
   alt: string;
   sectionIndex: number;
   optional: boolean;
 }
+
+/** Something the user removed from a page by hand. Kept so a revised AI reply cannot bring it back. */
+export type Removal =
+  | { kind: 'image'; id: string }
+  | { kind: 'section'; heading: string | null; body: string };
 
 export interface Fact {
   label: string;
@@ -94,6 +101,8 @@ export interface PageDraft {
   rawReply?: string;
   /** True once the user has changed the AI's copy or layout by hand. */
   manualEdits?: boolean;
+  /** Images and text blocks the user removed by hand. */
+  removed?: Removal[];
   /** Field paths the user changed by hand, e.g. "title", "sections.2.body", "images.hero.alt". */
   editedFields?: string[];
   /** The answers as they were when the current page copy was accepted (to show what changed). */

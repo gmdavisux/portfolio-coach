@@ -29,6 +29,7 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-card:hover{transform:translateY(-3px);box-shadow:0 .5rem 1.25rem rgba(0,0,0,.12)}
 .pc-card img{aspect-ratio:4/3;object-fit:cover}
 .pc-card-ph{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;background:#e9ecef;color:#6c757d;font-weight:600}
+.pc-caption{margin-top:.5rem;font-size:.9rem;opacity:.75}
 .pc-img-outline{border:1px solid var(--pc-image-outline)}
 .pc-pager{max-width:860px;margin:3rem auto}
 .site-footer{background:var(--pc-dark);color:#adb5bd}
@@ -42,6 +43,9 @@ export const EDIT_CSS = `
 [data-pc-field]:focus{outline:2px solid #e8590c;outline-offset:3px}
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
+[data-pc-figure]{cursor:pointer;border-radius:6px}
+[data-pc-figure]:hover,[data-pc-figure]:focus-visible{outline:3px solid rgba(232,89,12,.55);outline-offset:3px}
+.pc-block:hover>.pc-text{outline:2px solid rgba(232,89,12,.3);outline-offset:6px;border-radius:4px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid #e8590c33;outline-offset:6px}
 .pc-wctl{position:absolute;top:-1.6rem;right:0;display:flex;gap:2px;z-index:5;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;opacity:0;transition:opacity .1s}

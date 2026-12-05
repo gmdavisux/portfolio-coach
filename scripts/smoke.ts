@@ -296,7 +296,7 @@ try {
   assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
   assert(/<h1 class="display-6 fw-bold mb-2 pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
-  assert(!/data-pc-|contenteditable|pc-wctl/.test(built), 'built page has no editing markup');
+  assert(!/data-pc-|contenteditable|pc-wctl|tabindex/.test(built), 'built page has no editing markup');
   const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
   assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen accent');
   assert(builtCss.includes('--pc-accent:#0b6e4f'), 'downloaded zip writes the accent into the shared stylesheet');
@@ -393,6 +393,128 @@ try {
   assert((await page.getByTestId('width-text-4').inputValue()) === '4' && await page.getByTestId('newrow-text-2').isChecked(), 'hand-set layout survived');
   assert(!(await page.getByTestId('outline-van-research').isChecked()), 'hand-set outline survived the revise');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
+
+
+  // Click an image in Preview: caption, alt, outline and upload, mirrored in the Edit tab
+  await page.getByTestId('tab-preview').click();
+  const imgFigure = (i: number) => frame.locator(`[data-pc-figure="${i}"]`);
+  await imgFigure(1).waitFor();
+  const panelBox = page.getByTestId('image-panel');
+  assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).cursor)) === 'pointer', 'images show a pointer cursor in Preview');
+  await imgFigure(1).hover();
+  assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).outlineStyle)) === 'solid', 'hovering an image shows a ring');
+  await imgFigure(1).click();
+  await panelBox.waitFor();
+  assert((await panelBox.innerText()).includes('van-research'), 'clicking an image opens its panel');
+  await page.getByTestId('panel-caption').fill('A van, packed');
+  await page.getByTestId('panel-alt').fill('');
+  assert((await panelBox.locator('[data-err-for=alt]').innerText()).includes('cannot be empty'), 'empty alt text is explained, not applied');
+  await page.getByTestId('panel-alt').fill('Van shelves, edited in Preview');
+  await page.getByTestId('panel-outline').check();
+  await frame.locator('[data-pc-figure="1"] figcaption', { hasText: 'A van, packed' }).waitFor();
+  await frame.locator('[data-pc-figure="1"] [aria-label="Van shelves, edited in Preview"].pc-img-outline').waitFor();
+  step('clicking an image opens a panel; caption, alt text and outline update the preview live');
+  await page.screenshot({ path: join(ART, '7-preview-image-panel.png'), fullPage: true });
+
+  await page.getByTestId('panel-file').setInputFiles('scripts/fixtures/hero2.png');
+  await frame.locator('[data-pc-figure="1"] img[alt="Van shelves, edited in Preview"]').waitFor();
+  await page.getByTestId('panel-file').waitFor();
+  assert((await panelBox.innerText()).includes('Replace the photo'), 'after an upload the panel offers Replace');
+  step('uploading from the panel turns the placeholder into the photo');
+
+  await page.getByTestId('tab-edit').click();
+  assert((await page.getByTestId('edit-image-1-caption').inputValue()) === 'A van, packed', 'Edit tab shows the caption set in Preview');
+  assert((await page.getByTestId('edit-image-1-alt').inputValue()) === 'Van shelves, edited in Preview', 'Edit tab shows the alt text set in Preview');
+  assert(await page.getByTestId('outline-van-research').isChecked(), 'Edit tab shows the outline set in Preview');
+  step('the Edit tab shows what was set in Preview');
+
+  // Opening and closing: Escape, click outside, keyboard
+  await page.getByTestId('tab-preview').click();
+  await imgFigure(1).click();
+  await panelBox.waitFor();
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  await imgFigure(1).click();
+  await panelBox.waitFor();
+  await page.locator('.lead').first().click();
+  await panelBox.waitFor({ state: 'detached' });
+  await imgFigure(1).click();
+  await panelBox.waitFor();
+  await page.getByTestId('panel-close').click();
+  await panelBox.waitFor({ state: 'detached' });
+  await frame.locator('[data-pc-block="image"][data-pc-image="1"]').focus();
+  await page.keyboard.press('Enter');
+  await panelBox.waitFor();
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  step('panel closes with Escape, a click outside, and the X; Enter on a focused image opens it');
+
+  // Remove an image and a text block through the confirmation
+  const figures = await frame.locator('[data-pc-figure]').count();
+  await imgFigure(1).click();
+  await page.getByTestId('panel-remove').click();
+  const modal = page.getByTestId('confirm-remove');
+  await modal.waitFor();
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'confirm-cancel', 'Cancel has focus in the confirmation');
+  assert((await modal.innerText()).includes("You can't undo this."), 'the confirmation says it cannot be undone');
+  await page.screenshot({ path: join(ART, '8-preview-remove-confirm.png') });
+  await page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'detached' });
+  await panelBox.waitFor();
+  await page.getByTestId('panel-remove').click();
+  await page.getByTestId('confirm-cancel').click();
+  await modal.waitFor({ state: 'detached' });
+  assert((await frame.locator('[data-pc-figure]').count()) === figures, 'Cancel leaves the image in place');
+  await page.getByTestId('panel-remove').click();
+  await page.getByTestId('confirm-ok').click();
+  await panelBox.waitFor({ state: 'detached' });
+  await frame.locator('[data-pc-figure]').nth(figures - 2).waitFor();
+  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? n) === n - 1, figures);
+  step('Cancel and Escape leave the image alone; Remove takes it off the page');
+
+  const approach = frame.locator('[data-pc-field="heading"]', { hasText: 'Approach' });
+  await approach.waitFor();
+  const sectionHeadings = () => page.locator('[data-testid^="edit-section-"][data-testid$="-heading"]').count();
+  await page.getByTestId('tab-edit').click();
+  assert((await page.getByTestId('outline-van-research').count()) === 0, 'Edit tab no longer lists the removed image');
+  const headingsBefore = await sectionHeadings();
+  await page.getByTestId('tab-preview').click();
+  await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-open]').click();
+  await page.getByTestId('panel-remove').click();
+  await page.getByTestId('confirm-ok').waitFor();
+  await page.getByTestId('confirm-cancel').click();
+  await approach.waitFor();
+  await page.getByTestId('panel-remove').click();
+  await page.getByTestId('confirm-ok').click();
+  await approach.waitFor({ state: 'detached' });
+  assert((await frame.locator('[data-pc-figure]').count()) >= 3, 'images that sat on the removed text block stay on the page');
+  await page.getByTestId('tab-edit').click();
+  assert((await sectionHeadings()) === headingsBefore - 1, 'Edit tab has one text block fewer');
+  assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'Edited in the **Edit** tab.', 'a hand edit after the removed block stayed on its block');
+  assert((await page.getByTestId('edit-section-4-body').inputValue()).includes('**Shipped** in 2024.'), 'the hand-edited outcome moved up with its block');
+  assert((await page.getByTestId('width-text-4').inputValue()) === '8', 'its hand-set width moved with it');
+  step('removing a text block keeps later hand edits on the right blocks');
+
+  await page.reload();
+  await page.getByTestId('nav-caseStudy').click();
+  await page.getByTestId('tab-preview').click();
+  await frame.locator('[data-pc-field="heading"]', { hasText: 'Why it mattered' }).waitFor();
+  assert((await frame.locator('[data-pc-field="heading"]', { hasText: 'Approach' }).count()) === 0, 'the removed text block stays gone after a reload');
+  assert((await frame.locator('[data-pc-figure]').count()) === figures - 1, 'the removed image stays gone after a reload');
+  step('removals persist across a reload');
+
+  // Revise with AI brings both back in its reply: they stay removed, hand edits stay put
+  await page.getByTestId('tab-build').click();
+  await page.getByTestId('reply').fill('```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
+  await page.getByTestId('check').click();
+  await page.getByTestId('ok').waitFor();
+  assert((await page.locator('.warnings').innerText()).includes('brought back something you removed'), 'the revise says the removed parts were left out again');
+  await page.getByTestId('tab-edit').click();
+  assert((await sectionHeadings()) === headingsBefore - 1, 'a revised reply does not bring the removed text block back');
+  assert((await page.getByTestId('outline-van-research').count()) === 0, 'a revised reply does not bring the removed image back');
+  assert((await page.getByTestId('edit-section-4-body').inputValue()).includes('**Shipped** in 2024.'), 'hand edits still sit on the right block after the revise');
+  assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'Edited in the **Edit** tab.', 'the Edit-tab text still sits on its own block after the revise');
+  step('Revise with AI keeps removed parts removed and hand edits on the right blocks');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

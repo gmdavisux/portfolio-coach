@@ -57,14 +57,14 @@ export function setImageOutline(page: PortfolioPageV1, index: number, on: boolea
   return { page: p };
 }
 
-export function setImageField(page: PortfolioPageV1, index: number, field: 'alt' | 'suggestedShot' | 'description', value: string): EditResult {
+export function setImageField(page: PortfolioPageV1, index: number, field: 'alt' | 'suggestedShot' | 'description' | 'caption', value: string): EditResult {
   if (!page.images[index]) return { page, error: 'No such image.' };
   const v = norm(value).trim();
-  if (field !== 'description' && !v) return { page, error: field === 'alt' ? 'Alt text cannot be empty.' : 'The suggested shot cannot be empty.' };
+  if (field !== 'description' && field !== 'caption' && !v) return { page, error: field === 'alt' ? 'Alt text cannot be empty.' : 'The suggested shot cannot be empty.' };
   const p = clone(page);
-  if (field === 'description') {
-    if (v) p.images[index].description = v;
-    else delete p.images[index].description;
+  if (field === 'description' || field === 'caption') {
+    if (v) p.images[index][field] = v;
+    else delete p.images[index][field];
   } else p.images[index][field] = v;
   return { page: p };
 }

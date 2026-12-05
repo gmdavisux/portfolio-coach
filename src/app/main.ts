@@ -9,10 +9,12 @@ import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { COMMON_WIDTHS, OTHER_WIDTHS, imageWidth, sectionWidth, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
+import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { isLedeSection, setBlockNewRow, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
 import type { CornerRadius, ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject, SiteStyle } from '../core/types.ts';
+import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 
 // ---------------- state ----------------
@@ -91,6 +93,7 @@ function renderKeepScroll(): void {
 
 // ---------------- render ----------------
 function render(): void {
+  panel.close(false);
   const d = current();
   if (d && !d.content && tab !== 'build') tab = 'build';
   app.innerHTML = `
@@ -287,8 +290,8 @@ function previewPanel(d: PageDraft): string {
   const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
   return `
   ${reviseBar(d)}
-  <p class="lead">Click any text to edit it right here. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…) or make it start a <strong>New row</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. Changes save automatically.</p>
-  ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes can be replaced with your photos in the Edit tab.</div>' : ''}
+  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…), make it start a <strong>New row</strong>, or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. Changes save automatically.</p>
+  ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes are clickable too: click one to upload your photo.</div>' : ''}
   <div class="row view-toggle" role="group" aria-label="Preview size">
     <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
     <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button>
@@ -322,6 +325,22 @@ function fitPreview(): void {
   wrap.style.height = `${PREVIEW_H}px`;
 }
 window.addEventListener('resize', fitPreview);
+
+/** Redraw the preview from the saved page, keeping the scroll position. */
+function reloadPreview(): void {
+  const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
+  const d = current();
+  if (!frame || !d?.content) return;
+  // A page still loading reports scroll 0, so only trust the one the user has been scrolling.
+  if (frame.contentDocument === wiredPreview) previewScroll = frame.contentWindow?.scrollY ?? previewScroll;
+  frame.srcdoc = previewHtml(d);
+}
+let reloadTimer: number | undefined;
+/** Redraw soon, so typing in a panel field does not redraw the page on every key. */
+function reloadPreviewSoon(): void {
+  window.clearTimeout(reloadTimer);
+  reloadTimer = window.setTimeout(reloadPreview, 250);
+}
 
 const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value']);
 
@@ -410,6 +429,12 @@ function wirePreview(frame: HTMLIFrameElement): void {
     } else el.textContent = stored(el);
   });
   doc.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panel.onEscape()) return;
+    const self = e.target as HTMLElement;
+    if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block'))) {
+      const hit = self.hasAttribute('data-pc-figure') ? figureOf(self) : targetOfBlock(self);
+      if (hit) { e.preventDefault(); panel.open(hit); return; }
+    }
     const el = field(e.target);
     if (el && SINGLE_LINE.has(el.dataset.pcField!) && e.key === 'Enter') { e.preventDefault(); el.blur(); }
   });
@@ -430,13 +455,25 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const relayout = (res: EditResult, refocus: string) => {
     if (res.error) return;
     commitContent(res.page);
-    previewScroll = win.scrollY;
     previewRefocus = refocus;
-    frame.srcdoc = previewHtml(current()!);
+    reloadPreview();
   };
+  const figureOf = (el: Element | null): Target | null => {
+    const fig = el?.closest<HTMLElement>('[data-pc-figure]');
+    return fig ? { kind: 'image', index: Number(fig.dataset.pcFigure) } : null;
+  };
+  const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
+    ? { kind: 'text', index: Number(blk.dataset.pcSection) }
+    : figureOf(blk.querySelector('[data-pc-figure]'));
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
+    if (!target.closest('.pc-wctl') || target.closest('[data-pc-open]')) {
+      const blk = blockOf(target);
+      const hit = target.closest('[data-pc-open]') && blk ? targetOfBlock(blk)
+        : figureOf(target) ?? (blk?.dataset.pcBlock === 'text' && !target.closest('[data-pc-field]') ? targetOfBlock(blk) : null);
+      if (hit) panel.open(hit); else panel.close(false);
+    }
     const btn = target.closest<HTMLElement>('[data-pc-newrow]');
     const blk = blockOf(btn);
     if (!btn || !blk) return;
@@ -457,6 +494,11 @@ function commitContent(page: PortfolioPageV1): void {
   const changed = d.content ? changedPaths(d.content, page) : [];
   d.content = page;
   d.editedFields = addEdited(d.editedFields, changed);
+  saveEdited(d);
+}
+
+/** Mark the page as hand-edited, save, and refresh its sidebar pill. */
+function saveEdited(d: PageDraft): void {
   d.manualEdits = true;
   persist();
   const btn = app.querySelector(`[data-go="${d.id}"]`);
@@ -467,6 +509,81 @@ function commitContent(page: PortfolioPageV1): void {
     pill.className = `pill ${s.cls}`;
     pill.textContent = s.text;
   }
+}
+
+// ---------- click an image or block in Preview ----------
+const panel = createPanel({
+  model(t): PanelModel | null {
+    const d = current();
+    const c = d?.content;
+    if (!d || !c) return null;
+    if (t.kind === 'text') {
+      const s = c.sections[t.index];
+      return s ? { name: s.heading ?? 'Intro' } : null;
+    }
+    const im = c.images[t.index];
+    if (!im) return null;
+    return { name: im.id, image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+  },
+  setField(index, field, value) {
+    const d = current();
+    if (!d?.content) return undefined;
+    const err = applyEditKey(d, `image:${index}:${field}`, value);
+    if (!err) reloadPreviewSoon();
+    return err;
+  },
+  setOutline(index, on) {
+    const res = setImageOutline(current()!.content!, index, on);
+    if (res.error) return;
+    commitContent(res.page);
+    reloadPreview();
+  },
+  async replaceFile(index, file) {
+    const d = current();
+    const im = d?.content?.images[index];
+    if (!d || !im) return;
+    await storeImageFile(`${d.id}/${im.id}`, file);
+    persist();
+    reloadPreview();
+  },
+  remove(t) {
+    const d = current();
+    const c = d?.content;
+    if (!d || !c) return 'Nothing to remove.';
+    const res = t.kind === 'image' ? removeImage(c, t.index) : removeSection(c, t.index);
+    if (res.error || !res.removal) return res.error;
+    if (t.kind === 'image') discardImageFile(`${d.id}/${c.images[t.index].id}`);
+    d.content = res.page;
+    d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+    d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+    d.removed = [...(d.removed ?? []), res.removal];
+    saveEdited(d);
+    reloadPreview();
+    return undefined;
+  },
+  restoreFocus(t) {
+    const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
+    const sel = t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
+      : `[data-pc-figure="${t.index}"][tabindex], [data-pc-block="image"][data-pc-image="${t.index}"]`;
+    doc?.querySelector<HTMLElement>(sel)?.focus();
+  },
+});
+
+/** Keep a chosen photo (replacing any earlier one for the same slot) in memory and in the browser's storage. */
+async function storeImageFile(key: string, file: File): Promise<void> {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace('jpeg', 'jpg');
+  const f: ImageFile = { ext, data: new Uint8Array(await file.arrayBuffer()) };
+  images[key] = f;
+  URL.revokeObjectURL(objectUrls[key] ?? '');
+  delete objectUrls[key];
+  await imageDb.put(key, f).catch(() => {});
+}
+
+function discardImageFile(key: string): void {
+  delete images[key];
+  URL.revokeObjectURL(objectUrls[key] ?? '');
+  delete objectUrls[key];
+  imageDb.del(key).catch(() => {});
 }
 
 // ---------- tab 3: edit ----------
@@ -502,7 +619,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
   editPage = c;
   return `
   ${reviseBar(d)}
-  <p class="lead">Change any text, swap images, turn an outline on or off, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
+  <p class="lead">Change any text, swap images, add captions, turn an outline on or off, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text, and click an image, directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
   <div class="row">${styleButton()}</div>
   <section class="step"><h2>Page</h2>
     ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
@@ -538,6 +655,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
             ${has ? `<button class="ghost small" data-rmimg="${key}">Remove file</button>` : ''}</div>
           <label class="check"><input type="checkbox" data-edit-outline="${i}" data-testid="outline-${im.id}"${im.outline === false ? '' : ' checked'}> Outline${editedTag(`image:${i}:outline`)}</label>
           ${field(`image:${i}:suggestedShot`, 'Suggested shot (shown on the placeholder)', im.suggestedShot)}
+          ${field(`image:${i}:caption`, 'Caption (shown under the image; optional)', im.caption ?? '')}
           ${field(`image:${i}:alt`, 'Alt text', im.alt)}
           ${field(`image:${i}:description`, 'Notes / description (not shown on the page)', im.description ?? '', true, 2)}
           ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im), !!im.newRow)}
@@ -568,7 +686,7 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
       break;
     }
     case 'section': res = setSectionField(c, Number(a), b as 'heading' | 'body', String(value)); break;
-    case 'image': res = setImageField(c, Number(a), b as 'alt', String(value)); break;
+    case 'image': res = setImageField(c, Number(a), b as 'alt' | 'caption', String(value)); break;
     case 'fact': res = setFactField(c, Number(a), b as 'label', String(value)); break;
     default: return 'Unknown field.';
   }
@@ -795,13 +913,7 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.dataset.img && el.files?.[0]) {
-    const file = el.files[0];
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace('jpeg', 'jpg');
-    const f: ImageFile = { ext, data: new Uint8Array(await file.arrayBuffer()) };
-    images[el.dataset.img] = f; // same key, so the image is replaced in place
-    URL.revokeObjectURL(objectUrls[el.dataset.img] ?? '');
-    delete objectUrls[el.dataset.img];
-    await imageDb.put(el.dataset.img, f).catch(() => {});
+    await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
     if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
     renderKeepScroll();
   } else if (el.dataset.editWidth && d?.content) {
@@ -1020,6 +1132,10 @@ app.addEventListener('click', async (e) => {
       const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
       results[d.id] = { errors: r.ok ? [] : r.errors, warnings: r.warnings };
       if (r.ok) {
+        const fromAi = r.page;
+        r.page = dropRemoved(fromAi, d.removed);
+        if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
+          r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
         const accept = () => { d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false; d.reviseNotes = ''; };
         if (d.content && d.manualEdits && !d.editedFields) {
           // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
@@ -1048,7 +1164,7 @@ app.addEventListener('click', async (e) => {
     }
     case 'clear-content':
       if (d) {
-        d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined;
+        d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
         d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id]; tab = 'build'; persist(); render();
       }
       break;
