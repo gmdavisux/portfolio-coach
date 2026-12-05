@@ -51,10 +51,11 @@ publishing.
 **Site style.** On Preview or Edit, **Site style** slides in from the right. Presets: Classic
 dark band (the original look), Light, Warm, and Bold. You can also set the accent color, page
 background, text color, header band (top bar, home band, and footer), heading font, body font,
-and corners (square, soft, or round). **Reset to default** puts the original look back. System
-sans and Georgia stay on the device; the other fonts download only when you choose them. If the
-text color is hard to read on the page background, or on the header band, the drawer says so
-(WCAG AA, 4.5:1). Close the drawer with ×, Escape, or a click outside it.
+and corners (square, soft, or round). **Reset to default** puts the original look back.
+Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
+contact Google. System fonts and Georgia don't. If the text color is hard to read on the
+page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Close the
+drawer with ×, Escape, or a click outside it.
 
 **Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
 (`col-12 col-lg-N`; always full width on phones). The menus offer 1/4, 1/3, 5/12, 1/2, 7/12,
@@ -190,8 +191,8 @@ these fields existed still load. The Notion spec has not been updated with these
   with a short list of fonts and no way to upload your own.
 - The contrast note checks your text color against the page background and the header band
   (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
-- Google fonts load from fonts.googleapis.com only when one is chosen. The published site needs
-  a network connection for those fonts. System fonts work offline.
+- Source Sans, Source Serif and DM Sans load from Google Fonts when you choose them, so visitors'
+  browsers will contact Google. System fonts and Georgia don't, and work offline.
 - Blocks cannot be reordered, added or deleted by hand yet (only their text, images, widths and row breaks). Order comes from the AI's sections.
 - Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
   a section before one you edited, your edit lands on whichever section now sits at that position

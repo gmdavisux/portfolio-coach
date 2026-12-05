@@ -630,6 +630,7 @@ function styleDrawer(): string {
     `<label class="style-field"><span>${label}</span><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
   const fontOpts = (selected: SiteStyle['headingFont']) => FONT_OPTIONS.map((f) =>
     `<option value="${f.id}"${f.id === selected ? ' selected' : ''}>${esc(f.label)}</option>`).join('');
+  const usesGoogleFont = FONT_OPTIONS.some((f) => f.google && (f.id === s.headingFont || f.id === s.bodyFont));
   const radiusBtn = (id: CornerRadius, label: string) =>
     `<button type="button" class="ghost small" data-act="style-radius" data-radius="${id}" data-testid="radius-${id}" aria-pressed="${s.radius === id}">${label}</button>`;
   return `
@@ -652,7 +653,7 @@ function styleDrawer(): string {
         <select data-style="headingFont" data-testid="style-heading-font" aria-label="Heading font">${fontOpts(s.headingFont)}</select></label>
       <label class="style-field"><span>Body font</span>
         <select data-style="bodyFont" data-testid="style-body-font" aria-label="Body font">${fontOpts(s.bodyFont)}</select></label>
-      <p class="warn-small">System sans and Georgia stay on this device. The other fonts download only if you choose them.</p>
+      <p class="warn-small${usesGoogleFont ? ' style-fonts-google' : ''}" data-testid="style-fonts-note">Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will contact Google. System fonts and Georgia don't.</p>
       <div class="style-label">Corners</div>
       <div class="style-presets" role="group" aria-label="Corners">
         ${radiusBtn('square', 'Square')}${radiusBtn('soft', 'Soft')}${radiusBtn('round', 'Round')}
@@ -725,6 +726,11 @@ function syncStyleControls(): void {
     const warnings = styleContrastWarnings(s);
     box.hidden = warnings.length === 0;
     box.textContent = warnings.join(' ');
+  }
+  const note = app.querySelector<HTMLElement>('[data-testid=style-fonts-note]');
+  if (note) {
+    const usesGoogle = FONT_OPTIONS.some((f) => f.google && (f.id === s.headingFont || f.id === s.bodyFont));
+    note.classList.toggle('style-fonts-google', usesGoogle);
   }
 }
 

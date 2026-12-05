@@ -211,6 +211,7 @@ try {
   });
   await frame.getByRole('heading', { level: 1 }).waitFor();
   step('Site style drawer opens and takes focus');
+  assert((await page.getByTestId('style-fonts-note').textContent() ?? '').includes("visitors' browsers will contact Google"), 'Google Fonts note is in the drawer');
 
   await page.getByTestId('preset-warm').click();
   let look = await previewStyle();
