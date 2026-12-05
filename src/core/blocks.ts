@@ -3,7 +3,7 @@
 // The saved data has no separate block list. The order is derived: each section's text
 // block comes first, followed by the images attached to that section (in the order the
 // images list gives them). That keeps old saved projects and old AI replies working.
-import type { ImagePurpose, ImageSlot, PortfolioPageV1, Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type Width } from './types.ts';
 
 export type { Width };
 
@@ -49,6 +49,27 @@ export const imageWidth = (im: ImageSlot): number => toCols(im.width) ?? default
 
 /** A first section with no heading is the intro: it is shown at the top, not as a block. */
 export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sections[0]?.heading === null;
+
+/**
+ * The level each section's heading is shown at (null when it has none). The page headline is the
+ * H1, and a heading may go at most one level deeper than the heading before it, so a stored
+ * level that would skip one (H2 straight to H4) is shown one level shallower.
+ */
+export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (HeadingLevel | null)[] {
+  let prev = 1;
+  return sections.map((s) => {
+    if (!s.heading) return null;
+    const level = Math.min(s.headingLevel ?? 2, prev + 1) as HeadingLevel;
+    prev = level;
+    return level;
+  });
+}
+
+/** The deepest level this section's heading may use: one deeper than the heading before it. */
+export function maxHeadingLevel(sections: Pick<PortfolioPageV1, 'sections'>['sections'], index: number): HeadingLevel {
+  const before = headingLevels(sections.slice(0, index)).filter((l): l is HeadingLevel => l !== null);
+  return Math.min(4, (before.at(-1) ?? 1) + 1) as HeadingLevel;
+}
 
 const clampCols = (n: number) => Math.min(MAX_COLS, Math.max(MIN_COLS, Math.round(n)));
 
@@ -104,6 +125,21 @@ export function parseWidth(raw: unknown): WidthParse {
   }
   if (best) return { missing: false, value: best.v, coerced: true };
   return { missing: false, value: null, coerced: true, original: text };
+}
+
+/** Forgiving heading level: 2, 3, 4, "3", "h3". Undefined when absent, null when it is not one of H2 to H4. */
+export function parseHeadingLevel(raw: unknown): HeadingLevel | undefined | null {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return undefined;
+  const m = /^h?\s*([0-9])$/i.exec(String(raw).trim());
+  const n = m ? Number(m[1]) : NaN;
+  return HEADING_LEVELS.find((l) => l === n) ?? null;
+}
+
+/** Forgiving body style: "normal", "lead" or "small" in any case. Undefined when absent, null when unknown. */
+export function parseBodyStyle(raw: unknown): BodyStyle | undefined | null {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return undefined;
+  const t = String(raw).trim().toLowerCase();
+  return BODY_STYLES.find((s) => s === t) ?? null;
 }
 
 /** Forgiving yes/no (used for outline). */

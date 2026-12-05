@@ -519,6 +519,59 @@ try {
   assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'Edited in the **Edit** tab.', 'the Edit-tab text still sits on its own block after the revise');
   step('Revise with AI keeps removed parts removed and hand edits on the right blocks');
 
+  // Style picker: change a heading to H3 and its body to Lead in Preview; Preview, Edit tab and the built page agree
+  await page.getByTestId('tab-preview').click();
+  const textBlock = (i: number) => frame.locator(`[data-pc-block="text"][data-pc-section="${i}"]`);
+  await textBlock(1).waitFor();
+  await textBlock(1).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(await page.getByTestId('panel-headingLevel-2').isChecked(), 'the style picker starts at H2');
+  assert(await page.getByTestId('panel-headingLevel-3').isDisabled(), 'the first heading cannot be H3: no level is skipped');
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  assert((await textBlock(2).locator('h2').count()) === 1, 'the second block starts with an H2');
+  await textBlock(2).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert((await panelBox.innerText()).includes('Style'), 'a text block panel has a Style section');
+  await page.screenshot({ path: join(ART, 'style-picker-panel.png'), fullPage: false });
+  await page.getByTestId('panel-headingLevel-3').check();
+  await textBlock(2).locator('h3.h5.fw-bold[data-pc-field="heading"]').waitFor();
+  await page.getByTestId('panel-bodyStyle-lead').check();
+  await textBlock(2).locator('.pc-body.lead').waitFor();
+  assert((await textBlock(2).locator('h2').count()) === 0, 'the H2 became an H3 in Preview');
+  assert((await frame.locator('h1').count()) === 1, 'the page headline is still the only H1');
+  await panelBox.waitFor();
+  assert(await page.getByTestId('panel-headingLevel-3').isChecked(), 'the panel shows H3 after the change');
+  await page.screenshot({ path: join(ART, 'style-picker-after.png'), fullPage: false });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('tab-edit').click();
+  assert((await page.getByTestId('style-heading-2').inputValue()) === '3', 'Edit tab shows H3 for that block');
+  assert((await page.getByTestId('style-body-2').inputValue()) === 'lead', 'Edit tab shows Lead for that block');
+  assert(await page.getByTestId('style-heading-3').locator('option[value="4"]').isEnabled(), 'Edit tab allows H4 right after an H3');
+  assert((await page.getByTestId('style-heading-0').count()) === 0, 'the intro has no style picker');
+  assert((await page.locator('.block-edit', { has: page.getByTestId('edit-section-2-body') }).innerText()).includes('Edited by you'), 'the style change is tagged as edited by hand');
+  await page.getByTestId('style-body-3').selectOption('small'); // and change one from the Edit tab
+  await page.getByTestId('tab-preview').click();
+  await textBlock(3).locator('.pc-body.small').waitFor();
+  await page.reload();
+  await page.getByTestId('nav-caseStudy').click();
+  await page.getByTestId('tab-preview').click();
+  await textBlock(2).locator('h3.h5.fw-bold').waitFor();
+  await textBlock(2).locator('.pc-body.lead').waitFor();
+  step('Style picker: H3 and Lead set in Preview, Small set in Edit; both tabs agree, and it survives a reload');
+
+  await page.getByTestId('nav-publish').click();
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
+  const zip2 = join(ART, 'portfolio-site-style.zip');
+  await dl2.saveAs(zip2);
+  execFileSync('unzip', ['-q', '-o', zip2, '-d', join(ART, 'style')]);
+  const styled = readFileSync(join(ART, 'style/site/work/pocket-loop/index.html'), 'utf8');
+  assert(/<h3 class="h5 fw-bold">Prototyping<\/h3>/.test(styled), 'built page has the H3');
+  assert(/<h3 class="h5 fw-bold">Prototyping<\/h3>\s*<div class="pc-body lead">/.test(styled), 'built page has the Lead body under it');
+  assert(/<div class="pc-body small">/.test(styled), 'built page has the Small body set in the Edit tab');
+  assert((styled.match(/<h1[ >]/g) ?? []).length === 1 && !/data-pc-|contenteditable/.test(styled), 'built page keeps one H1 and no editing markup');
+  step('the built zip page matches the Preview: H3 with a Lead body');
+
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);
 } finally {

@@ -5,7 +5,7 @@ import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
-import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, packRows, pageBlocks, type Block } from './blocks.ts';
+import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { splitTitle } from './titles.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
@@ -178,15 +178,20 @@ function widthControls(ctx: Ctx, b: Block): string {
     `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
 }
 
-function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): string {
+/** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
+const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"' };
+
+function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
   const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
+    const level = levels[i] ?? 2;
+    const bodyCls = s.bodyStyle === 'lead' || s.bodyStyle === 'small' ? ` ${s.bodyStyle}` : '';
     return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
         <div class="pc-text">
-          ${s.heading ? `<h2${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h2>` : ''}
-          <div class="pc-body"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
+          ${s.heading ? `<h${level}${HEADING_CLASS[level]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h${level}>` : ''}
+          <div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
         </div>
       </div>`;
   }
@@ -199,8 +204,9 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): stri
  */
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
+  const levels = headingLevels(p.sections);
   return packRows(pageBlocks(p, visible))
-    .map((row) => `    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix)).join('\n')}\n    </div>`)
+    .map((row) => `    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n')}\n    </div>`)
     .join('\n');
 }
 

@@ -10,11 +10,20 @@ export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'c
  */
 export type Width = number;
 
+export const HEADING_LEVELS = [2, 3, 4] as const;
+export type HeadingLevel = (typeof HEADING_LEVELS)[number];
+export const BODY_STYLES = ['normal', 'lead', 'small'] as const;
+export type BodyStyle = (typeof BODY_STYLES)[number];
+
 export interface Section {
   heading: string | null;
   body: string; // limited Markdown
   /** Optional. Missing means 12 (full). */
   width?: Width;
+  /** Optional. Missing means 2 (H2). The page headline is the only H1. */
+  headingLevel?: HeadingLevel;
+  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. */
+  bodyStyle?: BodyStyle;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;

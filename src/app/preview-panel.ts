@@ -2,12 +2,14 @@
 // "Remove this?" confirmation. They live outside the preview iframe (so the style drawer and the
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel } from '../core/types.ts';
 
 export type Target = { kind: 'image' | 'text'; index: number };
 
 export interface PanelModel {
   /** Image id, or the text block's heading, for the panel title. */
   name: string;
+  text?: { hasHeading: boolean; headingLevel: HeadingLevel; maxHeadingLevel: HeadingLevel; bodyStyle: BodyStyle };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
 }
 
@@ -16,6 +18,8 @@ export interface PanelActions {
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setField(index: number, field: 'caption' | 'alt' | 'description', value: string): string | undefined;
   setOutline(index: number, on: boolean): void;
+  /** Returns an error message when the value is not allowed (the panel shows it). */
+  setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
   replaceFile(index: number, file: File): Promise<void>;
   /** Returns an error message when the block cannot be removed. */
   remove(t: Target): string | undefined;
@@ -53,6 +57,26 @@ export function createPanel(actions: PanelActions) {
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
   }
 
+  const BODY_LABELS: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
+
+  function textBody(m: NonNullable<PanelModel['text']>): string {
+    const radio = (field: string, value: string, label: string, checked: boolean, disabled = false) =>
+      `<label class="check"><input type="radio" name="pcp-${field}" value="${value}" data-pcp-style="${field}" data-testid="panel-${field}-${value}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
+    const level = m.hasHeading ? `
+      <fieldset class="pcp-field"><legend class="pcp-label">Heading level</legend>
+        <div class="pcp-choices">${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l > m.maxHeadingLevel)).join('')}</div>
+        <small class="pcp-hint">H2 is a main heading. H3 and H4 are smaller sub-headings. A heading can only go one level deeper than the one before it.</small></fieldset>` : '';
+    return `
+      <section aria-label="Style">
+        <h3 class="pcp-sub">Style</h3>${level}
+        <fieldset class="pcp-field"><legend class="pcp-label">Body text</legend>
+          <div class="pcp-choices">${BODY_STYLES.map((s) => radio('bodyStyle', s, BODY_LABELS[s], s === m.bodyStyle)).join('')}</div></fieldset>
+        <small class="pcp-err" data-err-for="style" role="alert"></small>
+      </section>
+      <p class="pcp-hint">Click the text in the preview to change the words. Here you can change its style or take the whole block off the page.</p>
+      <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
+  }
+
   function show(t: Target): void {
     const m = actions.model(t);
     if (!m) { close(false); return; }
@@ -61,8 +85,7 @@ export function createPanel(actions: PanelActions) {
     const title = t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
     const body = t.kind === 'image' && m.image
       ? imageBody(t, m.image)
-      : `<p class="pcp-hint">Click the text in the preview to change it. Here you can take the whole block off the page.</p>
-         <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
+      : textBody(m.text!);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -169,7 +192,14 @@ export function createPanel(actions: PanelActions) {
   layer.addEventListener('change', async (e) => {
     const el = e.target as HTMLInputElement;
     if (!open) return;
-    if (el.hasAttribute('data-pcp-outline')) actions.setOutline(open.index, el.checked);
+    if (el.dataset.pcpStyle) {
+      const field = el.dataset.pcpStyle as 'headingLevel' | 'bodyStyle';
+      const err = actions.setStyle(open.index, field, (field === 'headingLevel' ? Number(el.value) : el.value) as HeadingLevel);
+      if (err) { // put the choice back to what is really set, and say why
+        show(open);
+        layer.querySelector<HTMLElement>('[data-err-for="style"]')!.textContent = err;
+      }
+    } else if (el.hasAttribute('data-pcp-outline')) actions.setOutline(open.index, el.checked);
     else if (el.type === 'file' && el.files?.[0]) {
       const t = open;
       await actions.replaceFile(t.index, el.files[0]);

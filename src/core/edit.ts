@@ -1,8 +1,8 @@
 // Pure edit operations on a page's validated content. Each returns a NEW page, or the same page
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
-import { hasLede } from './blocks.ts';
+import { hasLede, maxHeadingLevel } from './blocks.ts';
 import type { BlockRef } from './blocks.ts';
-import type { PortfolioPageV1, Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PortfolioPageV1, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -35,6 +35,31 @@ export function setSectionField(page: PortfolioPageV1, index: number, field: 'he
   const p = clone(page);
   if (field === 'body') p.sections[index].body = v;
   else p.sections[index].heading = v || null;
+  return { page: p };
+}
+
+/** Heading level for a section's heading. H2 (the default) is omitted from the data. */
+export function setHeadingLevel(page: PortfolioPageV1, index: number, level: HeadingLevel): EditResult {
+  const s = page.sections[index];
+  if (!s) return { page, error: 'No such section.' };
+  if (!HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3 or H4.' };
+  if (!s.heading || isLedeSection(page, index)) return { page, error: 'This block has no heading.' };
+  const max = maxHeadingLevel(page.sections, index);
+  if (level > max) return { page, error: `The heading before this one is H${max - 1}, so this can be H${max} at most. Headings go one level deeper at a time.` };
+  const p = clone(page);
+  if (level === 2) delete p.sections[index].headingLevel;
+  else p.sections[index].headingLevel = level;
+  return { page: p };
+}
+
+/** Body text style for a text block. Normal (the default) is omitted from the data. */
+export function setBodyStyle(page: PortfolioPageV1, index: number, style: BodyStyle): EditResult {
+  if (!page.sections[index]) return { page, error: 'No such section.' };
+  if (!BODY_STYLES.includes(style)) return { page, error: 'Body style must be Normal, Lead or Small.' };
+  if (isLedeSection(page, index)) return { page, error: 'The intro at the top of the page has its own style.' };
+  const p = clone(page);
+  if (style === 'normal') delete p.sections[index].bodyStyle;
+  else p.sections[index].bodyStyle = style;
   return { page: p };
 }
 

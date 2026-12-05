@@ -6,14 +6,14 @@ import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { COMMON_WIDTHS, OTHER_WIDTHS, imageWidth, sectionWidth, type BlockRef } from '../core/blocks.ts';
+import { COMMON_WIDTHS, OTHER_WIDTHS, headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { isLedeSection, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
+import { isLedeSection, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
-import type { CornerRadius, ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject, SiteStyle } from '../core/types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 
@@ -515,7 +515,9 @@ const panel = createPanel({
     if (!d || !c) return null;
     if (t.kind === 'text') {
       const s = c.sections[t.index];
-      return s ? { name: s.heading ?? 'Intro' } : null;
+      if (!s) return null;
+      const level = headingLevels(c.sections)[t.index];
+      return { name: s.heading ?? 'Intro', text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
     }
     const im = c.images[t.index];
     if (!im) return null;
@@ -527,6 +529,15 @@ const panel = createPanel({
     const err = applyEditKey(d, `image:${index}:${field}`, value);
     if (!err) reloadPreviewSoon();
     return err;
+  },
+  setStyle(index, field, value) {
+    const d = current();
+    if (!d?.content) return undefined;
+    const res = field === 'headingLevel' ? setHeadingLevel(d.content, index, value as HeadingLevel) : setBodyStyle(d.content, index, value as BodyStyle);
+    if (res.error) return res.error;
+    commitContent(res.page);
+    reloadPreview();
+    return undefined;
   },
   setOutline(index, on) {
     const res = setImageOutline(current()!.content!, index, on);
@@ -591,6 +602,22 @@ function widthSelect(key: string, label: string, value: number): string {
     <optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>
     <optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label></div>`;
 }
+const BODY_STYLE_LABEL: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
+/** The Style controls for one text block: heading level (only when it has a heading) and body text style. */
+function styleControls(c: PortfolioPageV1, i: number): string {
+  const level = headingLevels(c.sections)[i];
+  const max = maxHeadingLevel(c.sections, i);
+  const s = c.sections[i];
+  return `<div class="style-edit">
+    ${level === null ? '' : `<label><span>Heading level${editedTag(`section:${i}:headingLevel`)}</span>
+      <select data-edit-style="${i}:headingLevel" data-testid="style-heading-${i}">${HEADING_LEVELS.map((l) =>
+        `<option value="${l}"${l === level ? ' selected' : ''}${l > max ? ' disabled' : ''}>H${l}</option>`).join('')}</select></label>`}
+    <label><span>Body text${editedTag(`section:${i}:bodyStyle`)}</span>
+      <select data-edit-style="${i}:bodyStyle" data-testid="style-body-${i}">${BODY_STYLES.map((b) =>
+        `<option value="${b}"${b === (s.bodyStyle ?? 'normal') ? ' selected' : ''}>${BODY_STYLE_LABEL[b]}</option>`).join('')}</select></label>
+  </div>`;
+}
+
 /** The tracked field path for an edit-tab key such as "section:2:body". */
 function keyPath(c: PortfolioPageV1, key: string): string {
   const [kind, a, b] = key.split(':');
@@ -633,7 +660,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
         <h3>${lede ? 'Intro (shown at the top of the page)' : `Section ${i + 1}`}</h3>
         ${lede ? '' : field(`section:${i}:heading`, 'Heading', s.heading ?? '')}
         ${field(`section:${i}:body`, 'Text (Markdown: **bold**, *italic*, - bullets, [links](https://…))', s.body, true, 5)}
-        ${lede ? '' : widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s))}
+        ${lede ? '' : styleControls(c, i) + widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s))}
       </div>`;
     }).join('')}
   </section>
@@ -916,6 +943,12 @@ app.addEventListener('change', async (e) => {
     const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
     const res = setBlockWidth(d.content, ref, Number(el.value));
     if (!res.error) commitContent(res.page);
+  } else if (el.dataset.editStyle && d?.content) {
+    const [idx, kind] = el.dataset.editStyle.split(':');
+    const res = kind === 'headingLevel' ? setHeadingLevel(d.content, Number(idx), Number(el.value) as HeadingLevel) : setBodyStyle(d.content, Number(idx), el.value as BodyStyle);
+    if (!res.error) commitContent(res.page);
+    renderKeepScroll(); // a heading level changes what the later headings may use
+    app.querySelector<HTMLElement>(`[data-edit-style="${el.dataset.editStyle}"]`)?.focus();
   } else if (el.dataset.editOutline !== undefined && d?.content) {
     const res = setImageOutline(d.content, Number(el.dataset.editOutline), el.checked);
     if (!res.error) commitContent(res.page);

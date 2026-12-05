@@ -135,6 +135,13 @@ button.danger.solid{background:var(--bad);color:#fff}
 .pcp-label small{font-weight:400;color:var(--muted)}
 .pcp-hint{display:block;font-size:.82rem;color:var(--muted);margin-top:.25rem}
 .pcp-err{display:block;color:var(--bad);min-height:1em}
+.style-edit{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin:.5rem 0}
+.style-edit label{display:flex;flex-direction:column;gap:.2rem}
+.style-edit select{width:auto}
+.pcp fieldset{border:0;padding:0;margin:.8rem 0;min-width:0}
+.pcp legend{padding:0}
+.pcp-sub{margin:.9rem 0 0;font-size:.95rem}
+.pcp-choices{display:flex;flex-wrap:wrap;gap:0 1rem}
 .pcp input[type=file]{width:auto;max-width:100%;border:0;padding:0}
 .pcp button.danger,.pcm button.danger:not(.solid){background:#fff}
 .pcp button.danger{margin-top:.5rem}

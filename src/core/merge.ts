@@ -2,7 +2,7 @@
 //
 // A field path names one editable value:
 //   title, subtitle, metaDescription, navLabel, slug, includeInNav
-//   sections.<index>.heading | body | width
+//   sections.<index>.heading | body | width | headingLevel | bodyStyle
 //   images.<id>.suggestedShot | alt | description | caption | width | outline
 //   facts.<index>.label | value
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
@@ -11,7 +11,7 @@ import type { Conflict, PortfolioPageV1 } from './types.ts';
 import { toCols, widthLabel } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
-const SECTION = ['heading', 'body', 'width'] as const;
+const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle'] as const;
 const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption'] as const;
 const FACT = ['label', 'value'] as const;
 
@@ -36,14 +36,16 @@ export function getPath(p: PortfolioPageV1, path: string): unknown {
   return c ? c.obj[c.key] : undefined;
 }
 
-/** Returns a new page with the value set. Undefined removes a field, as do the defaults: true for outline, and "" for subtitle, description and caption. */
+/** Returns a new page with the value set. Undefined removes a field, as do the defaults: true for outline, 2 for headingLevel, "normal" for bodyStyle, and "" for subtitle, description and caption. */
 export function setPath(page: PortfolioPageV1, path: string, value: unknown): PortfolioPageV1 {
   const p = structuredClone(page);
   const c = container(p, path);
   if (!c) return page;
   const isDefault = value === undefined
     || (value === '' && (c.key === 'subtitle' || c.key === 'description' || c.key === 'caption'))
-    || (value === true && c.key === 'outline');
+    || (value === true && c.key === 'outline')
+    || (value === 2 && c.key === 'headingLevel')
+    || (value === 'normal' && c.key === 'bodyStyle');
   if (isDefault) delete c.obj[c.key];
   else c.obj[c.key] = value;
   return p;
@@ -79,6 +81,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
     slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width',
     suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', label: 'label', value: 'value',
+    headingLevel: 'heading level', bodyStyle: 'text style',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
   const [list, ref, key] = parts;
@@ -137,6 +140,8 @@ export function displayValue(path: string, v: unknown): string {
   const key = path.split('.').pop()!;
   if (key === 'outline') return v === false ? 'Off' : 'On';
   if (key === 'width') return `${widthLabel(toCols(v) ?? 12)} width`;
+  if (key === 'headingLevel') return `H${v ?? 2}`;
+  if (key === 'bodyStyle') return { lead: 'Lead (larger)', small: 'Small' }[v as string] ?? 'Normal';
   if (key === 'includeInNav') return v ? 'Shown in the menu' : 'Not in the menu';
   if (v === undefined || v === null || v === '') return '';
   return typeof v === 'string' ? v : JSON.stringify(v);

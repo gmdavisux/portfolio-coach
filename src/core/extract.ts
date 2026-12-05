@@ -1,6 +1,6 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
-import { defaultWidth, parseBool, parseWidth } from './blocks.ts';
+import { defaultWidth, parseBodyStyle, parseBool, parseHeadingLevel, parseWidth } from './blocks.ts';
 import { splitTitle } from './titles.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
@@ -290,6 +290,12 @@ export function validatePage(
         const w = parseWidth(s.width);
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it should be 1 to 12 columns (12 = full, 6 = half, 4 = a third). Used full width.`);
         s.width = w.value ?? 12;
+        const level = parseHeadingLevel(s.headingLevel);
+        if (level === null) warnings.push(`${n}'s headingLevel was ${JSON.stringify(s.headingLevel)}; it should be 2, 3 or 4 (the page headline is the only H1). Used H2.`);
+        if (level && s.heading) s.headingLevel = level; else delete s.headingLevel;
+        const style = parseBodyStyle(s.bodyStyle);
+        if (style === null) warnings.push(`${n}'s bodyStyle was ${JSON.stringify(s.bodyStyle)}; it should be "normal", "lead" or "small". Used normal.`);
+        if (style) s.bodyStyle = style; else delete s.bodyStyle;
         delete s.newRow; // dropped; still a known key, so an old reply does not warn
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
@@ -371,7 +377,11 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     metaDescription: p.metaDescription.trim(),
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
-    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12 })),
+    sections: p.sections.map((s) => ({
+      heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12,
+      ...(s.headingLevel && s.headingLevel !== 2 && s.heading?.trim() ? { headingLevel: s.headingLevel } : {}),
+      ...(s.bodyStyle && s.bodyStyle !== 'normal' ? { bodyStyle: s.bodyStyle } : {}),
+    })),
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
