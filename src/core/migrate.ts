@@ -1,5 +1,6 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
 import { toCols } from './blocks.ts';
+import { isDefaultStyle, resolveStyle } from './style.ts';
 import { splitTitle } from './titles.ts';
 import type { PortfolioPageV1, SiteProject } from './types.ts';
 
@@ -26,6 +27,11 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
 
 export function migrateProject(project: SiteProject): SiteProject {
   const p = structuredClone(project);
+  if (p.style) {
+    const resolved = resolveStyle(p.style);
+    if (isDefaultStyle(resolved)) delete p.style;
+    else p.style = resolved;
+  }
   const home = p.pages.find((d) => d.pageType === 'home');
   const siteNames = [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
   for (const d of p.pages) {

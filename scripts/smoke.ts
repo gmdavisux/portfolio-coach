@@ -172,6 +172,7 @@ try {
   assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'Edit tab shows the in-preview body edit');
   assert((await page.getByTestId('edit-page-title').inputValue()) === 'Pocket Loop: edited in place', 'Edit tab shows the title edit');
   assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'Edit tab shows the width set in the preview');
+  assert(await page.getByTestId('site-style').isVisible(), 'Site style button is on the Edit tab');
   assert(await page.getByTestId('newrow-text-2').isChecked(), 'Edit tab shows the row break set in the preview');
   assert((await page.locator('.edited-tag').count()) >= 3, 'hand-edited fields are tagged "Edited by you"');
   await page.getByTestId('width-text-5').selectOption('8');
@@ -192,6 +193,54 @@ try {
   await page.getByTestId('open-preview').click();
   await frame.getByText('Pocket Loop: edited in place').first().waitFor();
   step('home page lists the case study (with its edited title)');
+
+  // Site style drawer: preset, accent, live preview, reset, Escape, narrow width
+  const previewStyle = () => page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
+    const doc = frame.contentDocument;
+    return {
+      css: doc?.querySelector('style')?.textContent ?? '',
+      bg: doc?.body ? getComputedStyle(doc.body).backgroundColor : '',
+      accent: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--pc-accent').trim() : '',
+    };
+  });
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.waitForFunction(() => {
+    const d = document.querySelector('[data-testid=style-drawer]');
+    return !!d && (document.activeElement === d || d.contains(document.activeElement));
+  });
+  await frame.getByRole('heading', { level: 1 }).waitFor();
+  step('Site style drawer opens and takes focus');
+
+  await page.getByTestId('preset-warm').click();
+  let look = await previewStyle();
+  assert(look.css.includes('#fbf6ef') && look.bg === 'rgb(251, 246, 239)', `warm preset updates the preview (${look.bg})`);
+  await page.getByTestId('style-accent').fill('#0b6e4f');
+  look = await previewStyle();
+  assert(look.accent === '#0b6e4f' && look.css.includes('#0b6e4f'), `accent color updates the preview (${look.accent})`);
+  await page.getByTestId('style-reset').click();
+  look = await previewStyle();
+  assert(look.css.includes('--pc-accent:#e8590c') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
+  await page.getByTestId('style-accent').fill('#0b6e4f');
+  look = await previewStyle();
+  assert(look.accent === '#0b6e4f', 'chosen accent is applied again for the download');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'site-style', 'Escape closes the drawer and focus returns to the button');
+  step('drawer: preset, accent, reset, and Escape');
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByTestId('site-style').click();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid=style-drawer]');
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 200 && r.left >= -1 && r.right <= window.innerWidth + 1;
+  });
+  await page.locator('.style-backdrop').click({ position: { x: 4, y: 120 } });
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  step('drawer fits a narrow screen and closes when you click outside');
 
   // Download zip and check the built output
   await page.getByTestId('nav-publish').click();
@@ -215,6 +264,9 @@ try {
   assert(/<h1 class="display-6 fw-bold mb-2 pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl/.test(built), 'built page has no editing markup');
+  const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
+  assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen accent');
+  assert(builtCss.includes('--pc-accent:#0b6e4f'), 'downloaded zip writes the accent into the shared stylesheet');
   step('download zip: edited text, edited alt, 1/3 + 2/3 row, row break and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub

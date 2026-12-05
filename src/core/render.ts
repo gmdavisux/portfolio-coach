@@ -3,7 +3,8 @@
 // but every page is a real file (/work/<slug>/index.html) with its own title.
 import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
-import { SITE_CSS, EDIT_CSS } from './site-css.ts';
+import { EDIT_CSS } from './site-css.ts';
+import { siteCss } from './style.ts';
 import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, packRows, pageBlocks, type Block } from './blocks.ts';
 import { splitTitle } from './titles.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
@@ -109,7 +110,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   const base = ctx.project.settings.siteUrl.replace(/\/+$/, '');
   const canonical = page && base ? `\n  <link rel="canonical" href="${esc(`${base}/${dir}`)}">` : '';
   const css = ctx.opts.inlineCss
-    ? `<style>${SITE_CSS}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
+    ? `<style>${siteCss(ctx.project.style)}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
     : `<link href="${prefix}assets/site.css" rel="stylesheet">`;
   return `<!doctype html>
 <html lang="en">
@@ -346,7 +347,7 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
   }
   if (!project.settings.siteUrl) warnings.push('Set the site address (for example https://yourname.github.io) so the sitemap has full links.');
   files.push({ path: '404.html', content: notFound(ctx) });
-  files.push({ path: 'assets/site.css', content: SITE_CSS });
+  files.push({ path: 'assets/site.css', content: siteCss(project.style) });
   files.push({ path: 'sitemap.xml', content: renderSitemap(project) });
   files.push({
     path: 'robots.txt',

@@ -14,10 +14,12 @@ without writing code, and without any AI built into the app.
    columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or force a **new row**.
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
    or leave a visible placeholder), and set widths.
-6. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
+6. **Site style** (on the Preview and Edit tabs): open a drawer to pick a preset or set colors,
+   fonts, and corners. The same look is used in the preview, the zip, and GitHub publish.
+7. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
    is now (your hand edits included), what changed in your answers, and your instructions. When
    you paste the revised reply, your hand edits are kept and you choose where the AI disagreed.
-7. **Download the site as a zip** or **publish it to GitHub Pages**.
+8. **Download the site as a zip** or **publish it to GitHub Pages**.
 
 The site is built deterministically from templates: the AI only writes copy. Each page is a
 real static file with its own title and description (`/work/pocket-loop/`), the menu and
@@ -45,6 +47,14 @@ Each page has three tabs (arrow keys, Home and End move between them):
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
 publishing.
+
+**Site style.** On Preview or Edit, **Site style** slides in from the right. Presets: Classic
+dark band (the original look), Light, Warm, and Bold. You can also set the accent color, page
+background, text color, header band (top bar, home band, and footer), heading font, body font,
+and corners (square, soft, or round). **Reset to default** puts the original look back. System
+sans and Georgia stay on the device; the other fonts download only when you choose them. If the
+text color is hard to read on the page background, or on the header band, the drawer says so
+(WCAG AA, 4.5:1). Close the drawer with ×, Escape, or a click outside it.
 
 **Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
 (`col-12 col-lg-N`; always full width on phones). The menus offer 1/4, 1/3, 5/12, 1/2, 7/12,
@@ -99,7 +109,7 @@ Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Unit tests for the core (prompt, extractor/validator, blocks and widths, edit operations, renderer, zip, publish with a mocked GitHub) |
+| `npm test` | Unit tests for the core (prompt, extractor/validator, blocks and widths, edit operations, site style, renderer, zip, publish with a mocked GitHub) |
 | `npm run build` | Type-checks and builds the static app into `dist/` |
 | `npm run preview` | Serves the built `dist/` |
 | `npm run smoke` | Headless-browser test of the built app (needs Chrome; set `CHROME_PATH` if it isn't found). Run `npm run build` first |
@@ -145,7 +155,8 @@ src/core/            pure, unit-tested logic (no DOM)
   extract.ts         finds the ```portfolio-page block, parses and validates schemaVersion 1
   markdown.ts        the limited Markdown allowed in section bodies (escaped, safe links only)
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
-  site-css.ts        theme for generated sites (on top of Bootstrap 5.3 from the CDN)
+  site-css.ts        default theme for generated sites (on top of Bootstrap 5.3 from the CDN)
+  style.ts           Site style presets, contrast check, and the generated stylesheet
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
   example.ts         EXAMPLE DATA: fictional consultant and the Pocket Loop case study
@@ -175,7 +186,12 @@ these fields existed still load. The Notion spec has not been updated with these
 
 ## Known gaps in v0
 
-- Industrial design consulting only; one theme; no color or layout controls yet.
+- Industrial design consulting only. Site style is one look for the whole site (not per page),
+  with a short list of fonts and no way to upload your own.
+- The contrast note checks your text color against the page background and the header band
+  (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
+- Google fonts load from fonts.googleapis.com only when one is chosen. The published site needs
+  a network connection for those fonts. System fonts work offline.
 - Blocks cannot be reordered, added or deleted by hand yet (only their text, images, widths and row breaks). Order comes from the AI's sections.
 - Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
   a section before one you edited, your edit lands on whichever section now sits at that position

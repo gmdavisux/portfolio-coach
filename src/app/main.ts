@@ -10,7 +10,9 @@ import { COMMON_WIDTHS, OTHER_WIDTHS, imageWidth, sectionWidth, type BlockRef } 
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { isLedeSection, setBlockNewRow, setBlockWidth, setFactField, setImageField, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
-import type { ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject } from '../core/types.ts';
+import { EDIT_CSS } from '../core/site-css.ts';
+import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
+import type { CornerRadius, ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject, SiteStyle } from '../core/types.ts';
 import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 
 // ---------------- state ----------------
@@ -37,6 +39,7 @@ let tab: Tab = 'build';
 let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
+let styleOpen = false;
 interface CheckResult { errors: string[]; warnings: string[]; kept?: boolean; merged?: number }
 const results: Record<string, CheckResult> = {};
 const objectUrls: Record<string, string> = {};
@@ -114,10 +117,20 @@ function render(): void {
       <button data-go="publish" class="${view === 'publish' ? 'current' : ''} publish-link" data-testid="nav-publish">Download or publish &rarr;</button>
     </nav>
     <main class="main ${d && tab === 'preview' ? 'wide' : ''}">${d ? pageView(d) : publishView()}</main>
-  </div>`;
+  </div>
+  ${styleDrawer()}`;
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (frame) {
-    frame.addEventListener('load', () => wirePreview(frame));
+    // srcdoc can parse before or after we get here, and the load event waits on the CDN CSS.
+    // Keep trying until the editable fields exist so typing works as soon as the page is visible.
+    const kick = () => wirePreview(frame);
+    frame.addEventListener('load', kick);
+    const watch = () => {
+      if (!frame.isConnected) return;
+      kick();
+      if (frame.contentDocument !== wiredPreview) requestAnimationFrame(watch);
+    };
+    watch();
     fitPreview();
   }
 }
@@ -279,6 +292,7 @@ function previewPanel(d: PageDraft): string {
   <div class="row view-toggle" role="group" aria-label="Preview size">
     <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
     <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button>
+    ${styleButton()}
   </div>
   <div class="preview-wrap ${previewMode}">
     <iframe class="preview" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>
@@ -311,18 +325,25 @@ window.addEventListener('resize', fitPreview);
 
 const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value']);
 
+let wiredPreview: Document | null = null;
+
 /** Make the preview iframe editable and send its edits into the page data. */
 function wirePreview(frame: HTMLIFrameElement): void {
   const d = current();
   const doc = frame.contentDocument;
   const win = frame.contentWindow;
   if (!d?.content || !doc || !win) return;
+  // about:blank has no fields yet. External CSS can leave readyState "loading" after the fields exist.
+  if (!doc.querySelector('[data-pc-field]')) return;
+  const already = doc === wiredPreview;
+  wiredPreview = doc;
 
   doc.querySelectorAll<HTMLElement>('[data-pc-field]').forEach((el) => {
     try { el.contentEditable = 'plaintext-only'; } catch { /* older Firefox */ }
     if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
     el.spellcheck = true;
   });
+  if (already) return;
   if (previewScroll) win.scrollTo(0, previewScroll);
   if (previewRefocus) { doc.querySelector<HTMLElement>(previewRefocus)?.focus(); previewRefocus = ''; }
 
@@ -482,6 +503,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
   return `
   ${reviseBar(d)}
   <p class="lead">Change any text, swap images, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
+  <div class="row">${styleButton()}</div>
   <section class="step"><h2>Page</h2>
     ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
     ${field('page:subtitle', 'Line under the headline (optional: client, project type, year)', c.subtitle ?? '')}
@@ -594,8 +616,146 @@ function publishView(): string {
   </section>`;
 }
 
+// ---------- site style drawer ----------
+function styleButton(): string {
+  return `<button type="button" class="ghost small" data-act="open-style" data-testid="site-style" aria-haspopup="dialog" aria-expanded="${styleOpen}">Site style</button>`;
+}
+
+function styleDrawer(): string {
+  if (!styleOpen) return '';
+  const s = resolveStyle(project.style);
+  const active = activePresetId(s);
+  const warnings = styleContrastWarnings(s);
+  const color = (key: 'accent' | 'background' | 'text' | 'header', label: string) =>
+    `<label class="style-field"><span>${label}</span><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
+  const fontOpts = (selected: SiteStyle['headingFont']) => FONT_OPTIONS.map((f) =>
+    `<option value="${f.id}"${f.id === selected ? ' selected' : ''}>${esc(f.label)}</option>`).join('');
+  const radiusBtn = (id: CornerRadius, label: string) =>
+    `<button type="button" class="ghost small" data-act="style-radius" data-radius="${id}" data-testid="radius-${id}" aria-pressed="${s.radius === id}">${label}</button>`;
+  return `
+  <div class="style-layer">
+    <button type="button" class="style-backdrop" data-act="close-style" tabindex="-1" aria-label="Close site style"></button>
+    <div class="style-drawer" role="dialog" aria-modal="true" aria-labelledby="style-drawer-title" tabindex="-1" data-testid="style-drawer">
+      <div class="style-head">
+        <h2 id="style-drawer-title">Site style</h2>
+        <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">×</button>
+      </div>
+      <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
+      <div class="style-presets" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
+        `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</div>
+      ${color('accent', 'Accent color')}
+      ${color('background', 'Page background')}
+      ${color('text', 'Text color')}
+      ${color('header', 'Header band color')}
+      <p class="warn-small">The header band is the top bar, the home page band, and the footer.</p>
+      <label class="style-field"><span>Heading font</span>
+        <select data-style="headingFont" data-testid="style-heading-font" aria-label="Heading font">${fontOpts(s.headingFont)}</select></label>
+      <label class="style-field"><span>Body font</span>
+        <select data-style="bodyFont" data-testid="style-body-font" aria-label="Body font">${fontOpts(s.bodyFont)}</select></label>
+      <p class="warn-small">System sans and Georgia stay on this device. The other fonts download only if you choose them.</p>
+      <div class="style-label">Corners</div>
+      <div class="style-presets" role="group" aria-label="Corners">
+        ${radiusBtn('square', 'Square')}${radiusBtn('soft', 'Soft')}${radiusBtn('round', 'Round')}
+      </div>
+      <div class="style-warn" data-testid="style-contrast" role="status"${warnings.length ? '' : ' hidden'}>${esc(warnings.join(' '))}</div>
+      <button type="button" class="ghost" data-act="style-reset" data-testid="style-reset">Reset to default</button>
+    </div>
+  </div>`;
+}
+
+const STYLE_FIELDS = ['accent', 'background', 'text', 'header', 'headingFont', 'bodyFont'] as const;
+type StyleField = (typeof STYLE_FIELDS)[number];
+function isStyleField(v: string | undefined): v is StyleField {
+  return !!v && (STYLE_FIELDS as readonly string[]).includes(v);
+}
+
+/** Apply one drawer control. Returns true when the event belonged to the drawer. */
+function onStyleField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)) return false;
+  const key = target.dataset.style;
+  if (!isStyleField(key)) return false;
+  const cur = resolveStyle(project.style);
+  if (key === 'accent' || key === 'background' || key === 'text' || key === 'header') {
+    const hex = canonicalHex(target.value);
+    if (hex) setStyle({ ...cur, [key]: hex });
+    return true;
+  }
+  if (!isFontId(target.value)) return true;
+  setStyle({ ...cur, [key]: target.value });
+  return true;
+}
+
+function refreshPreviewCss(): void {
+  const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
+  if (!frame) return;
+  const css = `${siteCss(project.style)}${EDIT_CSS}`;
+  const tag = frame.contentDocument?.querySelector('style');
+  if (tag) tag.textContent = css;
+  else if (current()?.content) frame.srcdoc = previewHtml(current()!);
+}
+
+function setStyle(next: SiteStyle | null): void {
+  if (!next || isDefaultStyle(next)) delete project.style;
+  else project.style = next;
+  persist();
+  refreshPreviewCss();
+  if (styleOpen) syncStyleControls();
+}
+
+function syncStyleControls(): void {
+  const s = resolveStyle(project.style);
+  const active = activePresetId(s);
+  for (const key of ['accent', 'background', 'text', 'header'] as const) {
+    const input = app.querySelector<HTMLInputElement>(`[data-style="${key}"]`);
+    const hex = canonicalHex(s[key]);
+    if (input && hex) input.value = hex;
+  }
+  const heading = app.querySelector<HTMLSelectElement>('[data-style=headingFont]');
+  const body = app.querySelector<HTMLSelectElement>('[data-style=bodyFont]');
+  if (heading) heading.value = s.headingFont;
+  if (body) body.value = s.bodyFont;
+  app.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.preset === active));
+  });
+  app.querySelectorAll<HTMLButtonElement>('[data-radius]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.radius === s.radius));
+  });
+  const box = app.querySelector<HTMLElement>('[data-testid=style-contrast]');
+  if (box) {
+    const warnings = styleContrastWarnings(s);
+    box.hidden = warnings.length === 0;
+    box.textContent = warnings.join(' ');
+  }
+}
+
+function closeStyle(): void {
+  if (!styleOpen) return;
+  styleOpen = false;
+  render();
+  app.querySelector<HTMLElement>('[data-testid=site-style]')?.focus();
+}
+
+function trapStyleFocus(e: KeyboardEvent): void {
+  const drawer = app.querySelector<HTMLElement>('[data-testid=style-drawer]');
+  if (!drawer) return;
+  const items = [...drawer.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')]
+    .filter((el) => !el.hasAttribute('disabled'));
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || active === drawer)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 // ---------------- events ----------------
 app.addEventListener('input', (e) => {
+  if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
   const d = current();
   const form = el.closest('[data-form]');
@@ -624,6 +784,7 @@ app.addEventListener('input', (e) => {
   }
 });
 app.addEventListener('change', async (e) => {
+  if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.dataset.img && el.files?.[0]) {
@@ -688,6 +849,10 @@ function refreshPromptAndNav(d: PageDraft): void {
 
 /** Tabs: arrow keys, Home and End move between enabled tabs (automatic activation). */
 app.addEventListener('keydown', (e) => {
+  if (styleOpen) {
+    if (e.key === 'Escape') { e.preventDefault(); closeStyle(); return; }
+    if (e.key === 'Tab') trapStyleFocus(e);
+  }
   const t = (e.target as HTMLElement).closest<HTMLElement>('[role=tab]');
   if (!t || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
   const tabs = [...app.querySelectorAll<HTMLButtonElement>('[role=tab]:not(:disabled)')];
@@ -702,7 +867,24 @@ app.addEventListener('keydown', (e) => {
 app.addEventListener('click', async (e) => {
   const el = (e.target as HTMLElement).closest('button');
   if (!el) return;
-  if (el.dataset.go) { view = el.dataset.go; tab = 'build'; render(); window.scrollTo(0, 0); return; }
+  if (el.dataset.act === 'close-style') { closeStyle(); return; }
+  if (el.dataset.act === 'open-style') {
+    styleOpen = true;
+    render();
+    app.querySelector<HTMLElement>('[data-testid=style-drawer]')?.focus();
+    return;
+  }
+  if (el.dataset.act === 'style-preset') {
+    const preset = STYLE_PRESETS.find((p) => p.id === el.dataset.preset);
+    if (preset) setStyle(isDefaultStyle(preset.style) ? null : { ...preset.style });
+    return;
+  }
+  if (el.dataset.act === 'style-radius') {
+    if (isRadius(el.dataset.radius)) setStyle({ ...resolveStyle(project.style), radius: el.dataset.radius });
+    return;
+  }
+  if (el.dataset.act === 'style-reset') { setStyle(null); return; }
+  if (el.dataset.go) { styleOpen = false; view = el.dataset.go; tab = 'build'; render(); window.scrollTo(0, 0); return; }
   if (el.dataset.tab || el.dataset.tabGo) {
     const next = (el.dataset.tab ?? el.dataset.tabGo) as Tab;
     if (next !== 'build' && !current()?.content) return;
@@ -738,6 +920,7 @@ app.addEventListener('click', async (e) => {
   switch (el.dataset.act) {
     case 'example': {
       if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
+      styleOpen = false;
       project = migrateProject(exampleProject());
       const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
       cs.rawReply = EXAMPLE_REPLIES.caseStudy;
@@ -751,6 +934,7 @@ app.addEventListener('click', async (e) => {
     }
     case 'reset':
       if (!confirm('Delete all answers, pages and images in this browser?')) return;
+      styleOpen = false;
       project = blank();
       images = {};
       await imageDb.clear().catch(() => {});

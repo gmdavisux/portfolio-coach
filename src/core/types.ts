@@ -106,10 +106,37 @@ export interface SiteSettings {
   siteUrl: string;
 }
 
+/** Free fonts offered in Site style. System stacks need no download. */
+export const FONT_IDS = ['system', 'georgia', 'source-sans', 'source-serif', 'dm-sans'] as const;
+export type FontId = (typeof FONT_IDS)[number];
+
+export const CORNER_RADII = ['square', 'soft', 'round'] as const;
+export type CornerRadius = (typeof CORNER_RADII)[number];
+
+/**
+ * Look of the generated site. Missing on a project means the built-in default
+ * (dark header band, orange accent), so older saves render unchanged.
+ */
+export interface SiteStyle {
+  /** Brand color for links, labels, and the accent. */
+  accent: string;
+  /** Page background behind the copy. */
+  background: string;
+  /** Body text color. */
+  text: string;
+  /** Top bar, home-page band, and footer. */
+  header: string;
+  headingFont: FontId;
+  bodyFont: FontId;
+  radius: CornerRadius;
+}
+
 export interface SiteProject {
   version: 1;
   settings: SiteSettings;
   pages: PageDraft[];
+  /** Absent means the built-in default look. */
+  style?: SiteStyle;
 }
 
 /** Map of "slug/imageId" -> file. */
