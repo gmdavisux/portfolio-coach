@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_WIDTHS, OTHER_WIDTHS, defaultWidth, hasLede, packRows, pageBlocks, parseWidth, toCols, widthClass, widthLabel, type Block } from '../src/core/blocks.ts';
-import { setBlockNewRow, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
+import { setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { filledExample } from './helpers.ts';
@@ -81,19 +81,21 @@ describe('width in the hand-back', () => {
     expect(w).not.toMatch(/Section 2's width|Section 3's width|Section 5's width|Image 2's width/);
     expect(w).toMatch(/Section 4's width was "chunky"; it should be 1 to 12 columns/);
   });
-  it('reads newRow forgivingly and only keeps it when true', () => {
+  it('silently drops newRow from a reply, with no error or warning, and does not force a break', () => {
     const o = raw();
+    o.sections[1].width = 6;
+    o.sections[2].width = 6;
     o.sections[2].newRow = true;
-    o.sections[3].newRow = 'yes';
-    o.sections[4].newRow = false;
-    o.sections[5].newRow = 'maybe';
-    o.images[0].newRow = true; // hero: ignored
+    o.sections[3].newRow = 'maybe';
+    o.images[1].newRow = true;
     const r = extractHandback(wrap(o));
     if (!r.ok) throw new Error(r.errors.join());
-    expect(r.page.sections.map((s) => s.newRow ?? false)).toEqual([false, false, true, true, false, false]);
-    expect('newRow' in r.page.sections[4]).toBe(false);
-    expect('newRow' in r.page.images[0]).toBe(false);
-    expect(r.warnings.join('\n')).toMatch(/Section 6's newRow was "maybe"/);
+    expect(r.page.sections.every((s) => !('newRow' in s))).toBe(true);
+    expect(r.page.images.every((im) => !('newRow' in im))).toBe(true);
+    expect(r.warnings.join('\n')).not.toMatch(/newRow/);
+    expect(r.warnings.join('\n')).not.toMatch(/unknown field/);
+    const textRow = packRows(pageBlocks(r.page)).find((row) => row.some((b) => b.kind === 'text' && b.sectionIndex === 1));
+    expect(textRow?.some((b) => b.kind === 'text' && b.sectionIndex === 2)).toBe(true);
   });
 });
 
@@ -124,7 +126,7 @@ describe('blocks and rows', () => {
   it('can leave images out', () => {
     expect(pageBlocks(caseStudy(), (im) => !im.optional).some((b) => b.kind === 'image' && b.imageIndex === 3)).toBe(false);
   });
-  const b = (w: number, newRow = false): Block => ({ kind: 'text', sectionIndex: 0, width: w, newRow });
+  const b = (w: number): Block => ({ kind: 'text', sectionIndex: 0, width: w });
   const widths = (rows: Block[][]) => rows.map((r) => r.map((x) => x.width));
   it('puts blocks in one row while they add up to 12 or less', () => {
     expect(widths(packRows([b(4), b(8)]))).toEqual([[4, 8]]);
@@ -136,11 +138,6 @@ describe('blocks and rows', () => {
     expect(widths(packRows([b(8), b(6)]))).toEqual([[8], [6]]);
     expect(widths(packRows([b(5), b(5), b(5)]))).toEqual([[5, 5], [5]]);
     expect(packRows([])).toEqual([]);
-  });
-  it('starts a new row for a block marked newRow, even when it would fit', () => {
-    expect(widths(packRows([b(4), b(4, true), b(4)]))).toEqual([[4], [4, 4]]);
-    expect(widths(packRows([b(6, true), b(6)]))).toEqual([[6, 6]]); // first block: no empty row
-    expect(widths(packRows([b(12), b(6, true)]))).toEqual([[12], [6]]);
   });
   it('maps columns to Bootstrap classes that stack on mobile', () => {
     expect(widthClass(4)).toBe('col-12 col-lg-4');
@@ -158,14 +155,6 @@ describe('edit operations', () => {
     expect(setBlockWidth(p, { kind: 'text', sectionIndex: 99 }, 6).error).toBeTruthy();
     expect(setBlockWidth(p, { kind: 'text', sectionIndex: 3 }, 13).error).toMatch(/1 to 12/);
     expect(setBlockWidth(p, { kind: 'text', sectionIndex: 3 }, 2.5).error).toBeTruthy();
-  });
-  it('toggles a row break', () => {
-    const p = caseStudy();
-    const on = setBlockNewRow(p, { kind: 'text', sectionIndex: 2 }, true).page;
-    expect(on.sections[2].newRow).toBe(true);
-    expect('newRow' in setBlockNewRow(on, { kind: 'text', sectionIndex: 2 }, false).page.sections[2]).toBe(false);
-    expect(setBlockNewRow(p, { kind: 'image', imageIndex: 2 }, true).page.images[2].newRow).toBe(true);
-    expect(p.sections[2].newRow).toBeUndefined();
   });
   it('edits the subtitle; clearing it removes it', () => {
     const p = caseStudy();

@@ -290,9 +290,7 @@ export function validatePage(
         const w = parseWidth(s.width);
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it should be 1 to 12 columns (12 = full, 6 = half, 4 = a third). Used full width.`);
         s.width = w.value ?? 12;
-        const nr = parseBool(s.newRow);
-        if (s.newRow !== undefined && nr === null) warnings.push(`${n}'s newRow was ${JSON.stringify(s.newRow)}; it should be true or false. Ignored it.`);
-        if (nr) s.newRow = true; else delete s.newRow;
+        delete s.newRow; // dropped; still a known key, so an old reply does not warn
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
           if (/<\/?[a-z][^>]*>/i.test(s.body)) warnings.push(`${n} contains raw HTML; it will be shown as plain text.`);
@@ -324,9 +322,7 @@ export function validatePage(
         const w = parseWidth(im.width);
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it should be 1 to 12 columns. Used the default.`);
         im.width = purpose.value === 'hero' ? 12 : (w.value ?? defaultWidth(purpose.value));
-        const nr = parseBool(im.newRow);
-        if (im.newRow !== undefined && nr === null) warnings.push(`${n}'s newRow was ${JSON.stringify(im.newRow)}; it should be true or false. Ignored it.`);
-        if (nr && purpose.value !== 'hero') im.newRow = true; else delete im.newRow;
+        delete im.newRow; // dropped; still a known key, so an old reply does not warn
         const ol = parseBool(im.outline);
         if (im.outline !== undefined && ol === null) warnings.push(`${n}'s outline was ${JSON.stringify(im.outline)}; it should be true or false. Left the outline on.`);
         if (ol === false) im.outline = false; else delete im.outline;
@@ -375,12 +371,11 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     metaDescription: p.metaDescription.trim(),
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
-    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12, ...(s.newRow ? { newRow: true } : {}) })),
+    sections: p.sections.map((s) => ({ heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12 })),
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
       width: i.width ?? defaultWidth(i.purpose),
-      ...(i.newRow ? { newRow: true } : {}),
       ...(i.outline === false ? { outline: false } : {}),
       ...(i.caption?.trim() ? { caption: i.caption.trim() } : {}),
       alt: i.alt.trim(),

@@ -12,7 +12,7 @@ without writing code, and without any AI built into the app.
 4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
    text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
    and hover a block to choose its **width** (any of the 12 grid
-   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or force a **new row**.
+   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…).
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
    or leave a visible placeholder), and set widths.
 6. **Site style** (on the Preview and Edit tabs): open a drawer to pick a preset or set colors,
@@ -43,12 +43,12 @@ Each page has three tabs (arrow keys, Home and End move between them):
      or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
      closes it. Changes show in the preview straight away and are the same hand edits you can
      make on the Edit tab.
-   - Hover over a block, or Tab to it, to see a **width** menu, a **New row** button and
-     **Options**. For a text block, Options offers **Remove**. Removing always asks first.
+   - Hover over a block, or Tab to it, to see a **width** menu and **Options**. For a text
+     block, Options offers **Remove**. Removing always asks first.
    - The subtitle line under the headline is editable too (an empty one shows a hint).
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
-   alt text, caption and notes), a **width** menu and a **Start a new row** checkbox for every text and
+   alt text, caption and notes), a **width** menu for every text and
    image block, an **Outline** checkbox on each image, and a file picker per image. Picking
    another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
@@ -84,10 +84,10 @@ drawer with ×, Escape, or a click outside it.
 (`col-12 col-lg-N`; always full width on phones). The menus offer 1/4, 1/3, 5/12, 1/2, 7/12,
 2/3, 3/4 and Full, plus "Other (1–12 columns)" for 1/12, 1/6, 5/6 and 11/12. Blocks flow left
 to right and share a row while their widths add up to 12 or less, so 1/3 + 2/3, 1/2 + 1/2 or
-1/4 + 1/4 + 1/2 sit side by side; the next block that does not fit starts a new row. **New row**
-forces a block onto a new row even when it would fit. Defaults: full, gallery images a third,
-hero images always full. Saved pages from before this used `"full"`, `"half"` and `"third"`;
-they are converted to 12, 6 and 4 when loaded.
+1/4 + 1/4 + 1/2 sit side by side; the next block that does not fit starts a new row.
+Defaults: full, gallery images a third, hero images always full. Saved pages from before this
+used `"full"`, `"half"` and `"third"`; they are converted to 12, 6 and 4 when loaded. An older
+saved `newRow` flag is dropped: blocks wrap only when they do not fit.
 
 **Headings.** Each page's h1 is the headline alone. Details such as the client, project type and
 year go in a smaller **subtitle** line under it. The site name appears only in the navbar brand
@@ -107,7 +107,7 @@ Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops t
   hand-edited fields unless your instructions say otherwise, and a request for the full page in
   the same `portfolio-page` format. The original prompt is still available under a fold.
 - The app records which fields you edit by hand (headline, subtitle, each section's heading,
-  text, width and row break, each image's text, width, row break and outline, facts, slug, menu label...).
+  text and width, each image's text, width and outline, facts, slug, menu label...).
   When you paste a revised reply it merges **field by field**: fields you did not touch take the
   AI's new values, and fields you edited keep yours. Where the AI wanted something different for a
   field you edited, a review list shows both versions with **Keep mine** / **Use AI's**, plus
@@ -202,13 +202,14 @@ they survive a reload. They are not synced anywhere.
 ## Hand-back schema notes
 
 `schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
-(1–12 columns) and `newRow` (boolean) on each section and image; and `description`, `caption` and
+(1–12 columns) on each section and image; and `description`, `caption` and
 `outline` on each image. `caption` is a short line shown under the image; leave it out or empty for none. `outline` may be `false` to turn that image's gray border off. If `outline` is
 missing, or is anything other than a clear no, the border stays on.
 `purpose` and `pageType` are matched forgivingly, with a warning explaining any correction.
 `width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
 like "two thirds"; anything unreadable becomes the default, with a warning. Titles containing
-`|` parts or the site name are cleaned (see Headings). Saved projects and replies from before
+`|` parts or the site name are cleaned (see Headings). A `newRow` field in an older reply or
+saved page is dropped with no warning. Saved projects and replies from before
 these fields existed still load. The Notion spec has not been updated with these fields.
 
 ## Known gaps in v0

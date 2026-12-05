@@ -2,19 +2,24 @@
 import { toCols } from './blocks.ts';
 import { isDefaultStyle, resolveStyle } from './style.ts';
 import { splitTitle } from './titles.ts';
-import type { PortfolioPageV1, SiteProject } from './types.ts';
+import type { PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
+
+const dropNewRow = (o: object) => { delete (o as { newRow?: unknown }).newRow; };
+const isNewRowPath = (path: string) => path.endsWith('.newRow');
 
 export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioPageV1 {
   const p = structuredClone(c);
   for (const s of p.sections) {
     const w = toCols(s.width);
     if (w === undefined) delete s.width; else s.width = w;
+    dropNewRow(s);
   }
   for (const im of p.images) {
     const w = toCols(im.width);
     if (w === undefined) delete im.width; else im.width = w;
-    if (im.purpose === 'hero') { im.width = 12; delete im.newRow; }
+    if (im.purpose === 'hero') { im.width = 12; }
     if (im.outline !== false) delete im.outline;
+    dropNewRow(im);
   }
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);
@@ -24,6 +29,11 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     }
   }
   return p;
+}
+
+function migrateDraft(d: PageDraft): void {
+  if (d.editedFields) d.editedFields = d.editedFields.filter((path) => !isNewRowPath(path));
+  if (d.conflicts) d.conflicts = d.conflicts.filter((c) => !isNewRowPath(c.path));
 }
 
 export function migrateProject(project: SiteProject): SiteProject {
@@ -38,6 +48,7 @@ export function migrateProject(project: SiteProject): SiteProject {
   for (const d of p.pages) {
     if (!d.content) continue;
     d.content = migratePage(d.content, siteNames);
+    migrateDraft(d);
     if (!d.acceptedAnswers) d.acceptedAnswers = { ...d.answers };
   }
   return p;

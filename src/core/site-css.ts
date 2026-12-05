@@ -54,7 +54,6 @@ export const EDIT_CSS = `
 .pc-wctl button:focus-visible{outline:2px solid #e8590c}
 .pc-wctl button[aria-pressed=true]{background:#e8590c;color:#fff}
 .pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
-.pc-newrow{box-shadow:inset 0 3px 0 rgba(232,89,12,.35)}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .pc-wctl select{font:inherit;border:1px solid #ced4da;border-radius:4px;padding:.05rem .2rem;background:#fff}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}

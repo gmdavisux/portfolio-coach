@@ -77,8 +77,8 @@ slug (lowercase kebab-case; use "index" for Home),
 title (the headline alone), metaDescription, navLabel,
 subtitle (optional: one short line shown smaller under the headline),
 includeInNav (boolean),
-sections (array of {heading, body, width, newRow}; heading may be null;
-  width and newRow are optional, see "Layout" below),
+sections (array of {heading, body, width}; heading may be null;
+  width is optional, see "Layout" below),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
@@ -90,7 +90,6 @@ images (array, may be empty). Each image is an object with:
     Never write a sentence here.),
   description (optional string: any notes or paragraph about the shot),
   width (optional: a whole number of columns from 1 to 12; see "Layout"),
-  newRow (optional boolean; see "Layout"),
   alt (alt text, written as if the image is present),
   sectionIndex (integer, which section it belongs with, starting at 0),
   optional (boolean),
@@ -104,8 +103,7 @@ and each image may carry a "width": a whole number of columns from 1 to
 12 (12 = full width, 6 = half, 4 = a third, 8 = two thirds, 3 = a
 quarter, 9 = three quarters). Blocks that follow each other share a row
 while their widths add up to 12 or less (for example 4 then 8, or 6 then
-6), and stack on phones. Add "newRow": true to make a block start a new
-row even if it would fit. Leave both out unless you are suggesting a
+6), and stack on phones. Leave width out unless you are suggesting a
 side-by-side layout. Hero images are always full width.
 
 Example of one image object (copy this shape):

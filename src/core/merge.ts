@@ -2,8 +2,8 @@
 //
 // A field path names one editable value:
 //   title, subtitle, metaDescription, navLabel, slug, includeInNav
-//   sections.<index>.heading | body | width | newRow
-//   images.<id>.suggestedShot | alt | description | caption | width | newRow | outline
+//   sections.<index>.heading | body | width
+//   images.<id>.suggestedShot | alt | description | caption | width | outline
 //   facts.<index>.label | value
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
 // sections and facts by position.
@@ -11,8 +11,8 @@ import type { Conflict, PortfolioPageV1 } from './types.ts';
 import { toCols, widthLabel } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
-const SECTION = ['heading', 'body', 'width', 'newRow'] as const;
-const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'newRow', 'outline', 'caption'] as const;
+const SECTION = ['heading', 'body', 'width'] as const;
+const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;
@@ -21,6 +21,7 @@ function container(p: PortfolioPageV1, path: string): { obj: Obj; key: string } 
   const parts = path.split('.');
   if (parts.length === 1) return (TOP as readonly string[]).includes(parts[0]) ? { obj: p as unknown as Obj, key: parts[0] } : null;
   const [list, ref, key] = parts;
+  if (key === 'newRow') return null; // dropped feature; leftover paths must not put it back
   if (list === 'sections') { const s = p.sections[Number(ref)]; return s ? { obj: s as unknown as Obj, key } : null; }
   if (list === 'facts') { const f = p.facts[Number(ref)]; return f ? { obj: f as unknown as Obj, key } : null; }
   if (list === 'images') { const im = p.images.find((x) => x.id === ref); return im ? { obj: im as unknown as Obj, key } : null; }
@@ -35,14 +36,13 @@ export function getPath(p: PortfolioPageV1, path: string): unknown {
   return c ? c.obj[c.key] : undefined;
 }
 
-/** Returns a new page with the value set. Undefined removes a field, as do the defaults: false for newRow, true for outline, and "" for subtitle, description and caption. */
+/** Returns a new page with the value set. Undefined removes a field, as do the defaults: true for outline, and "" for subtitle, description and caption. */
 export function setPath(page: PortfolioPageV1, path: string, value: unknown): PortfolioPageV1 {
   const p = structuredClone(page);
   const c = container(p, path);
   if (!c) return page;
   const isDefault = value === undefined
     || (value === '' && (c.key === 'subtitle' || c.key === 'description' || c.key === 'caption'))
-    || (value === false && c.key === 'newRow')
     || (value === true && c.key === 'outline');
   if (isDefault) delete c.obj[c.key];
   else c.obj[c.key] = value;
@@ -77,7 +77,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
   const parts = path.split('.');
   const names: Record<string, string> = {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
-    slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width', newRow: 'row break',
+    slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width',
     suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', label: 'label', value: 'value',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
@@ -135,7 +135,6 @@ export function takeAi(page: PortfolioPageV1, edited: string[], c: Conflict): { 
 /** A field value in plain words, for the review list. */
 export function displayValue(path: string, v: unknown): string {
   const key = path.split('.').pop()!;
-  if (key === 'newRow') return v ? 'Starts a new row' : 'Shares the row when it fits';
   if (key === 'outline') return v === false ? 'Off' : 'On';
   if (key === 'width') return `${widthLabel(toCols(v) ?? 12)} width`;
   if (key === 'includeInNav') return v ? 'Shown in the menu' : 'Not in the menu';

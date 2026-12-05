@@ -175,12 +175,11 @@ function widthControls(ctx: Ctx, b: Block): string {
     `<label><span class="pc-vh">Width on desktop</span><select data-pc-width title="Width on desktop">` +
     `<optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>` +
     `<optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>` +
-    `<button type="button" data-pc-newrow aria-pressed="${b.newRow}" title="Start a new row with this block">New row</button>` +
     `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
 }
 
 function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string): string {
-  const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}${b.newRow ? ' pc-newrow' : ''}`;
+  const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;

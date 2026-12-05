@@ -23,6 +23,12 @@ const PORT = 4179;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
 const step = (m: string) => console.log(`✓ ${m}`);
 function assert(cond: unknown, msg: string): asserts cond { if (!cond) throw new Error(`FAILED: ${msg}`); }
+/** The sample case-study reply, with a leftover newRow on a half-width block that would otherwise share a row. */
+function caseStudyReplyWithLegacyNewRow(): string {
+  const o = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
+  o.sections[2].newRow = true;
+  return '```portfolio-page\n' + JSON.stringify(o, null, 2) + '\n```';
+}
 
 async function waitForServer() {
   for (let i = 0; i < 50; i++) {
@@ -65,7 +71,7 @@ try {
   assert(prompt.includes('Measurable results (optional): Not provided.'), 'prompt marks skipped optional answers');
   assert(prompt.includes('Consultant name: Dana Reyes'), 'prompt picks up the Home answers');
   assert(!/\{\{\w+\}\}/.test(prompt), 'prompt has no unfilled placeholders');
-  assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12[\s\S]*"newRow": true/.test(prompt), 'prompt explains 12-column widths and row breaks');
+  assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12/.test(prompt) && !prompt.includes('newRow'), 'prompt explains 12-column widths and does not mention newRow');
   assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
   step('answers produce the prompt');
 
@@ -93,9 +99,10 @@ try {
   step('a reply with a missing field shows a friendly error');
 
   // Good reply -> page built, tabs enabled
-  await page.getByTestId('reply').fill(EXAMPLE_REPLIES.caseStudy);
+  await page.getByTestId('reply').fill(caseStudyReplyWithLegacyNewRow());
   await page.getByTestId('check').click();
   await page.getByTestId('ok').waitFor();
+  assert(!(await page.locator('.warnings, .errors, .ok').allInnerTexts()).join('\n').includes('newRow'), 'a leftover newRow in the reply is not shown as an error or warning');
   assert(await page.getByText('The AI assumed').isVisible(), 'assumptions are shown before publishing');
   assert(!(await page.getByTestId('tab-preview').isDisabled()) && !(await page.getByTestId('tab-edit').isDisabled()), 'tabs enabled');
   step('the sample reply validates and enables the tabs');
@@ -154,7 +161,10 @@ try {
   assert(heroBorder.width === '1px' && heroBorder.color === 'rgb(138, 138, 138)', `default outline is 1px medium gray (${heroBorder.width} ${heroBorder.color})`);
   assert(heroBorder.radius !== '0px', `outline follows the image corner radius (${heroBorder.radius})`);
   assert((await frame.locator('.col-lg-6[data-pc-section="1"], .col-lg-6[data-pc-section="2"]').count()) === 2, 'example starts with a 2-column row');
+  assert((await frame.locator('[data-pc-newrow], .pc-newrow').count()) === 0, 'Preview has no New row button or forced-break mark');
+  assert((await frame.getByRole('button', { name: 'New row' }).count()) === 0, 'Preview has no button named New row');
   step('preview renders the page with image and placeholders');
+  step('no New row control; a leftover newRow in the reply does not force a break');
 
   const heading = frame.locator('[data-pc-field="heading"][data-pc-section="1"]');
   await heading.fill('Why it mattered');
@@ -174,13 +184,7 @@ try {
   await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
   step('width set to 1/3 from the preview menu');
-  // ...and a row break before "Approach" (section 2), so it no longer sits beside the problem
-  await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-newrow]').click();
-  await frame.locator('.pc-newrow[data-pc-section="2"]').waitFor();
-  assert(await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-newrow]').getAttribute('aria-pressed') === 'true', 'New row button shows it is on');
-  assert((await frame.locator('.pc-row').filter({ has: frame.locator('[data-pc-section="1"]') }).locator('.pc-block').count()) === 1, 'the problem now has its row to itself');
   await page.screenshot({ path: join(ART, '2-preview.png'), fullPage: true });
-  step('row break set from the preview');
 
   // ...and the Edit tab select for "Outcome" (section 5); Edit tab shows the preview edits
   await page.getByTestId('tab-edit').click();
@@ -189,11 +193,10 @@ try {
   assert((await page.getByTestId('edit-page-title').inputValue()) === 'Pocket Loop: edited in place', 'Edit tab shows the title edit');
   assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'Edit tab shows the width set in the preview');
   assert(await page.getByTestId('site-style').isVisible(), 'Site style button is on the Edit tab');
-  assert(await page.getByTestId('newrow-text-2').isChecked(), 'Edit tab shows the row break set in the preview');
+  assert((await page.getByTestId('newrow-text-2').count()) === 0, 'Edit tab has no Start a new row checkbox');
+  assert(!(await page.getByText('Start a new row').count()), 'Edit tab does not mention Start a new row');
   assert((await page.locator('.edited-tag').count()) >= 3, 'hand-edited fields are tagged "Edited by you"');
   await page.getByTestId('width-text-5').selectOption('8');
-  await page.getByTestId('newrow-text-3').check();
-  await page.getByTestId('newrow-text-3').uncheck();
   await page.getByTestId('edit-section-3-body').fill('Edited in the **Edit** tab.');
   assert(await page.getByTestId('outline-hero').isChecked(), 'outline defaults on for each image');
   assert(await page.getByTestId('outline-van-research').isChecked(), 'outline defaults on for the other images too');
@@ -292,7 +295,8 @@ try {
   assert(built.includes('Edited in the <strong>Edit</strong> tab.'), 'built page has the Edit-tab text');
   assert(built.includes('<title>Pocket Loop: edited in place | Reyes Product Studio</title>'), 'built page has the edited title');
   assert(built.includes('alt="Pocket Loop on a bag, edited alt"'), 'built page has the edited alt text');
-  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6 pc-newrow">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: the row break puts Approach on its own row');
+  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
+  assert(!/pc-newrow|data-pc-newrow|New row/.test(built), 'built page has no new-row markup');
   assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
   assert(/<h1 class="display-6 fw-bold mb-2 pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
@@ -307,7 +311,7 @@ try {
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
   const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
   assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
-  step('download zip: edited text, edited alt, 1/3 + 2/3 row, row break and clean h1 are in the built site');
+  step('download zip: edited text, edited alt, 1/3 + 2/3 row and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub
   await page.getByTestId('publish').click();
@@ -341,7 +345,6 @@ try {
   await page.getByTestId('tab-edit').click();
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'edit persisted');
   assert((await page.getByTestId('width-text-5').inputValue()) === '8', 'width persisted');
-  assert(await page.getByTestId('newrow-text-2').isChecked(), 'row break persisted');
   assert(!(await page.getByTestId('outline-van-research').isChecked()), 'outline choice persisted');
   assert(await page.getByTestId('outline-hero').isChecked(), 'the other outlines stayed on after reload');
   step('edits and widths are saved in the browser across reloads');
@@ -390,7 +393,7 @@ try {
   assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'the hand-edited outcome survived');
   assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
   assert((await page.getByTestId('edit-page-metaDescription').inputValue()) === 'AI revised description.', 'untouched description took the AI\'s text');
-  assert((await page.getByTestId('width-text-4').inputValue()) === '4' && await page.getByTestId('newrow-text-2').isChecked(), 'hand-set layout survived');
+  assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'hand-set width survived');
   assert(!(await page.getByTestId('outline-van-research').isChecked()), 'hand-set outline survived the revise');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 

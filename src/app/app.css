@@ -100,7 +100,6 @@ details.orig summary{cursor:pointer;color:#495057}
 .edited-tag{display:inline-block;font-size:.7rem;font-weight:600;padding:.05rem .4rem;border-radius:999px;background:#e7f5ff;color:#1864ab;margin-left:.3rem;vertical-align:middle}
 .widthsel{flex-wrap:wrap}
 .widthsel label{display:flex;gap:.5rem;align-items:center}
-.widthsel .check{margin:0}
 
 /* Site style drawer */
 .style-layer{position:fixed;inset:0;z-index:40}

@@ -3,8 +3,9 @@ import { splitTitle } from '../src/core/titles.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { migrateProject } from '../src/core/migrate.ts';
+import { packRows, pageBlocks } from '../src/core/blocks.ts';
 import { addEdited, changedPaths, displayValue, fieldLabel, getPath, mergeRevision, takeAi } from '../src/core/merge.ts';
-import { setBlockNewRow, setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
+import { setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
 import { filledExample } from './helpers.ts';
 import type { PortfolioPageV1 } from '../src/core/types.ts';
@@ -65,6 +66,27 @@ describe('migrating saved projects', () => {
     expect(migrateProject(m)).toEqual(m); // safe to run again
     expect(cs.content!.sections[1].width).toBe('half'); // input untouched
   });
+
+  it('drops saved newRow flags and their hand-edit paths, and does not force a row break', () => {
+    const p = filledExample();
+    const cs = csDraft(p);
+    cs.content!.sections[1].width = 6;
+    cs.content!.sections[2].width = 6;
+    (cs.content!.sections[2] as { newRow?: boolean }).newRow = true;
+    (cs.content!.images[1] as { newRow?: boolean }).newRow = true;
+    cs.editedFields = ['sections.2.newRow', 'sections.2.body', `images.${cs.content!.images[1].id}.newRow`, 'title'];
+    cs.conflicts = [{ path: 'sections.2.newRow', label: 'row break', mine: true, ai: undefined }];
+    const m = migrateProject(p);
+    const d = csDraft(m);
+    const c = d.content!;
+    expect(c.sections.every((s) => !('newRow' in s))).toBe(true);
+    expect(c.images.every((im) => !('newRow' in im))).toBe(true);
+    expect(d.editedFields).toEqual(['sections.2.body', 'title']);
+    expect(d.conflicts).toEqual([]);
+    expect((cs.content!.sections[2] as { newRow?: boolean }).newRow).toBe(true); // input untouched
+    const row = packRows(pageBlocks(c)).find((r) => r.some((b) => b.kind === 'text' && b.sectionIndex === 1));
+    expect(row?.some((b) => b.kind === 'text' && b.sectionIndex === 2)).toBe(true);
+  });
 });
 
 describe('edit tracking', () => {
@@ -74,10 +96,9 @@ describe('edit tracking', () => {
     q = setSectionField(q, 2, 'body', 'Rewritten.').page;
     q = setImageField(q, 1, 'alt', 'New alt').page;
     q = setBlockWidth(q, { kind: 'text', sectionIndex: 3 }, 4).page;
-    q = setBlockNewRow(q, { kind: 'text', sectionIndex: 3 }, true).page;
     q = setPageField(q, 'subtitle', 'Helion').page;
     expect(changedPaths(p, q).sort()).toEqual([
-      `images.${p.images[1].id}.alt`, 'sections.2.body', 'sections.3.newRow', 'sections.3.width', 'subtitle', 'title',
+      `images.${p.images[1].id}.alt`, 'sections.2.body', 'sections.3.width', 'subtitle', 'title',
     ].sort());
     expect(changedPaths(p, p)).toEqual([]);
     expect(addEdited(['title'], ['sections.2.body', 'title'])).toEqual(['sections.2.body', 'title']);
@@ -91,9 +112,6 @@ describe('edit tracking', () => {
     expect(fieldLabel(p, 'images.hero.outline')).toBe('Image "hero" outline');
     expect(displayValue('images.hero.outline', false)).toBe('Off');
     expect(displayValue('images.hero.outline', undefined)).toBe('On');
-    expect(fieldLabel(p, 'sections.2.newRow')).toBe('"Approach" row break');
-    expect(displayValue('sections.2.newRow', true)).toBe('Starts a new row');
-    expect(displayValue('sections.2.newRow', undefined)).toBe('Shares the row when it fits');
     expect(displayValue('sections.2.width', 8)).toBe('2/3 width');
     expect(displayValue('sections.2.width', undefined)).toBe('Full width');
     expect(displayValue('title', '')).toBe('');
@@ -173,13 +191,14 @@ describe('merging a revised reply', () => {
     expect(quiet.page.images.find((x) => x.id === id)!.outline).toBe(false);
   });
 
-  it('keeps hand-set widths and row breaks too', () => {
+  it('keeps a hand-set width', () => {
     const p = base();
-    const mine = setBlockNewRow(setBlockWidth(p, { kind: 'text', sectionIndex: 3 }, 4).page, { kind: 'text', sectionIndex: 3 }, true).page;
+    const mine = setBlockWidth(p, { kind: 'text', sectionIndex: 3 }, 4).page;
     const ai = structuredClone(p);
     ai.sections[3].width = 6;
-    const m = mergeRevision(mine, ai, ['sections.3.width', 'sections.3.newRow']);
-    expect(m.page.sections[3]).toMatchObject({ width: 4, newRow: true });
+    const m = mergeRevision(mine, ai, ['sections.3.width']);
+    expect(m.page.sections[3].width).toBe(4);
+    expect('newRow' in m.page.sections[3]).toBe(false);
   });
 });
 
@@ -212,11 +231,11 @@ describe('revise prompt', () => {
     expect(out).toContain('Answers that changed since this version:\n- None.');
     expect(out).toContain('None. Update the page to reflect the changed answers.');
   });
-  it('asks for a headline-only title and explains column widths and row breaks in the main prompt', () => {
+  it('asks for a headline-only title and explains column widths in the main prompt', () => {
     const out = buildPrompt(csDraft(), filledExample());
     expect(out).toMatch(/"title" is the page headline only\. Do not put the site name/);
     expect(out).toContain('"subtitle"');
     expect(out).toMatch(/a whole number of columns from 1 to\s+12/);
-    expect(out).toMatch(/"newRow": true/);
+    expect(out).not.toMatch(/newRow/);
   });
 });

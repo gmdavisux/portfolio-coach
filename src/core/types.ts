@@ -15,8 +15,6 @@ export interface Section {
   body: string; // limited Markdown
   /** Optional. Missing means 12 (full). */
   width?: Width;
-  /** Optional. Start a new row even if this block would fit beside the previous one. */
-  newRow?: boolean;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
@@ -31,8 +29,6 @@ export interface ImageSlot {
   description?: string;
   /** Optional. Missing means 12 (gallery images: 4). Ignored for hero images. */
   width?: Width;
-  /** Optional. Start a new row even if this block would fit beside the previous one. */
-  newRow?: boolean;
   /**
    * Optional. A thin border on the image itself. Missing means on.
    * Set false to turn it off. Stored only when off.

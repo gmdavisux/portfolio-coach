@@ -25,8 +25,8 @@ export function widthLabel(cols: number): string {
 export const widthClass = (cols: number): string => `col-12 col-lg-${cols}`;
 
 export type Block =
-  | { kind: 'text'; sectionIndex: number; width: number; newRow: boolean }
-  | { kind: 'image'; imageIndex: number; width: number; newRow: boolean };
+  | { kind: 'text'; sectionIndex: number; width: number }
+  | { kind: 'image'; imageIndex: number; width: number };
 
 export type BlockRef = { kind: 'text'; sectionIndex: number } | { kind: 'image'; imageIndex: number };
 
@@ -106,7 +106,7 @@ export function parseWidth(raw: unknown): WidthParse {
   return { missing: false, value: null, coerced: true, original: text };
 }
 
-/** Forgiving yes/no for newRow. */
+/** Forgiving yes/no (used for outline). */
 export function parseBool(raw: unknown): boolean | null {
   if (typeof raw === 'boolean') return raw;
   if (typeof raw === 'string') {
@@ -127,10 +127,10 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
   const out: Block[] = [];
   const lede = hasLede(p);
   p.sections.forEach((s, i) => {
-    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), newRow: !!s.newRow });
+    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s) });
     p.images.forEach((im, j) => {
       if (im.sectionIndex === i && im.purpose !== 'hero' && include(im, j))
-        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im), newRow: !!im.newRow });
+        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im) });
     });
   });
   return out;
@@ -138,7 +138,6 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
 
 /**
  * Fill rows left to right: blocks share a row while their columns add up to 12 or less.
- * A block marked newRow always starts a new row.
  */
 export function packRows(blocks: Block[]): Block[][] {
   const rows: Block[][] = [];
@@ -146,7 +145,7 @@ export function packRows(blocks: Block[]): Block[][] {
   let used = 0;
   const flush = () => { if (row.length) rows.push(row); row = []; used = 0; };
   for (const b of blocks) {
-    if (b.newRow || used + b.width > 12) flush();
+    if (used + b.width > 12) flush();
     row.push(b);
     used += b.width;
   }

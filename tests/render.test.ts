@@ -172,15 +172,13 @@ describe('width layout in the built site', () => {
     expect(rowsOf(html)[0]).toEqual([4, 8]);
   });
 
-  it('starts a new row where a block is marked newRow', () => {
+  it('ignores a leftover newRow and packs only by width', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     c.sections[1].width = 4;
     c.sections[2].width = 4;
-    c.sections[2].newRow = true;
-    const rows = rowsOf(cs(p));
-    expect(rows[0]).toEqual([4]);
-    expect(rows[1][0]).toBe(4);
+    (c.sections[2] as { newRow?: boolean }).newRow = true;
+    expect(rowsOf(cs(p))[0]).toEqual([4, 4]);
   });
 
   it('renders thirds in one row and keeps full blocks alone', () => {
@@ -251,7 +249,8 @@ describe('editable preview markup', () => {
     expect(html).toContain('data-pc-block="image" data-pc-image="1"');
     expect(html).toMatch(/<select data-pc-width[^>]*>[\s\S]*?<option value="6" selected>1\/2<\/option>/);
     expect(html).toContain('Other (1–12 columns)');
-    expect(html).toContain('data-pc-newrow aria-pressed="false"');
+    expect(html).not.toContain('data-pc-newrow');
+    expect(html).not.toContain('New row');
     expect(html).toContain('data-pc-field="subtitle"');
     expect(html).toContain('.pc-wctl');
     expect(renderPage(p, c, {}, { inlineCss: true })).not.toContain('data-pc-');

@@ -26,16 +26,6 @@ export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width
   return { page: p };
 }
 
-/** Force (or stop forcing) a block onto a new row. */
-export function setBlockNewRow(page: PortfolioPageV1, ref: BlockRef, newRow: boolean): EditResult {
-  const p = clone(page);
-  const target = ref.kind === 'text' ? p.sections[ref.sectionIndex] : p.images[ref.imageIndex];
-  if (!target) return { page, error: 'No such block.' };
-  if (newRow) target.newRow = true;
-  else delete target.newRow;
-  return { page: p };
-}
-
 export function setSectionField(page: PortfolioPageV1, index: number, field: 'heading' | 'body', value: string): EditResult {
   const s = page.sections[index];
   if (!s) return { page, error: 'No such section.' };
