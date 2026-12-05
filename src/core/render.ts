@@ -60,13 +60,19 @@ function imgSrc(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string): string
   return ctx.opts.imageUrl?.(key) ?? prefix + imagePath(slug, slot.id, file.ext);
 }
 
+/** Missing outline means on. The class is the only switch the preview, zip, and publish share. */
+function outlineClass(slot: ImageSlot | undefined): string {
+  return slot?.outline === false ? '' : ' pc-img-outline';
+}
+
 function figure(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string, cls = ''): string {
   const src = imgSrc(ctx, slug, slot, prefix);
+  const line = outlineClass(slot);
   if (src) {
-    return `<figure class="pc-figure ${cls}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded"></figure>`;
+    return `<figure class="pc-figure ${cls}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}"></figure>`;
   }
   if (slot.optional) return '';
-  return `<figure class="pc-figure ${cls}"><div class="pc-placeholder" role="img" aria-label="${esc(slot.alt)}">` +
+  return `<figure class="pc-figure ${cls}"><div class="pc-placeholder${line}" role="img" aria-label="${esc(slot.alt)}">` +
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div></figure>`;
 }
 
@@ -245,9 +251,10 @@ function workCards(ctx: Ctx, prefix: string): string {
   const cards = work.map((p) => {
     const hero = p.images.find((im) => im.purpose === 'hero') ?? p.images[0];
     const src = hero ? imgSrc(ctx, p.slug, hero, prefix) : null;
+    const line = outlineClass(hero);
     const media = src
-      ? `<img src="${esc(src)}" class="card-img-top" alt="${esc(hero!.alt)}" loading="lazy">`
-      : `<div class="card-img-top pc-card-ph" aria-hidden="true">${esc(p.navLabel)}</div>`;
+      ? `<img src="${esc(src)}" class="card-img-top${line}" alt="${esc(hero!.alt)}" loading="lazy">`
+      : `<div class="card-img-top pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
     return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}">${media}
           <div class="card-body"><h3 class="h5 card-title">${esc(heading(ctx, p).headline)}</h3><p class="card-text">${esc(p.metaDescription)}</p></div></a></div>`;
   }).join('\n        ');

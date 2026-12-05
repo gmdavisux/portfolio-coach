@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { extractHandback, findFences } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
+import { buildSite } from '../src/core/render.ts';
+import { filledExample } from './helpers.ts';
 
 const valid = () => JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
 const wrap = (obj: unknown, before = 'Sure! Here it is.', after = 'Hope that helps.') =>
@@ -190,6 +192,34 @@ describe('extractHandback', () => {
     const r = extractHandback(wrap({ ...valid(), pageType: 'blog' }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.join('\n')).toMatch(/Page type must be one of/);
+  });
+
+  it('reads outline: false, treats a missing outline as on, and renders that image without a border', () => {
+    const obj = valid();
+    obj.images[0].outline = true;
+    obj.images[1].outline = false;
+    obj.images[2].outline = 'off';
+    obj.images[3].outline = 'sometimes';
+    const r = extractHandback(wrap(obj));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.page.images[0].outline).toBeUndefined();
+    expect(r.page.images[1].outline).toBe(false);
+    expect(r.page.images[2].outline).toBe(false);
+    expect(r.page.images[3].outline).toBeUndefined();
+    expect(r.page.images[4].outline).toBeUndefined();
+    expect(r.warnings.join('\n')).toMatch(/Image 4's outline was "sometimes"; it should be true or false\. Left the outline on/);
+    expect(r.warnings.join('\n')).not.toMatch(/unknown field\(s\) outline/);
+
+    const project = filledExample();
+    project.pages.find((d) => d.pageType === 'caseStudy')!.content = r.page;
+    const html = buildSite(project).files.find((f) => f.path === 'work/pocket-loop/index.html')!.content as string;
+    const shot = (cls: string, text: string) =>
+      new RegExp(`<div class="${cls}" role="img"[^>]*><span class="pc-placeholder-tag">Image needed</span><span>${text}`);
+    expect(html).toMatch(shot('pc-placeholder pc-img-outline', 'The production Pocket Loop clipped to a tool bag'));
+    expect(html).toMatch(shot('pc-placeholder', 'A research photo of how an electrician packs a van'));
+    expect(html).toMatch(shot('pc-placeholder', 'One page of sketches comparing the reel'));
+    expect(html).toMatch(shot('pc-placeholder pc-img-outline', 'The 3D-printed prototype on a tool bag'));
   });
 
   it('warns (not fails) about unknown fields, raw HTML and a missing outcome section', () => {

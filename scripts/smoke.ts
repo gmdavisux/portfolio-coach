@@ -137,6 +137,21 @@ try {
   assert((await frame.locator('.pc-hero').count()) === 0, 'no dark header band on a case study');
   assert(await frame.getByText('Image needed').first().isVisible(), 'placeholders visible in preview');
   assert((await frame.locator('img[alt="Pocket Loop on a bag, edited alt"]').count()) === 1, 'attached hero image with edited alt in preview');
+  const previewImages = frame.locator('.pc-figure img, .pc-figure .pc-placeholder, .pc-card img, .pc-card .pc-card-ph');
+  const previewOutlined = frame.locator('.pc-img-outline');
+  assert(await previewImages.count() > 1, 'preview has more than one image');
+  assert(await previewImages.count() === await previewOutlined.count(), 'every preview image is outlined by default');
+  const heroImg = frame.locator('img.pc-img-outline').first();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('[data-testid=preview]')?.contentDocument?.querySelector('img.pc-img-outline');
+    return !!img && getComputedStyle(img).borderTopLeftRadius !== '0px';
+  });
+  const heroBorder = await heroImg.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { width: s.borderTopWidth, color: s.borderTopColor, radius: s.borderTopLeftRadius };
+  });
+  assert(heroBorder.width === '1px' && heroBorder.color === 'rgb(138, 138, 138)', `default outline is 1px medium gray (${heroBorder.width} ${heroBorder.color})`);
+  assert(heroBorder.radius !== '0px', `outline follows the image corner radius (${heroBorder.radius})`);
   assert((await frame.locator('.col-lg-6[data-pc-section="1"], .col-lg-6[data-pc-section="2"]').count()) === 2, 'example starts with a 2-column row');
   step('preview renders the page with image and placeholders');
 
@@ -179,6 +194,21 @@ try {
   await page.getByTestId('newrow-text-3').check();
   await page.getByTestId('newrow-text-3').uncheck();
   await page.getByTestId('edit-section-3-body').fill('Edited in the **Edit** tab.');
+  assert(await page.getByTestId('outline-hero').isChecked(), 'outline defaults on for each image');
+  assert(await page.getByTestId('outline-van-research').isChecked(), 'outline defaults on for the other images too');
+  await page.getByTestId('outline-van-research').focus();
+  await page.keyboard.press('Space');
+  assert(!(await page.getByTestId('outline-van-research').isChecked()), 'Outline can be turned off from the keyboard');
+  await page.getByTestId('tab-preview').click();
+  const van = frame.locator('.pc-placeholder', { hasText: 'A research photo of how an electrician packs a van' });
+  await van.waitFor();
+  assert(!((await van.getAttribute('class')) ?? '').includes('pc-img-outline'), 'the image turned off has no outline in the preview');
+  assert(await frame.locator('img.pc-img-outline').count() >= 1, 'the hero image stays outlined');
+  assert(await frame.locator('.pc-placeholder.pc-img-outline').count() >= 1, 'the other images stay outlined');
+  const vanBorder = await van.evaluate((el) => getComputedStyle(el).borderTopColor);
+  assert(vanBorder !== 'rgb(138, 138, 138)', `turned-off image is not the medium-gray outline (${vanBorder})`);
+  step('turning one Outline off updates the preview and leaves the others outlined');
+  await page.getByTestId('tab-edit').click();
   await page.getByTestId('edit-page-slug').fill('Bad Slug');
   assert((await page.locator('[data-err-for="page:slug"]').innerText()).includes('lowercase'), 'invalid slug is explained, not applied');
   await page.getByTestId('edit-page-slug').fill('pocket-loop');
@@ -192,6 +222,7 @@ try {
   await page.getByTestId('ok').waitFor();
   await page.getByTestId('open-preview').click();
   await frame.getByText('Pocket Loop: edited in place').first().waitFor();
+  assert(await frame.locator('.pc-card .pc-img-outline').count() === 1, 'the home-grid image is outlined');
   step('home page lists the case study (with its edited title)');
 
   // Site style drawer: preset, accent, live preview, reset, Escape, narrow width
@@ -268,6 +299,13 @@ try {
   const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
   assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen accent');
   assert(builtCss.includes('--pc-accent:#0b6e4f'), 'downloaded zip writes the accent into the shared stylesheet');
+  assert(builtCss.includes('--pc-image-outline:#8a8a8a'), 'downloaded zip CSS defines the image outline color');
+  assert(builtCss.includes('.pc-img-outline{border:1px solid var(--pc-image-outline)}'), 'downloaded zip CSS has the image outline rule');
+  assert(built.includes('class="img-fluid rounded pc-img-outline"'), 'zip HTML outlines the hero image');
+  assert(built.includes('pc-placeholder pc-img-outline'), 'zip HTML still outlines the other images');
+  assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
+  const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
+  assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
   step('download zip: edited text, edited alt, 1/3 + 2/3 row, row break and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub
@@ -303,6 +341,8 @@ try {
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'edit persisted');
   assert((await page.getByTestId('width-text-5').inputValue()) === '8', 'width persisted');
   assert(await page.getByTestId('newrow-text-2').isChecked(), 'row break persisted');
+  assert(!(await page.getByTestId('outline-van-research').isChecked()), 'outline choice persisted');
+  assert(await page.getByTestId('outline-hero').isChecked(), 'the other outlines stayed on after reload');
   step('edits and widths are saved in the browser across reloads');
 
   // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
@@ -350,6 +390,7 @@ try {
   assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
   assert((await page.getByTestId('edit-page-metaDescription').inputValue()) === 'AI revised description.', 'untouched description took the AI\'s text');
   assert((await page.getByTestId('width-text-4').inputValue()) === '4' && await page.getByTestId('newrow-text-2').isChecked(), 'hand-set layout survived');
+  assert(!(await page.getByTestId('outline-van-research').isChecked()), 'hand-set outline survived the revise');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);

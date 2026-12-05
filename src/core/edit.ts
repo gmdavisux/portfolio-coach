@@ -48,6 +48,15 @@ export function setSectionField(page: PortfolioPageV1, index: number, field: 'he
   return { page: p };
 }
 
+/** Turn the thin border on this image on or off. On is the default, so the field is omitted. */
+export function setImageOutline(page: PortfolioPageV1, index: number, on: boolean): EditResult {
+  if (!page.images[index]) return { page, error: 'No such image.' };
+  const p = clone(page);
+  if (on) delete p.images[index].outline;
+  else p.images[index].outline = false;
+  return { page: p };
+}
+
 export function setImageField(page: PortfolioPageV1, index: number, field: 'alt' | 'suggestedShot' | 'description', value: string): EditResult {
   if (!page.images[index]) return { page, error: 'No such image.' };
   const v = norm(value).trim();

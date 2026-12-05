@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_WIDTHS, OTHER_WIDTHS, defaultWidth, hasLede, packRows, pageBlocks, parseWidth, toCols, widthClass, widthLabel, type Block } from '../src/core/blocks.ts';
-import { setBlockNewRow, setBlockWidth, setFactField, setImageField, setPageField, setSectionField } from '../src/core/edit.ts';
+import { setBlockNewRow, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { filledExample } from './helpers.ts';
@@ -186,6 +186,15 @@ describe('edit operations', () => {
     expect(setImageField(p, 0, 'description', 'x').page.images[0].description).toBe('x');
     expect('description' in setImageField(p, 0, 'description', '').page.images[0]).toBe(false);
     expect(setImageField(p, 0, 'alt', '').error).toBeTruthy();
+  });
+  it('turns an image outline off, and omits the field when it is on', () => {
+    const p = caseStudy();
+    expect(p.images[0].outline).toBeUndefined();
+    const off = setImageOutline(p, 0, false).page;
+    expect(off.images[0].outline).toBe(false);
+    expect('outline' in setImageOutline(off, 0, true).page.images[0]).toBe(false);
+    expect(setImageOutline(p, 99, false).error).toBeTruthy();
+    expect(p.images[0].outline).toBeUndefined();
   });
   it('edits facts and page fields, validating the slug', () => {
     const p = caseStudy();

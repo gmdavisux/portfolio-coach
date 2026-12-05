@@ -33,6 +33,11 @@ export interface ImageSlot {
   width?: Width;
   /** Optional. Start a new row even if this block would fit beside the previous one. */
   newRow?: boolean;
+  /**
+   * Optional. A thin border on the image itself. Missing means on.
+   * Set false to turn it off. Stored only when off.
+   */
+  outline?: boolean;
   alt: string;
   sectionIndex: number;
   optional: boolean;

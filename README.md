@@ -42,11 +42,18 @@ Each page has three tabs (arrow keys, Home and End move between them):
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
    alt text and notes), a **width** menu and a **Start a new row** checkbox for every text and
-   image block, and a file picker per image. Picking another file replaces that image in place.
-   Fields you changed by hand are tagged **Edited by you**.
+   image block, an **Outline** checkbox on each image, and a file picker per image. Picking
+   another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
 publishing.
+
+**Image outline.** Every image is drawn with a thin medium-gray border (1px, `#8a8a8a`, the CSS
+variable `--pc-image-outline`). The border sits on the image itself, not on the card or column,
+and it follows the corner setting from Site style (square, soft, or round). The **Outline**
+checkbox on the Edit tab turns it off for that one image. It is on by default, including for
+pages saved before this existed and for a new AI reply that leaves the field out. The same
+border is used in the preview, the downloaded zip, and GitHub publish.
 
 **Site style.** On Preview or Edit, **Site style** slides in from the right. Presets: Classic
 dark band (the original look), Light, Warm, and Bold. You can also set the accent color, page
@@ -84,7 +91,7 @@ Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops t
   hand-edited fields unless your instructions say otherwise, and a request for the full page in
   the same `portfolio-page` format. The original prompt is still available under a fold.
 - The app records which fields you edit by hand (headline, subtitle, each section's heading,
-  text, width and row break, each image's text, width and row break, facts, slug, menu label...).
+  text, width and row break, each image's text, width, row break and outline, facts, slug, menu label...).
   When you paste a revised reply it merges **field by field**: fields you did not touch take the
   AI's new values, and fields you edited keep yours. Where the AI wanted something different for a
   field you edited, a review list shows both versions with **Keep mine** / **Use AI's**, plus
@@ -178,7 +185,9 @@ they survive a reload. They are not synced anywhere.
 ## Hand-back schema notes
 
 `schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
-(1–12 columns) and `newRow` (boolean) on each section and image; and `description` on each image.
+(1–12 columns) and `newRow` (boolean) on each section and image; and `description` and `outline`
+on each image. `outline` may be `false` to turn that image's gray border off. If `outline` is
+missing, or is anything other than a clear no, the border stays on.
 `purpose` and `pageType` are matched forgivingly, with a warning explaining any correction.
 `width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
 like "two thirds"; anything unreadable becomes the default, with a warning. Titles containing
@@ -197,7 +206,7 @@ these fields existed still load. The Notion spec has not been updated with these
 - Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
   a section before one you edited, your edit lands on whichever section now sits at that position
   (the review list shows both versions, so you can spot it).
-- In-place preview editing works on text only: images, alt text and widths of images are changed in the Edit tab (widths also in the preview).
+- In-place preview editing works on text only: images, alt text, outlines and widths of images are changed in the Edit tab (widths also in the preview).
 - No import of an existing site or of `portfolio-coach.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
   in `portfolio-coach.json`).

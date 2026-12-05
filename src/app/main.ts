@@ -9,7 +9,7 @@ import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { COMMON_WIDTHS, OTHER_WIDTHS, imageWidth, sectionWidth, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
-import { isLedeSection, setBlockNewRow, setBlockWidth, setFactField, setImageField, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
+import { isLedeSection, setBlockNewRow, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
 import type { CornerRadius, ImageFile, ImageStore, PageDraft, PageType, PortfolioPageV1, SiteProject, SiteStyle } from '../core/types.ts';
@@ -502,7 +502,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
   editPage = c;
   return `
   ${reviseBar(d)}
-  <p class="lead">Change any text, swap images, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
+  <p class="lead">Change any text, swap images, turn an outline on or off, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
   <div class="row">${styleButton()}</div>
   <section class="step"><h2>Page</h2>
     ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
@@ -536,6 +536,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
           <h3>${esc(im.id)} <small>${im.purpose}${im.optional ? ', optional' : ''} · section ${im.sectionIndex + 1}</small></h3>
           <div class="row"><input type="file" accept="image/*" data-img="${key}" data-testid="img-${im.id}" aria-label="${has ? 'Replace' : 'Choose'} image ${esc(im.id)}">
             ${has ? `<button class="ghost small" data-rmimg="${key}">Remove file</button>` : ''}</div>
+          <label class="check"><input type="checkbox" data-edit-outline="${i}" data-testid="outline-${im.id}"${im.outline === false ? '' : ' checked'}> Outline${editedTag(`image:${i}:outline`)}</label>
           ${field(`image:${i}:suggestedShot`, 'Suggested shot (shown on the placeholder)', im.suggestedShot)}
           ${field(`image:${i}:alt`, 'Alt text', im.alt)}
           ${field(`image:${i}:description`, 'Notes / description (not shown on the page)', im.description ?? '', true, 2)}
@@ -812,6 +813,9 @@ app.addEventListener('change', async (e) => {
     const [kind, idx] = el.dataset.editNewrow.split(':');
     const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
     const res = setBlockNewRow(d.content, ref, el.checked);
+    if (!res.error) commitContent(res.page);
+  } else if (el.dataset.editOutline !== undefined && d?.content) {
+    const res = setImageOutline(d.content, Number(el.dataset.editOutline), el.checked);
     if (!res.error) commitContent(res.page);
   } else if (el.dataset.edit && d?.content && el.type === 'checkbox') {
     applyEditKey(d, el.dataset.edit, el.checked);

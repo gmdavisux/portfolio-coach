@@ -156,7 +156,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'outline', 'alt', 'sectionIndex', 'optional'];
 const OPTIONAL_TOP = ['subtitle'];
 
 /** First enum value that appears as a whole word in text, by earliest index. */
@@ -327,6 +327,9 @@ export function validatePage(
         const nr = parseBool(im.newRow);
         if (im.newRow !== undefined && nr === null) warnings.push(`${n}'s newRow was ${JSON.stringify(im.newRow)}; it should be true or false. Ignored it.`);
         if (nr && purpose.value !== 'hero') im.newRow = true; else delete im.newRow;
+        const ol = parseBool(im.outline);
+        if (im.outline !== undefined && ol === null) warnings.push(`${n}'s outline was ${JSON.stringify(im.outline)}; it should be true or false. Left the outline on.`);
+        if (ol === false) im.outline = false; else delete im.outline;
         if (!nonEmpty(im.alt)) errors.push(`${n} has no alt text.`);
         if (!Number.isInteger(im.sectionIndex) || (im.sectionIndex as number) < 0) errors.push(`${n}'s sectionIndex must be a whole number from 0.`);
         else if (sectionCount && (im.sectionIndex as number) >= sectionCount)
@@ -377,6 +380,7 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
       width: i.width ?? defaultWidth(i.purpose),
       ...(i.newRow ? { newRow: true } : {}),
+      ...(i.outline === false ? { outline: false } : {}),
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,
     })),

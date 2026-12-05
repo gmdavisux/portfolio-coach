@@ -57,6 +57,47 @@ describe('buildSite', () => {
     expect(warnings.some((w) => w.includes('still waiting for an image'))).toBe(true);
   });
 
+  it('outlines every image in medium gray, and skips one when outline is off', () => {
+    const css = text(files, 'assets/site.css');
+    expect(css).toContain('--pc-image-outline:#8a8a8a');
+    expect(css).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
+
+    const tagsOf = (html: string) => [
+      ...html.matchAll(/<img\b[^>]*>/g),
+      ...html.matchAll(/<div class="[^"]*pc-placeholder[^"]*"[^>]*>/g),
+      ...html.matchAll(/<div class="[^"]*pc-card-ph[^"]*"[^>]*>/g),
+    ].map((m) => m[0]);
+    let n = 0;
+    for (const path of ['index.html', 'about/index.html', 'work/pocket-loop/index.html']) {
+      const tags = tagsOf(text(files, path));
+      expect(tags.length, path).toBeGreaterThan(0);
+      for (const tag of tags) expect(tag, `${path} ${tag}`).toContain('pc-img-outline');
+      n += tags.length;
+    }
+    expect(tagsOf(text(files, 'contact/index.html'))).toEqual([]);
+    expect(n).toBeGreaterThan(3);
+
+    const p = filledExample();
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
+    cs.images.find((im) => im.id === 'van-research')!.outline = false;
+    const img = { ext: 'jpg', data: new Uint8Array([1, 2, 3]) };
+    const outlined = buildSite(p, { 'pocket-loop/hero': img }).files;
+    const csHtml = text(outlined, 'work/pocket-loop/index.html');
+    const home = text(outlined, 'index.html');
+    expect(csHtml).toContain('class="img-fluid rounded pc-img-outline"');
+    expect(csHtml).toMatch(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/);
+    expect(csHtml).toContain('pc-placeholder pc-img-outline');
+    expect(home).toContain('class="card-img-top pc-img-outline"');
+
+    cs.images.find((im) => im.id === 'hero')!.outline = false;
+    const homeOff = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'index.html');
+    expect(homeOff).toContain('class="card-img-top"');
+    expect(homeOff).not.toContain('pc-img-outline');
+    const heroOff = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'work/pocket-loop/index.html');
+    expect(heroOff).toContain('class="img-fluid rounded"');
+    expect(heroOff).not.toContain('class="img-fluid rounded pc-img-outline"');
+  });
+
   it('uses attached images instead of placeholders', () => {
     const img = { ext: 'jpg', data: new Uint8Array([1, 2, 3]) };
     const out = buildSite(project, { 'pocket-loop/hero': img }).files;

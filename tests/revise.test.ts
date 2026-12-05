@@ -4,7 +4,7 @@ import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { addEdited, changedPaths, displayValue, fieldLabel, getPath, mergeRevision, takeAi } from '../src/core/merge.ts';
-import { setBlockNewRow, setBlockWidth, setImageField, setPageField, setSectionField } from '../src/core/edit.ts';
+import { setBlockNewRow, setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
 import { filledExample } from './helpers.ts';
 import type { PortfolioPageV1 } from '../src/core/types.ts';
@@ -53,6 +53,12 @@ describe('migrating saved projects', () => {
     const c = csDraft(m).content!;
     expect(c.sections[1].width).toBe(6);
     expect(c.images[2].width).toBe(4);
+    expect(c.images[0].outline).toBeUndefined();
+    cs.content!.images[0].outline = true;
+    cs.content!.images[1].outline = false;
+    const again = migrateProject(p);
+    expect(csDraft(again).content!.images[0].outline).toBeUndefined();
+    expect(csDraft(again).content!.images[1].outline).toBe(false);
     expect(c.title).toBe('Pocket Loop');
     expect(c.subtitle).toBe('Helion case study');
     expect(csDraft(m).acceptedAnswers).toEqual(cs.answers);
@@ -82,6 +88,9 @@ describe('edit tracking', () => {
     expect(fieldLabel(p, 'sections.0.body')).toBe('Intro text');
     expect(fieldLabel(p, 'sections.2.body')).toBe('"Approach" text');
     expect(fieldLabel(p, 'images.hero.alt')).toBe('Image "hero" alt text');
+    expect(fieldLabel(p, 'images.hero.outline')).toBe('Image "hero" outline');
+    expect(displayValue('images.hero.outline', false)).toBe('Off');
+    expect(displayValue('images.hero.outline', undefined)).toBe('On');
     expect(fieldLabel(p, 'sections.2.newRow')).toBe('"Approach" row break');
     expect(displayValue('sections.2.newRow', true)).toBe('Starts a new row');
     expect(displayValue('sections.2.newRow', undefined)).toBe('Shares the row when it fits');
@@ -143,6 +152,25 @@ describe('merging a revised reply', () => {
     expect(m.page.images.find((x) => x.id === id)!.alt).toBe('My alt');
     expect(m.dropped.map((d) => d.path)).toEqual(['sections.5.body']);
     expect(getPath(m.page, 'sections.5.body')).toBeUndefined();
+  });
+
+  it('keeps a hand-set outline when a revised reply leaves it out', () => {
+    const p = base();
+    const id = p.images[1].id;
+    const mine = setImageOutline(p, 1, false).page;
+    const ai = structuredClone(p);
+    ai.title = 'AI title';
+    const m = mergeRevision(mine, ai, [`images.${id}.outline`]);
+    expect(m.page.images.find((x) => x.id === id)!.outline).toBe(false);
+    expect(m.page.title).toBe('AI title');
+    expect(m.conflicts.map((c) => c.path)).toEqual([`images.${id}.outline`]);
+    expect(m.edited).toEqual([`images.${id}.outline`]);
+    const agreed = structuredClone(ai);
+    const kept = agreed.images.find((x) => x.id === id)!;
+    kept.outline = false;
+    const quiet = mergeRevision(mine, agreed, [`images.${id}.outline`]);
+    expect(quiet.conflicts).toEqual([]);
+    expect(quiet.page.images.find((x) => x.id === id)!.outline).toBe(false);
   });
 
   it('keeps hand-set widths and row breaks too', () => {

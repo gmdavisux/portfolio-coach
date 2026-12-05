@@ -14,6 +14,7 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     const w = toCols(im.width);
     if (w === undefined) delete im.width; else im.width = w;
     if (im.purpose === 'hero') { im.width = 12; delete im.newRow; }
+    if (im.outline !== false) delete im.outline;
   }
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);
