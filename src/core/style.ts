@@ -188,6 +188,11 @@ export function headerInk(header: string, text: string): string {
   return contrastRatio(INK_LIGHT, header) >= contrastRatio(INK_DARK, header) ? INK_LIGHT : INK_DARK;
 }
 
+/** Letters on a primary button filled with the accent: white or near-black, whichever is clearer. */
+export function accentInk(accent: string): string {
+  return contrastRatio(INK_LIGHT, accent) >= contrastRatio(INK_DARK, accent) ? INK_LIGHT : INK_DARK;
+}
+
 function inkIsDark(ink: string): boolean {
   return contrastRatio(ink, '#ffffff') >= contrastRatio(ink, '#000000');
 }
@@ -228,6 +233,7 @@ function googleFontsImport(s: SiteStyle): string {
 function generateSiteCss(s: SiteStyle): string {
   let css = SITE_CSS;
   css = css.replace('--pc-accent:#e8590c', `--pc-accent:${s.accent}`);
+  css = css.replace('--pc-on-accent:#16181b', `--pc-on-accent:${accentInk(s.accent)}`);
   css = css.replace('--pc-dark:#16181b', `--pc-dark:${s.header}`);
   const text = sameHex(s.text, '#222222') ? '#222' : s.text;
   css = css.replace('color:#222', `color:${text}`);
@@ -260,9 +266,6 @@ function generateSiteCss(s: SiteStyle): string {
     extra.push(`.pc-placeholder{border-radius:${r}}`);
   }
   if (!meetsAa(s.text, '#ffffff')) extra.push('.pc-card{color:#222;background:#fff}');
-  if (!sameHex(s.accent, DEFAULT_SITE_STYLE.accent)) {
-    extra.push('.btn-primary{--bs-btn-bg:var(--pc-accent);--bs-btn-border-color:var(--pc-accent);--bs-btn-hover-bg:var(--pc-accent);--bs-btn-hover-border-color:var(--pc-accent);--bs-btn-active-bg:var(--pc-accent);--bs-btn-active-border-color:var(--pc-accent)}');
-  }
   const imp = googleFontsImport(s);
   return `${imp ? `${imp}\n` : ''}${css}${extra.join('')}`;
 }

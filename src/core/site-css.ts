@@ -1,6 +1,6 @@
 // Theme for generated sites. Kept small; Bootstrap 5.3 does the heavy lifting.
 import { WIDTH_BAR_CSS } from './width-bar.ts';
-export const SITE_CSS = `:root{--pc-accent:#e8590c;--pc-dark:#16181b;--pc-image-outline:#8a8a8a}
+export const SITE_CSS = `:root{--pc-accent:#e8590c;--pc-on-accent:#16181b;--pc-dark:#16181b;--pc-image-outline:#8a8a8a}
 body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.6}
 .header{background:var(--pc-dark)}
 .navbar-brand{font-weight:600;letter-spacing:.02em}
@@ -20,7 +20,8 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-block .pc-figure{margin:0}
 .pc-text h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
 .pc-section h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
-.pc-body a,.pc-content a{color:var(--pc-accent)}
+.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--pc-accent)}
+.btn-primary{--bs-btn-color:var(--pc-on-accent);--bs-btn-bg:var(--pc-accent);--bs-btn-border-color:var(--pc-accent);--bs-btn-hover-color:var(--pc-on-accent);--bs-btn-hover-bg:var(--pc-accent);--bs-btn-hover-border-color:var(--pc-accent);--bs-btn-active-color:var(--pc-on-accent);--bs-btn-active-bg:var(--pc-accent);--bs-btn-active-border-color:var(--pc-accent);--bs-btn-disabled-color:var(--pc-on-accent);--bs-btn-disabled-bg:var(--pc-accent);--bs-btn-disabled-border-color:var(--pc-accent)}
 .pc-figure{margin:1.5rem 0}
 .pc-hero-figure{margin-top:2rem}
 .pc-hero-figure img{width:100%;max-height:560px;object-fit:cover}
