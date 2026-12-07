@@ -1,4 +1,4 @@
-import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired } from '../core/questions.ts';
+import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback } from '../core/extract.ts';
 import { buildSite, renderPage } from '../core/render.ts';
@@ -20,7 +20,7 @@ import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, to
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
   version: 1,
-  settings: { siteUrl: '' },
+  settings: { siteUrl: '', workType: DEFAULT_WORK_TYPE },
   pages: (['home', 'about', 'caseStudy', 'contact'] as PageType[]).map((t) => newDraft(t)),
 });
 function newDraft(t: PageType): PageDraft {
@@ -177,6 +177,11 @@ function buildPanel(d: PageDraft): string {
       To change an answer, unlock them, edit, then use <em>Revise with AI</em> below. Changes you made to the page by hand are kept.
       <div class="row"><button type="button" class="ghost small" data-act="unlock" data-testid="unlock-answers">Unlock answers</button></div></div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
+    <label class="q">
+      <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
+      <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
+      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? DEFAULT_WORK_TYPE)}">
+    </label>
     <form class="questions${locked(d) ? ' locked' : ''}" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
@@ -923,6 +928,10 @@ app.addEventListener('input', (e) => {
     const out = app.querySelector<HTMLElement>(`[data-err-for="${el.dataset.edit}"]`);
     if (out) out.textContent = err ?? '';
     el.toggleAttribute('aria-invalid', !!err);
+  } else if (el.dataset.setting === 'workType') {
+    project.settings.workType = el.value;
+    persist();
+    if (d) refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'siteUrl') {
     project.settings.siteUrl = el.value.trim();
     persist();

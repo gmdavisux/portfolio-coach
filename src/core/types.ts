@@ -123,6 +123,11 @@ export interface PageDraft {
 export interface SiteSettings {
   /** Public base URL, used for the sitemap and canonical links, e.g. https://jane.github.io */
   siteUrl: string;
+  /**
+   * Kind of work this portfolio is for, in a few words.
+   * Missing or blank on older saves means the default, "Industrial design consulting".
+   */
+  workType?: string;
 }
 
 /** Free fonts offered in Site style. System stacks need no download. */

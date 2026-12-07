@@ -1,5 +1,5 @@
 // Builds the copy-and-paste prompt from the Notion plan's v0 template.
-import { QUESTIONS, PAGE_TYPE_LABEL } from './questions.ts';
+import { QUESTIONS, PAGE_TYPE_LABEL, workTypeOf } from './questions.ts';
 import type { PageDraft, Removal, SiteProject } from './types.ts';
 import { fieldLabel } from './merge.ts';
 import { pagePath } from './paths.ts';
@@ -7,13 +7,12 @@ import { pagePath } from './paths.ts';
 export const MAX_CLARIFYING_QUESTIONS = 3;
 export const NOT_PROVIDED = 'Not provided.';
 
-const INTRO = `You are writing website copy for an industrial design consultant.
-The audience is prospective clients (product and engineering leaders,
-founders, and operations people), not other designers and not hiring
-managers unless the answers say otherwise.
+const INTRO = `You are writing website copy for this kind of work: {{workType}}.
+The audience is prospective clients, not hiring managers, unless the
+answers say otherwise.
 
 Tone: plain, specific, and confident. Short sentences. Lead with the
-problem and the result. Use the consultant's own words where they are
+problem and the result. Use the person's own words where they are
 already clear. Do not sound like a brochure. Do not use filler words
 such as "passionate," "innovative," or "cutting-edge" unless they
 appeared in the answers.
@@ -57,7 +56,7 @@ export const OUTPUT_RULES = `Final output rules:
 - "pageType" must be exactly one of: "home", "about", "caseStudy",
   "contact" (those spellings; not "Case Study" or "About / Services").
 - "title" is the page headline only. Do not put the site name, the
-  consultant's name, the client, or "Case study" in it, and do not use
+  person's name, the client, or "Case study" in it, and do not use
   "|" in it. Put a short detail line (for example client, project type,
   year) in the optional "subtitle" field instead. The site name is added
   to the browser tab automatically.`;
@@ -117,7 +116,7 @@ ${OUTPUT_RULES}
 
 Page type: {{pageType}}
 Site name: {{siteName}}
-Consultant name: {{consultantName}}
+Name: {{consultantName}}
 
 Answers for this page:
 {{answersBlock}}
@@ -166,6 +165,7 @@ export function buildPrompt(page: PageDraft, project: SiteProject): string {
     pageType: page.pageType,
     siteName,
     consultantName,
+    workType: workTypeOf(project),
     answersBlock: answersBlock(page),
     existingPagesBlock: existingPagesBlock(page, project),
   });
@@ -199,25 +199,25 @@ export function buildRevisePrompt(page: PageDraft, project: SiteProject): string
   return fill(`${INTRO}
 
 You already wrote this page. Please revise it. The current version is
-below, including changes the consultant made by hand.
+below, including changes the person made by hand.
 
 ${OUTPUT_RULES}
 
 Page type: {{pageType}}
 Site name: {{siteName}}
-Consultant name: {{consultantName}}
+Name: {{consultantName}}
 
 Current page (JSON):
 \`\`\`json
 {{pageJson}}
 \`\`\`
 
-Fields the consultant edited by hand:
+Fields the person edited by hand:
 {{editedBlock}}
 Keep these exactly as they are unless the instructions below ask you to
 change them.
 
-Parts the consultant removed by hand:
+Parts the person removed by hand:
 {{removedBlock}}
 Do not add these back.
 
@@ -227,7 +227,7 @@ Answers that changed since this version:
 All answers for this page (current):
 {{answersBlock}}
 
-Instructions from the consultant:
+Instructions from the person:
 {{notes}}
 
 Rules for the revision:
@@ -244,6 +244,7 @@ ${SCHEMA_TEXT}`, {
     pageType: page.pageType,
     siteName,
     consultantName,
+    workType: workTypeOf(project),
     pageJson: JSON.stringify(c, null, 2),
     editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
     removedBlock: removedLines(page.removed),

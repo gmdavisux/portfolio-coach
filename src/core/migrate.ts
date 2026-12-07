@@ -1,5 +1,6 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
 import { toCols } from './blocks.ts';
+import { DEFAULT_WORK_TYPE } from './questions.ts';
 import { isDefaultStyle, resolveStyle } from './style.ts';
 import { splitTitle } from './titles.ts';
 import type { PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
@@ -38,6 +39,7 @@ function migrateDraft(d: PageDraft): void {
 
 export function migrateProject(project: SiteProject): SiteProject {
   const p = structuredClone(project);
+  if (!(p.settings.workType ?? '').trim()) p.settings.workType = DEFAULT_WORK_TYPE;
   if (p.style) {
     const resolved = resolveStyle(p.style);
     if (isDefaultStyle(resolved)) delete p.style;

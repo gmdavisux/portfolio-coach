@@ -30,6 +30,7 @@ code{background:#eef0f3;padding:0 .25rem;border-radius:3px}
 .num{display:inline-grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--accent);color:#fff;font-size:.85rem;margin-right:.4rem}
 .q{display:block;margin:.8rem 0}
 .qtext{display:block;margin-bottom:.3rem}
+.qhelp{display:block;color:var(--muted);font-size:.9rem;margin:-.1rem 0 .4rem}
 .req,.opt{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin-left:.3rem}
 .req{color:var(--accent)}.opt{color:var(--muted)}
 .row{display:flex;gap:.6rem;align-items:center;margin-top:.6rem;flex-wrap:wrap}

@@ -1,9 +1,10 @@
 # Portfolio Coach (v0)
 
-A small web app that helps an **industrial design consultant** build a portfolio site
+A small web app that helps someone build a portfolio site
 without writing code, and without any AI built into the app.
 
-1. **Answer fixed questions** for a page (Home, About / Services, Case study, Contact).
+1. **Say what kind of work you do** (the default is industrial design consulting), then
+   **answer fixed questions** for a page (Home, About / Services, Case study, Contact).
 2. **Copy the prompt** the app builds and paste it into any AI you already use
    (ChatGPT, Grok, Claude…). The AI may ask up to three clarifying questions first.
 3. **Paste the AI's reply back.** The app finds the ```` ```portfolio-page ```` block
@@ -32,7 +33,8 @@ The spec lives in the Notion plan, section "v0: Prompt hand-off version (Dec 4)"
 
 Each page has three tabs (arrow keys, Home and End move between them):
 
-1. **Build page**: the questions, the prompt, and the paste-the-reply box. Warnings and the AI's
+1. **Build page**: an opening question, "What kind of work do you do?", the questions for that
+   page, the prompt, and the paste-the-reply box. Warnings and the AI's
    assumptions are shown here.
 2. **Preview** (enabled once a reply is valid): the real page, at desktop width (or "Phone").
    - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
@@ -228,7 +230,9 @@ these fields existed still load. The Notion spec has not been updated with these
 
 ## Known gaps in v0
 
-- Industrial design consulting only. Site style is one look for the whole site (not per page),
+- The questions are still the industrial design consulting set. You can name a different kind
+  of work and the prompt will use it, but photographers and builders do not have their own
+  questions yet. Site style is one look for the whole site (not per page),
   with a short list of fonts and no way to upload your own.
 - The contrast note checks your text color against the page background and the header band
   (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.

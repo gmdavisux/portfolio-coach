@@ -214,9 +214,9 @@ describe('revise prompt', () => {
     const out = buildRevisePrompt(d, p);
     expect(out).toContain('"title": "Pocket Loop: my own headline"');
     expect(out).toMatch(/```json\n\{\n  "schemaVersion": 1/);
-    expect(out).toMatch(/Fields the consultant edited by hand:\n- Headline \(title\)\nKeep these exactly as they are unless the instructions/);
+    expect(out).toMatch(/Fields the person edited by hand:\n- Headline \(title\)\nKeep these exactly as they are unless the instructions/);
     expect(out).toMatch(/- Outcome\n  Was: .+\n  Now: Shipped to 2,000 contractors\./);
-    expect(out).toContain('Instructions from the consultant:\nMake the intro shorter.');
+    expect(out).toContain('Instructions from the person:\nMake the intro shorter.');
     expect(out).toContain('Return the full page (every field, not just the changes) in the same\n  format: exactly one ```portfolio-page block');
     expect(out).toContain("Keep each image's \"id\" the same");
     expect(out).toContain('Site name: Reyes Product Studio');
@@ -227,7 +227,7 @@ describe('revise prompt', () => {
     const d = csDraft(p);
     d.acceptedAnswers = { ...d.answers };
     const out = buildRevisePrompt(d, p);
-    expect(out).toContain('Fields the consultant edited by hand:\n- None.');
+    expect(out).toContain('Fields the person edited by hand:\n- None.');
     expect(out).toContain('Answers that changed since this version:\n- None.');
     expect(out).toContain('None. Update the page to reflect the changed answers.');
   });

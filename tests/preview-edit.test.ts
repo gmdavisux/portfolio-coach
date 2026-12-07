@@ -179,10 +179,10 @@ describe('removing a text block', () => {
     const res = removeSection(d.content!, 2);
     d.removed = [res.removal!, removeImage(res.page, 1).removal!];
     const prompt = buildRevisePrompt(d, p);
-    expect(prompt).toContain('Parts the consultant removed by hand:');
+    expect(prompt).toContain('Parts the person removed by hand:');
     expect(prompt).toContain(`- Text block "${res.removal && res.removal.kind === 'section' ? res.removal.heading : ''}"`);
     expect(prompt).toMatch(/- Image "[a-z-]+"/);
     d.removed = undefined;
-    expect(buildRevisePrompt(d, p)).toMatch(/Parts the consultant removed by hand:\n- None\./);
+    expect(buildRevisePrompt(d, p)).toMatch(/Parts the person removed by hand:\n- None\./);
   });
 });

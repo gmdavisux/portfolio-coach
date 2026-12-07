@@ -69,7 +69,8 @@ try {
   const prompt = await page.getByTestId('prompt').inputValue();
   assert(prompt.includes('Project name (required): Pocket Loop'), 'prompt includes answers');
   assert(prompt.includes('Measurable results (optional): Not provided.'), 'prompt marks skipped optional answers');
-  assert(prompt.includes('Consultant name: Dana Reyes'), 'prompt picks up the Home answers');
+  assert(prompt.includes('Name: Dana Reyes'), 'prompt picks up the Home answers');
+  assert(prompt.includes('this kind of work: Industrial design consulting'), 'prompt uses the default kind of work');
   assert(!/\{\{\w+\}\}/.test(prompt), 'prompt has no unfilled placeholders');
   assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12/.test(prompt) && !prompt.includes('newRow'), 'prompt explains 12-column widths and does not mention newRow');
   assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
@@ -362,7 +363,7 @@ try {
   await page.getByTestId('revise-notes').fill('Mention the two colors in the outcome.');
   const revise = await page.getByTestId('revise-prompt').inputValue();
   assert(revise.includes('"title": "Pocket Loop: edited in place"'), 'revise prompt carries the hand-edited page');
-  assert(/Fields the consultant edited by hand:[\s\S]*Headline \(title\)/.test(revise), 'revise prompt lists hand-edited fields');
+  assert(/Fields the person edited by hand:[\s\S]*Headline \(title\)/.test(revise), 'revise prompt lists hand-edited fields');
   assert(revise.includes('Now: ' + oldOutcome + ' It now ships in two colors.'), 'revise prompt shows the changed answer');
   assert(revise.includes('Mention the two colors in the outcome.'), 'revise prompt includes the instructions');
   await page.getByTestId('copy-revise').click();

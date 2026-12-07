@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildPrompt } from '../src/core/prompt.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { extractHandback } from '../src/core/extract.ts';
-import { missingRequired, QUESTIONS } from '../src/core/questions.ts';
+import { migrateProject } from '../src/core/migrate.ts';
+import { DEFAULT_WORK_TYPE, missingRequired, QUESTIONS } from '../src/core/questions.ts';
 
 describe('questions', () => {
   it('has the v0 question counts and required flags from the plan', () => {
@@ -29,7 +30,8 @@ describe('buildPrompt', () => {
     expect(p).toContain('You may ask up to 3 clarifying questions');
     expect(p).toContain('Page type: caseStudy');
     expect(p).toContain('Site name: Reyes Product Studio');
-    expect(p).toContain('Consultant name: Dana Reyes');
+    expect(p).toContain('Name: Dana Reyes');
+    expect(p).toContain(`this kind of work: ${DEFAULT_WORK_TYPE}`);
     expect(p).toContain('Project name (required): Pocket Loop');
     expect(p).toContain('Measurable results (optional): Not provided.');
     expect(p).toContain('Never invent names, clients, dates');
@@ -48,5 +50,38 @@ describe('buildPrompt', () => {
     const home = project.pages.find((p) => p.pageType === 'home')!;
     expect(buildPrompt(home, project)).toContain('- Case study: Pocket Loop: a retractable test-lead organizer (/work/pocket-loop/)');
     expect(buildPrompt(cs, project)).toContain('Nothing yet.');
+  });
+});
+
+describe('work type in the prompt', () => {
+  it('uses the saved kind of work in the intro', () => {
+    const project = exampleProject();
+    project.settings.workType = 'wedding photography';
+    const home = project.pages.find((p) => p.pageType === 'home')!;
+    const p = buildPrompt(home, project);
+    expect(p).toContain('You are writing website copy for this kind of work: wedding photography.');
+    expect(p).not.toMatch(/industrial design consultant/i);
+    expect(p).toContain("Use the person's own words");
+    expect(p).toMatch(/the\s+person's name/);
+  });
+
+  it('falls back to the default when the kind of work is blank or missing', () => {
+    const project = exampleProject();
+    const home = project.pages.find((p) => p.pageType === 'home')!;
+    project.settings.workType = '   ';
+    expect(buildPrompt(home, project)).toContain(`You are writing website copy for this kind of work: ${DEFAULT_WORK_TYPE}.`);
+    delete project.settings.workType;
+    expect(buildPrompt(home, project)).toContain(`You are writing website copy for this kind of work: ${DEFAULT_WORK_TYPE}.`);
+  });
+
+  it('loads an older saved project with the default and no warning', () => {
+    const raw = exampleProject();
+    delete raw.settings.workType;
+    const loaded = migrateProject(raw);
+    expect(loaded.settings.workType).toBe(DEFAULT_WORK_TYPE);
+    const home = loaded.pages.find((p) => p.pageType === 'home')!;
+    const p = buildPrompt(home, loaded);
+    expect(p).toContain(`this kind of work: ${DEFAULT_WORK_TYPE}`);
+    expect(migrateProject(loaded)).toEqual(loaded); // safe to run again
   });
 });

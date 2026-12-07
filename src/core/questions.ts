@@ -1,5 +1,19 @@
 // Fixed questions for v0 (industrial design consulting), worded as in the Notion plan.
-import type { PageType } from './types.ts';
+import type { PageType, SiteProject } from './types.ts';
+
+/** Prefill and fallback when the opening question is blank or missing from an older save. */
+export const DEFAULT_WORK_TYPE = 'Industrial design consulting';
+
+export const WORK_TYPE_QUESTION = {
+  id: 'workType',
+  text: 'What kind of work do you do?',
+  help: 'Leave this as is if that is you, or change it to a few words such as wedding photography. This helps the AI write in the right voice.',
+} as const;
+
+/** The kind of work for the prompt: the saved answer, or the default if blank or missing. */
+export function workTypeOf(project: SiteProject): string {
+  return (project.settings.workType ?? '').trim() || DEFAULT_WORK_TYPE;
+}
 
 export interface Question {
   id: string;
