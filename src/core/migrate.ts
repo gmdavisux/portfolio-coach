@@ -1,5 +1,5 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
-import { toCols } from './blocks.ts';
+import { hasLede, toCols } from './blocks.ts';
 import { DEFAULT_WORK_TYPE } from './questions.ts';
 import { isDefaultStyle, resolveStyle } from './style.ts';
 import { splitTitle } from './titles.ts';
@@ -14,13 +14,16 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     const w = toCols(s.width);
     if (w === undefined) delete s.width; else s.width = w;
     dropNewRow(s);
+    if (s.breakBefore !== true) delete s.breakBefore;
   }
+  if (hasLede(p)) delete p.sections[0].breakBefore;
   for (const im of p.images) {
     const w = toCols(im.width);
     if (w === undefined) delete im.width; else im.width = w;
     if (im.purpose === 'hero') { im.width = 12; }
     if (im.outline !== false) delete im.outline;
     dropNewRow(im);
+    if (im.breakBefore !== true || im.purpose === 'hero') delete im.breakBefore;
   }
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);

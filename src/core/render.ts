@@ -5,7 +5,7 @@ import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
-import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
+import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
 import { splitTitle } from './titles.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
@@ -175,6 +175,7 @@ function widthControls(ctx: Ctx, b: Block): string {
     `<label><span class="pc-vh">Width on desktop</span><select data-pc-width title="Width on desktop">` +
     `<optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>` +
     `<optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>` +
+    `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" title="${b.breakBefore ? 'Stop forcing this block onto a new row' : 'Start a new row at this block, even if it would fit beside the one before'}">${b.breakBefore ? 'Remove break' : 'Add break before'}</button>` +
     `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
 }
 
@@ -205,9 +206,21 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
   const levels = headingLevels(p.sections);
-  return packRows(pageBlocks(p, visible))
-    .map((row) => `    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n')}\n    </div>`)
+  const blocks = pageBlocks(p, visible);
+  const idle = ctx.opts.editable ? idleBreaks(blocks) : new Set<Block>();
+  return packRows(blocks)
+    .map((row) => `${row[0].breakBefore ? breakMarker(ctx, p, row[0], idle.has(row[0])) : ''}    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n')}\n    </div>`)
     .join('\n');
+}
+
+/** Preview only: a visible line between two rows where a break was added, with a button to remove it. Never exported. */
+function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block, idle: boolean): string {
+  if (!ctx.opts.editable) return '';
+  const name = b.kind === 'text' ? (p.sections[b.sectionIndex].heading ?? 'text block') : `image ${p.images[b.imageIndex].id}`;
+  const at = b.kind === 'text' ? `data-pc-break-section="${b.sectionIndex}"` : `data-pc-break-image="${b.imageIndex}"`;
+  return `    <div class="pc-break" role="group" aria-label="Row break before ${esc(name)}" contenteditable="false" ${at}>` +
+    `<span class="pc-break-label">Row break${idle ? ' (no effect right now: this block already starts a row)' : ''}</span>` +
+    `<button type="button" data-pc-break-remove aria-label="Remove break before ${esc(name)}">Remove break</button></div>\n`;
 }
 
 function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {

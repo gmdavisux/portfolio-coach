@@ -9,6 +9,10 @@ export type Target = { kind: 'image' | 'text'; index: number };
 export interface PanelModel {
   /** Image id, or the text block's heading, for the panel title. */
   name: string;
+  /** This block starts a new row on purpose. */
+  breakBefore: boolean;
+  /** False for the intro and hero images, which are not part of the rows. */
+  canBreak: boolean;
   text?: { hasHeading: boolean; headingLevel: HeadingLevel; maxHeadingLevel: HeadingLevel; bodyStyle: BodyStyle };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
 }
@@ -17,6 +21,8 @@ export interface PanelActions {
   model(t: Target): PanelModel | null;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setField(index: number, field: 'caption' | 'alt' | 'description', value: string): string | undefined;
+  /** Returns an error message when a break cannot go here. */
+  setBreak(t: Target, on: boolean): string | undefined;
   setOutline(index: number, on: boolean): void;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
@@ -39,7 +45,7 @@ export function createPanel(actions: PanelActions) {
   const panelEl = () => layer.querySelector<HTMLElement>('[data-testid=image-panel]');
   const modalEl = () => layer.querySelector<HTMLElement>('[data-testid=confirm-remove]');
 
-  function imageBody(t: Target, m: NonNullable<PanelModel['image']>): string {
+  function imageBody(m: NonNullable<PanelModel['image']>, rowBreak: string): string {
     return `
       <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the photo' : 'Add your photo'}</span>
         <input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}">
@@ -54,12 +60,13 @@ export function createPanel(actions: PanelActions) {
       <label class="check"><input type="checkbox" data-pcp-outline data-testid="panel-outline"${m.outline ? ' checked' : ''}> Thin gray outline</label>
       <label class="pcp-field"><span class="pcp-label">Notes <small>(not shown on the page)</small></span>
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
+      ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
   }
 
   const BODY_LABELS: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
 
-  function textBody(m: NonNullable<PanelModel['text']>): string {
+  function textBody(m: NonNullable<PanelModel['text']>, rowBreak: string): string {
     const radio = (field: string, value: string, label: string, checked: boolean, disabled = false) =>
       `<label class="check"><input type="radio" name="pcp-${field}" value="${value}" data-pcp-style="${field}" data-testid="panel-${field}-${value}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
     const level = m.hasHeading ? `
@@ -74,7 +81,18 @@ export function createPanel(actions: PanelActions) {
         <small class="pcp-err" data-err-for="style" role="alert"></small>
       </section>
       <p class="pcp-hint">Click the text in the preview to change the words. Here you can change its style or take the whole block off the page.</p>
+      ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
+  }
+
+  function breakBody(m: PanelModel): string {
+    if (!m.canBreak) return '';
+    return `
+      <section aria-label="Row break">
+        <label class="check"><input type="checkbox" data-pcp-break data-testid="panel-break"${m.breakBefore ? ' checked' : ''}> Break before this (starts a new row)</label>
+        <small class="pcp-hint">Blocks share a row while they fit. A break makes this one start a new row. In the preview a dashed orange line marks it, with a Remove break button.</small>
+        <small class="pcp-err" data-err-for="break" role="alert"></small>
+      </section>`;
   }
 
   function show(t: Target): void {
@@ -83,9 +101,7 @@ export function createPanel(actions: PanelActions) {
     open = t;
     layer.querySelector('.pcp-wrap')?.remove();
     const title = t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
-    const body = t.kind === 'image' && m.image
-      ? imageBody(t, m.image)
-      : textBody(m.text!);
+    const body = t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m));
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -199,6 +215,10 @@ export function createPanel(actions: PanelActions) {
         show(open);
         layer.querySelector<HTMLElement>('[data-err-for="style"]')!.textContent = err;
       }
+    } else if (el.hasAttribute('data-pcp-break')) {
+      const err = actions.setBreak(open, el.checked);
+      const out = layer.querySelector<HTMLElement>('[data-err-for="break"]');
+      if (out) out.textContent = err ?? '';
     } else if (el.hasAttribute('data-pcp-outline')) actions.setOutline(open.index, el.checked);
     else if (el.type === 'file' && el.files?.[0]) {
       const t = open;

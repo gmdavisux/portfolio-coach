@@ -56,5 +56,9 @@ export const EDIT_CSS = `
 .pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .pc-wctl select{font:inherit;border:1px solid #ced4da;border-radius:4px;padding:.05rem .2rem;background:#fff}
+.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0;padding:.25rem .5rem;border-top:3px dashed #e8590c;font:13px system-ui;color:#c2410c}
+.pc-break-label{font-weight:600}
+.pc-break button{border:1px solid #e8590c;background:#fff;color:#c2410c;border-radius:4px;padding:.1rem .5rem;font:inherit;cursor:pointer}
+.pc-break button:hover,.pc-break button:focus-visible{background:#e8590c;color:#fff;outline:2px solid #e8590c;outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 `;

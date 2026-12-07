@@ -24,6 +24,8 @@ export interface Section {
   headingLevel?: HeadingLevel;
   /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. */
   bodyStyle?: BodyStyle;
+  /** Optional. True starts a new row at this block even when it would fit beside the one before. Stored only when on. Added by hand; not in the AI prompt. */
+  breakBefore?: boolean;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
@@ -43,6 +45,8 @@ export interface ImageSlot {
    * Set false to turn it off. Stored only when off.
    */
   outline?: boolean;
+  /** Optional. True starts a new row at this image even when it would fit beside the block before. Stored only when on. Added by hand; not in the AI prompt. Ignored for hero images. */
+  breakBefore?: boolean;
   /** Optional. A short line shown under the image. Missing or empty means no caption. */
   caption?: string;
   alt: string;

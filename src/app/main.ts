@@ -10,7 +10,7 @@ import { COMMON_WIDTHS, OTHER_WIDTHS, headingLevels, imageWidth, maxHeadingLevel
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { isLedeSection, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { isLedeSection, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
@@ -295,7 +295,7 @@ function previewPanel(d: PageDraft): string {
   const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
   return `
   ${reviseBar(d)}
-  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…) or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. Changes save automatically.</p>
+  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…) add a <strong>break</strong> so it starts a new row, or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. A dashed orange line marks each break; press <strong>Remove break</strong> on it to undo. Changes save automatically.</p>
   ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes are clickable too: click one to upload your photo.</div>' : ''}
   <div class="row view-toggle" role="group" aria-label="Preview size">
     <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
@@ -473,6 +473,20 @@ function wirePreview(frame: HTMLIFrameElement): void {
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
+    const brk = target.closest<HTMLElement>('[data-pc-break]');
+    if (brk && blockOf(brk)) {
+      const blk = blockOf(brk)!;
+      relayout(setBlockBreak(content(), refOf(blk), brk.dataset.pcBreak === 'add'), `${blockSel(blk)} [data-pc-break]`);
+      return;
+    }
+    const gone = target.closest<HTMLElement>('[data-pc-break-remove]')?.closest<HTMLElement>('[data-pc-break-section], [data-pc-break-image]');
+    if (gone) {
+      const ref: BlockRef = gone.dataset.pcBreakSection !== undefined
+        ? { kind: 'text', sectionIndex: Number(gone.dataset.pcBreakSection) }
+        : { kind: 'image', imageIndex: Number(gone.dataset.pcBreakImage) };
+      relayout(setBlockBreak(content(), ref, false), ref.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]` : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`);
+      return;
+    }
     if (!target.closest('.pc-wctl') || target.closest('[data-pc-open]')) {
       const blk = blockOf(target);
       const hit = target.closest('[data-pc-open]') && blk ? targetOfBlock(blk)
@@ -522,11 +536,11 @@ const panel = createPanel({
       const s = c.sections[t.index];
       if (!s) return null;
       const level = headingLevels(c.sections)[t.index];
-      return { name: s.heading ?? 'Intro', text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
+      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    return { name: im.id, image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
   },
   setField(index, field, value) {
     const d = current();
@@ -539,6 +553,15 @@ const panel = createPanel({
     const d = current();
     if (!d?.content) return undefined;
     const res = field === 'headingLevel' ? setHeadingLevel(d.content, index, value as HeadingLevel) : setBodyStyle(d.content, index, value as BodyStyle);
+    if (res.error) return res.error;
+    commitContent(res.page);
+    reloadPreview();
+    return undefined;
+  },
+  setBreak(t, on) {
+    const d = current();
+    if (!d?.content) return undefined;
+    const res = setBlockBreak(d.content, t.kind === 'text' ? { kind: 'text', sectionIndex: t.index } : { kind: 'image', imageIndex: t.index }, on);
     if (res.error) return res.error;
     commitContent(res.page);
     reloadPreview();
@@ -599,6 +622,12 @@ function discardImageFile(key: string): void {
 }
 
 // ---------- tab 3: edit ----------
+/** The "Break before this" checkbox for a text or image block. key is "text:3" or "image:1". */
+function breakCheckbox(key: string, label: string, on: boolean): string {
+  const [kind, idx] = key.split(':');
+  const tag = editPage ? editedTag(kind === 'text' ? `section:${idx}:breakBefore` : `image:${idx}:breakBefore`) : '';
+  return `<label class="check"><input type="checkbox" data-edit-break="${key}" data-testid="break-${key.replace(':', '-')}" aria-label="Break before this: ${esc(label)}"${on ? ' checked' : ''}> Break before this (starts a new row)${tag}</label>`;
+}
 function widthSelect(key: string, label: string, value: number): string {
   const opt = ([c, l]: [number, string]) => `<option value="${c}" ${c === value ? 'selected' : ''}>${l}</option>`;
   const id = key.replace(':', '-');
@@ -646,7 +675,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
   editPage = c;
   return `
   ${reviseBar(d)}
-  <p class="lead">Change any text, swap images, add captions, turn an outline on or off, and set widths. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text, and click an image, directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
+  <p class="lead">Change any text, swap images, add captions, turn an outline on or off, and set widths and row breaks. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text, and click an image, directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
   <div class="row">${styleButton()}</div>
   <section class="step"><h2>Page</h2>
     ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
@@ -665,7 +694,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
         <h3>${lede ? 'Intro (shown at the top of the page)' : `Section ${i + 1}`}</h3>
         ${lede ? '' : field(`section:${i}:heading`, 'Heading', s.heading ?? '')}
         ${field(`section:${i}:body`, 'Text (Markdown: **bold**, *italic*, - bullets, [links](https://…))', s.body, true, 5)}
-        ${lede ? '' : styleControls(c, i) + widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s))}
+        ${lede ? '' : styleControls(c, i) + widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s)) + breakCheckbox(`text:${i}`, `section ${i + 1}`, s.breakBefore === true)}
       </div>`;
     }).join('')}
   </section>
@@ -685,7 +714,7 @@ function editPanel(d: PageDraft, c: PortfolioPageV1): string {
           ${field(`image:${i}:caption`, 'Caption (shown under the image; optional)', im.caption ?? '')}
           ${field(`image:${i}:alt`, 'Alt text', im.alt)}
           ${field(`image:${i}:description`, 'Notes / description (not shown on the page)', im.description ?? '', true, 2)}
-          ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im))}
+          ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im)) + breakCheckbox(`image:${i}`, `image ${im.id}`, im.breakBefore === true)}
         </div></div>`;
     }).join('')}
   </section>`;
@@ -951,6 +980,11 @@ app.addEventListener('change', async (e) => {
     const [kind, idx] = el.dataset.editWidth.split(':');
     const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
     const res = setBlockWidth(d.content, ref, Number(el.value));
+    if (!res.error) commitContent(res.page);
+  } else if (el.dataset.editBreak && d?.content) {
+    const [kind, idx] = el.dataset.editBreak.split(':');
+    const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
+    const res = setBlockBreak(d.content, ref, el.checked);
     if (!res.error) commitContent(res.page);
   } else if (el.dataset.editStyle && d?.content) {
     const [idx, kind] = el.dataset.editStyle.split(':');

@@ -2,8 +2,8 @@
 //
 // A field path names one editable value:
 //   title, subtitle, metaDescription, navLabel, slug, includeInNav
-//   sections.<index>.heading | body | width | headingLevel | bodyStyle
-//   images.<id>.suggestedShot | alt | description | caption | width | outline
+//   sections.<index>.heading | body | width | headingLevel | bodyStyle | breakBefore
+//   images.<id>.suggestedShot | alt | description | caption | width | outline | breakBefore
 //   facts.<index>.label | value
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
 // sections and facts by position.
@@ -11,8 +11,8 @@ import type { Conflict, PortfolioPageV1 } from './types.ts';
 import { toCols, widthLabel } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
-const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle'] as const;
-const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption'] as const;
+const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
+const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;
@@ -36,7 +36,7 @@ export function getPath(p: PortfolioPageV1, path: string): unknown {
   return c ? c.obj[c.key] : undefined;
 }
 
-/** Returns a new page with the value set. Undefined removes a field, as do the defaults: true for outline, 2 for headingLevel, "normal" for bodyStyle, and "" for subtitle, description and caption. */
+/** Returns a new page with the value set. Undefined removes a field, as do the defaults: true for outline, false for breakBefore, 2 for headingLevel, "normal" for bodyStyle, and "" for subtitle, description and caption. */
 export function setPath(page: PortfolioPageV1, path: string, value: unknown): PortfolioPageV1 {
   const p = structuredClone(page);
   const c = container(p, path);
@@ -44,6 +44,7 @@ export function setPath(page: PortfolioPageV1, path: string, value: unknown): Po
   const isDefault = value === undefined
     || (value === '' && (c.key === 'subtitle' || c.key === 'description' || c.key === 'caption'))
     || (value === true && c.key === 'outline')
+    || (value === false && c.key === 'breakBefore')
     || (value === 2 && c.key === 'headingLevel')
     || (value === 'normal' && c.key === 'bodyStyle');
   if (isDefault) delete c.obj[c.key];
@@ -81,7 +82,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
     slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width',
     suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', label: 'label', value: 'value',
-    headingLevel: 'heading level', bodyStyle: 'text style',
+    headingLevel: 'heading level', bodyStyle: 'text style', breakBefore: 'row break',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
   const [list, ref, key] = parts;
@@ -139,6 +140,7 @@ export function takeAi(page: PortfolioPageV1, edited: string[], c: Conflict): { 
 export function displayValue(path: string, v: unknown): string {
   const key = path.split('.').pop()!;
   if (key === 'outline') return v === false ? 'Off' : 'On';
+  if (key === 'breakBefore') return v === true ? 'Break before this block' : 'No break';
   if (key === 'width') return `${widthLabel(toCols(v) ?? 12)} width`;
   if (key === 'headingLevel') return `H${v ?? 2}`;
   if (key === 'bodyStyle') return { lead: 'Lead (larger)', small: 'Small' }[v as string] ?? 'Normal';

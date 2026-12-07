@@ -25,8 +25,8 @@ export function widthLabel(cols: number): string {
 export const widthClass = (cols: number): string => `col-12 col-lg-${cols}`;
 
 export type Block =
-  | { kind: 'text'; sectionIndex: number; width: number }
-  | { kind: 'image'; imageIndex: number; width: number };
+  | { kind: 'text'; sectionIndex: number; width: number; breakBefore: boolean }
+  | { kind: 'image'; imageIndex: number; width: number; breakBefore: boolean };
 
 export type BlockRef = { kind: 'text'; sectionIndex: number } | { kind: 'image'; imageIndex: number };
 
@@ -163,10 +163,10 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
   const out: Block[] = [];
   const lede = hasLede(p);
   p.sections.forEach((s, i) => {
-    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s) });
+    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), breakBefore: s.breakBefore === true });
     p.images.forEach((im, j) => {
       if (im.sectionIndex === i && im.purpose !== 'hero' && include(im, j))
-        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im) });
+        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im), breakBefore: im.breakBefore === true });
     });
   });
   return out;
@@ -174,6 +174,7 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
 
 /**
  * Fill rows left to right: blocks share a row while their columns add up to 12 or less.
+ * A block with a break starts a new row, even when it would fit.
  */
 export function packRows(blocks: Block[]): Block[][] {
   const rows: Block[][] = [];
@@ -181,10 +182,21 @@ export function packRows(blocks: Block[]): Block[][] {
   let used = 0;
   const flush = () => { if (row.length) rows.push(row); row = []; used = 0; };
   for (const b of blocks) {
-    if (used + b.width > 12) flush();
+    if (b.breakBefore || used + b.width > 12) flush();
     row.push(b);
     used += b.width;
   }
   flush();
   return rows;
+}
+
+/** The blocks whose break changes nothing right now: without it they would still start a row. */
+export function idleBreaks(blocks: Block[]): Set<Block> {
+  const idle = new Set<Block>();
+  blocks.forEach((b, i) => {
+    if (!b.breakBefore) return;
+    const without = blocks.map((x, j) => (j === i ? { ...x, breakBefore: false } : x));
+    if (packRows(without).some((row) => row[0] === without[i])) idle.add(b);
+  });
+  return idle;
 }

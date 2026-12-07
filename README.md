@@ -13,9 +13,9 @@ without writing code, and without any AI built into the app.
 4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
    text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
    and hover a block to choose its **width** (any of the 12 grid
-   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…).
+   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or add a **break** so a block starts a new row.
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
-   or leave a visible placeholder), and set widths.
+   or leave a visible placeholder), and set widths and row breaks.
 6. **Site style** (on the Preview and Edit tabs): open a drawer to pick a preset or set colors,
    fonts, and corners. The same look is used in the preview, the zip, and GitHub publish.
 7. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
@@ -45,13 +45,17 @@ Each page has three tabs (arrow keys, Home and End move between them):
      or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
      closes it. Changes show in the preview straight away and are the same hand edits you can
      make on the Edit tab.
-   - Hover over a block, or Tab to it, to see a **width** menu and **Options**. For a text
-     block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
+   - Hover over a block, or Tab to it, to see a **width** menu, **Add break before** and **Options**.
+     For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
+     Options has a **Break before this** checkbox for text blocks and images too.
+   - A **break** makes that block start a new row. Where one exists, a dashed orange line with
+     **Row break** and a **Remove break** button sits between the rows. It is there only while you edit, and
+     is never in the zip or the published site. Removing a break never asks first; add it again if you change your mind.
    - The subtitle line under the headline is editable too (an empty one shows a hint).
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
    alt text, caption and notes), a **heading level** and **body text** style and a **width** menu for every text
-   block, a **width** menu for every image, an **Outline** checkbox on each image, and a file picker per image. Picking
+   block, a **width** menu for every image, an **Outline** checkbox on each image, a **Break before this** checkbox on every text block and image except the intro and hero images, and a file picker per image. Picking
    another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
@@ -101,6 +105,14 @@ Defaults: full, gallery images a third, hero images always full. Saved pages fro
 used `"full"`, `"half"` and `"third"`; they are converted to 12, 6 and 4 when loaded. An older
 saved `newRow` flag is dropped: blocks wrap only when they do not fit.
 
+**Breaks.** A break is a hand edit on one text block or image that makes it start a new row, even
+when it would fit beside the block before. It is stored as `"breakBefore": true` on that section or
+image (only when on; removing it deletes the field). The built site uses the same stock Bootstrap
+rows as always (one `row` per row, no extra class, attribute, marker or CSS), so a break only
+changes how blocks are grouped into rows. The intro under the headline and hero images are not part of the
+rows and cannot have one. A break on a block that already starts a row has no effect (the
+Preview marker says so). It is not in the AI prompt, so no fresh prompt is needed.
+
 **Headings.** Each page's h1 is the headline alone. Details such as the client, project type and
 year go in a smaller **subtitle** line under it. The site name appears only in the navbar brand
 and the browser tab (`Headline | Site name`). Only the home page has the large dark header band;
@@ -119,7 +131,7 @@ Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops t
   hand-edited fields unless your instructions say otherwise, and a request for the full page in
   the same `portfolio-page` format. The original prompt is still available under a fold.
 - The app records which fields you edit by hand (headline, subtitle, each section's heading,
-  text and width, each image's text, width and outline, facts, slug, menu label...).
+  text, width and break, each image's text, width, break and outline, facts, slug, menu label...).
   When you paste a revised reply it merges **field by field**: fields you did not touch take the
   AI's new values, and fields you edited keep yours. Where the AI wanted something different for a
   field you edited, a review list shows both versions with **Keep mine** / **Use AI's**, plus
@@ -215,7 +227,7 @@ they survive a reload. They are not synced anywhere.
 
 `schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
 (1–12 columns) on each section and image; and `description`, `caption` and
-`outline` on each image; and `headingLevel` (2, 3 or 4) and `bodyStyle` (`"normal"`, `"lead"` or
+`outline` on each image; `breakBefore` (boolean) on each section and image; and `headingLevel` (2, 3 or 4) and `bodyStyle` (`"normal"`, `"lead"` or
 `"small"`) on each section. `headingLevel` is ignored on a section with no heading. A
 `headingLevel` or `bodyStyle` that is not one of those is ignored with a plain warning (`"h3"`
 and `"Lead"` are accepted). Like `outline` and `caption`, these are not in the AI prompt. They are in
@@ -225,7 +237,9 @@ missing, or is anything other than a clear no, the border stays on.
 `width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
 like "two thirds"; anything unreadable becomes the default, with a warning. Titles containing
 `|` parts or the site name are cleaned (see Headings). A `newRow` field in an older reply or
-saved page is dropped with no warning. Saved projects and replies from before
+saved page is dropped with no warning (it is not turned into `breakBefore`). `breakBefore` is not in the AI
+prompt; an AI reply or saved page may carry `"breakBefore": true`, which is kept, while `false`
+is the same as leaving it out, an unreadable value is ignored with a warning, and one on the intro or a hero image is ignored. Saved projects and replies from before
 these fields existed still load. The Notion spec has not been updated with these fields.
 
 ## Known gaps in v0

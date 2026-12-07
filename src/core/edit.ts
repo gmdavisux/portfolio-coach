@@ -26,6 +26,27 @@ export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width
   return { page: p };
 }
 
+/**
+ * Start a new row at this block (on), or stop forcing one (off). Stored only when on.
+ * The intro under the headline and hero images are not part of the rows, so they cannot have one.
+ */
+export function setBlockBreak(page: PortfolioPageV1, ref: BlockRef, on: boolean): EditResult {
+  const p = clone(page);
+  if (ref.kind === 'text') {
+    if (!p.sections[ref.sectionIndex]) return { page, error: 'No such section.' };
+    if (isLedeSection(page, ref.sectionIndex)) return { page, error: 'The intro at the top of the page is not part of the rows.' };
+    if (on) p.sections[ref.sectionIndex].breakBefore = true;
+    else delete p.sections[ref.sectionIndex].breakBefore;
+  } else {
+    const im = p.images[ref.imageIndex];
+    if (!im) return { page, error: 'No such image.' };
+    if (im.purpose === 'hero') return { page, error: 'A hero image always sits at the top of the page.' };
+    if (on) im.breakBefore = true;
+    else delete im.breakBefore;
+  }
+  return { page: p };
+}
+
 export function setSectionField(page: PortfolioPageV1, index: number, field: 'heading' | 'body', value: string): EditResult {
   const s = page.sections[index];
   if (!s) return { page, error: 'No such section.' };

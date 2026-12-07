@@ -156,8 +156,17 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'outline', 'caption', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'breakBefore', 'outline', 'caption', 'alt', 'sectionIndex', 'optional'];
 const OPTIONAL_TOP = ['subtitle'];
+
+/** An optional "breakBefore": true is kept (it is not in the prompt, but a saved or hand-made reply may carry it). Anything else is dropped; unreadable values get a warning. */
+function keepBreak(o: Record<string, unknown>, name: string, notInRows: boolean, warnings: string[]): void {
+  const raw = o.breakBefore;
+  if (raw === undefined) return;
+  const v = parseBool(raw);
+  if (v === null) warnings.push(`${name}'s breakBefore was ${JSON.stringify(raw)}; it should be true or false. Ignored it.`);
+  if (v === true && !notInRows) o.breakBefore = true; else delete o.breakBefore;
+}
 
 /** First enum value that appears as a whole word in text, by earliest index. */
 function firstWordMatch<T extends string>(text: string, values: readonly T[]): T | null {
@@ -297,6 +306,7 @@ export function validatePage(
         if (style === null) warnings.push(`${n}'s bodyStyle was ${JSON.stringify(s.bodyStyle)}; it should be "normal", "lead" or "small". Used normal.`);
         if (style) s.bodyStyle = style; else delete s.bodyStyle;
         delete s.newRow; // dropped; still a known key, so an old reply does not warn
+        keepBreak(s, n, i === 0 && s.heading === null, warnings);
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
           if (/<\/?[a-z][^>]*>/i.test(s.body)) warnings.push(`${n} contains raw HTML; it will be shown as plain text.`);
@@ -329,6 +339,7 @@ export function validatePage(
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it should be 1 to 12 columns. Used the default.`);
         im.width = purpose.value === 'hero' ? 12 : (w.value ?? defaultWidth(purpose.value));
         delete im.newRow; // dropped; still a known key, so an old reply does not warn
+        keepBreak(im, n, purpose.value === 'hero', warnings);
         const ol = parseBool(im.outline);
         if (im.outline !== undefined && ol === null) warnings.push(`${n}'s outline was ${JSON.stringify(im.outline)}; it should be true or false. Left the outline on.`);
         if (ol === false) im.outline = false; else delete im.outline;
@@ -381,12 +392,14 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
       heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12,
       ...(s.headingLevel && s.headingLevel !== 2 && s.heading?.trim() ? { headingLevel: s.headingLevel } : {}),
       ...(s.bodyStyle && s.bodyStyle !== 'normal' ? { bodyStyle: s.bodyStyle } : {}),
+      ...(s.breakBefore === true ? { breakBefore: true } : {}),
     })),
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
       width: i.width ?? defaultWidth(i.purpose),
       ...(i.outline === false ? { outline: false } : {}),
+      ...(i.breakBefore === true ? { breakBefore: true } : {}),
       ...(i.caption?.trim() ? { caption: i.caption.trim() } : {}),
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex, optional: i.optional,

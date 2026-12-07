@@ -126,7 +126,7 @@ describe('blocks and rows', () => {
   it('can leave images out', () => {
     expect(pageBlocks(caseStudy(), (im) => !im.optional).some((b) => b.kind === 'image' && b.imageIndex === 3)).toBe(false);
   });
-  const b = (w: number): Block => ({ kind: 'text', sectionIndex: 0, width: w });
+  const b = (w: number, breakBefore = false): Block => ({ kind: 'text', sectionIndex: 0, width: w, breakBefore });
   const widths = (rows: Block[][]) => rows.map((r) => r.map((x) => x.width));
   it('puts blocks in one row while they add up to 12 or less', () => {
     expect(widths(packRows([b(4), b(8)]))).toEqual([[4, 8]]);

@@ -561,6 +561,96 @@ try {
   await textBlock(2).locator('.pc-body.lead').waitFor();
   step('Style picker: H3 and Lead set in Preview, Small set in Edit; both tabs agree, and it survives a reload');
 
+  // Break: add one before a block that shares a row, see the marker, remove it; Options and Edit tab agree; zip has the rows
+  await page.getByTestId('tab-preview').click();
+  await frame.locator('.pc-row').first().waitFor();
+  const rowCount = () => frame.locator('.pc-row').count();
+  const rowsBefore = await rowCount();
+  const shared = await frame.locator('.pc-row').evaluateAll((rows) => {
+    for (const r of rows) {
+      const blocks = [...r.querySelectorAll(':scope > .pc-block')];
+      if (blocks.length >= 2 && blocks[1].getAttribute('data-pc-block') === 'text') return blocks[1].getAttribute('data-pc-section');
+    }
+    return null;
+  });
+  assert(shared !== null, 'the example has two text blocks sharing a row to put a break between');
+  const target = frame.locator(`[data-pc-block="text"][data-pc-section="${shared}"]`);
+  const marker = frame.locator('.pc-break');
+  assert((await marker.count()) === 0 && (await frame.getByRole('button', { name: 'Remove break' }).count()) === 0, 'no break marker before one is added');
+  await target.hover();
+  assert((await target.locator('[data-pc-break="add"]').innerText()) === 'Add break before', 'the hover toolbar has a plainly labelled Add break before button');
+  await target.locator('[data-pc-break]').click();
+  await marker.waitFor();
+  assert((await rowCount()) === rowsBefore + 1, 'adding a break splits the row in two');
+  assert(await marker.isVisible() && ((await marker.boundingBox())?.height ?? 0) > 10, 'the break marker is visible in Preview');
+  assert((await marker.innerText()).includes('Row break'), 'the marker says Row break');
+  assert(await marker.evaluate((el, sec) => el.nextElementSibling?.matches('.pc-row') && !!el.nextElementSibling.querySelector(`[data-pc-section="${sec}"]`), shared), 'the marker sits just above the row the broken block now starts');
+  assert(((await target.locator('[data-pc-break]').innerText()) === 'Remove break') && (await target.locator('[data-pc-break]').getAttribute('data-pc-break')) === 'remove', 'the toolbar button now offers Remove break');
+  await marker.scrollIntoViewIfNeeded();
+  await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140)); // leave room above the marker
+  await target.hover();
+  await page.screenshot({ path: join(ART, 'break-added.png') });
+  step('Break: Add break before splits a shared row and shows a visible marker');
+
+  await page.getByTestId('nav-publish').click();
+  const [dlb] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
+  const zipB = join(ART, 'portfolio-site-break.zip');
+  await dlb.saveAs(zipB);
+  execFileSync('unzip', ['-q', '-o', zipB, '-d', join(ART, 'break')]);
+  const broken = readFileSync(join(ART, 'break/site/work/pocket-loop/index.html'), 'utf8');
+  assert((broken.match(/<div class="row g-4 pc-row">/g) ?? []).length === rowsBefore + 1, 'the built page has the extra Bootstrap row');
+  assert(!/pc-break|data-pc-|contenteditable|Remove break/.test(broken), 'the built page has no break marker or editing markup');
+  assert(!/break/i.test(readFileSync(join(ART, 'break/site/assets/site.css'), 'utf8')), 'the built stylesheet has no break CSS');
+  step('Break: the zip page has the extra row and none of the editing markup');
+  await page.getByTestId('nav-caseStudy').click();
+  await page.getByTestId('tab-preview').click();
+  await marker.waitFor();
+
+  await marker.getByRole('button', { name: /^Remove break before/ }).focus(); // keyboard
+  assert((await marker.getByRole('button').getAttribute('aria-label'))!.startsWith('Remove break before '), 'Remove break has an aria-label naming the block');
+  await page.keyboard.press('Enter');
+  await marker.waitFor({ state: 'detached' });
+  assert((await rowCount()) === rowsBefore, 'removing the break puts the block back in its row');
+  assert(await frame.locator('body').evaluate((b, sec) => b.ownerDocument.activeElement?.getAttribute('data-pc-section') === sec, shared), 'keyboard focus lands on the block after Remove break');
+  await target.locator('[data-pc-break="add"]').waitFor({ state: 'attached' });
+  await target.scrollIntoViewIfNeeded();
+  await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140));
+  await target.hover();
+  await page.screenshot({ path: join(ART, 'break-removed.png') });
+  step('Break: Remove break (by keyboard, no confirm) undoes it');
+
+  await target.locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(!(await page.getByTestId('panel-break').isChecked()), 'Options shows no break yet');
+  await page.getByTestId('panel-break').check();
+  await marker.waitFor();
+  await page.getByTestId('panel-break').uncheck();
+  await marker.waitFor({ state: 'detached' });
+  await page.getByTestId('panel-break').check();
+  await marker.waitFor();
+  await page.keyboard.press('Escape');
+  step('Break: Options adds and removes it too');
+
+  await page.getByTestId('tab-edit').click();
+  assert(await page.getByTestId(`break-text-${shared}`).isChecked(), 'the Edit tab shows Break before this checked');
+  assert((await page.locator('.block-edit', { has: page.getByTestId(`break-text-${shared}`) }).innerText()).includes('Edited by you'), 'the break is tagged as edited by hand');
+  await page.getByTestId(`break-text-${shared}`).uncheck();
+  await page.getByTestId('tab-preview').click();
+  await frame.locator('.pc-row').first().waitFor();
+  assert((await marker.count()) === 0 && (await rowCount()) === rowsBefore, 'unchecking it in the Edit tab removes the break from Preview');
+  await page.getByTestId('tab-edit').click();
+  await page.getByTestId(`break-text-${shared}`).check();
+  await page.getByTestId('tab-preview').click();
+  await marker.waitFor();
+  await page.reload();
+  await page.getByTestId('nav-caseStudy').click();
+  await page.getByTestId('tab-preview').click();
+  await marker.waitFor();
+  assert((await rowCount()) === rowsBefore + 1, 'the break survives a reload');
+  await marker.getByRole('button').click(); // by mouse this time
+  await marker.waitFor({ state: 'detached' });
+  step('Break: Edit tab checkbox agrees with Preview, and the break survives a reload');
+
   await page.getByTestId('nav-publish').click();
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zip2 = join(ART, 'portfolio-site-style.zip');
