@@ -264,11 +264,17 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     <div class="container${dark ? '' : ' pc-content'}">${heroImages(ctx, p, prefix)}</div>`;
 }
 
+/** Which image a case study shows on its home-page card: its hero, else its first image (-1 when none). */
+export function cardImageIndex(p: Pick<PortfolioPageV1, 'images'>): number {
+  const hero = p.images.findIndex((im) => im.purpose === 'hero');
+  return hero >= 0 ? hero : p.images.length ? 0 : -1;
+}
+
 function workCards(ctx: Ctx, prefix: string): string {
   const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
   if (!work.length) return '';
   const cards = work.map((p) => {
-    const hero = p.images.find((im) => im.purpose === 'hero') ?? p.images[0];
+    const hero = p.images[cardImageIndex(p)];
     const src = hero ? imgSrc(ctx, p.slug, hero, prefix) : null;
     const line = outlineClass(hero);
     const media = src

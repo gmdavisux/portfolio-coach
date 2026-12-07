@@ -69,3 +69,12 @@ export const imageDb = {
     return Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
   },
 };
+
+const DRAWER_KEY = 'portfolio-coach.drawer-open';
+/** Whether the "Pages & controls" drawer is open. Open the first time, then as the person left it. */
+export const drawerStore = {
+  get: (): boolean => {
+    try { return localStorage.getItem(DRAWER_KEY) !== 'false'; } catch { return true; }
+  },
+  set: (open: boolean) => { try { localStorage.setItem(DRAWER_KEY, String(open)); } catch { /* private mode */ } },
+};

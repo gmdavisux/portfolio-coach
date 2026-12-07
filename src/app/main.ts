@@ -6,21 +6,18 @@ import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { isLedeSection, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
-import { WIDTH_BAR_CSS, bindWidthBars, paintWidthBar, widthBarHtml } from '../core/width-bar.ts';
+import { bindWidthBars } from '../core/width-bar.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
-import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
-
-const wbarStyle = document.createElement('style');
-wbarStyle.textContent = WIDTH_BAR_CSS;
-document.head.appendChild(wbarStyle);
+import { clearProject, drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
+import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
@@ -32,17 +29,16 @@ function newDraft(t: PageType): PageDraft {
   return { id: `${t}-${Math.random().toString(36).slice(2, 8)}`, pageType: t, answers: {} };
 }
 
-type Tab = 'build' | 'preview' | 'edit';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'build', label: '1 Build page' },
-  { id: 'preview', label: '2 Preview' },
-  { id: 'edit', label: '3 Edit' },
-];
+/** The drawer's two views of a page: the AI steps, or the settings Preview cannot reach. */
+type Mode = 'build' | 'settings';
 
 let project: SiteProject = migrateProject(loadProject() ?? blank());
 let images: Record<string, ImageFile> = {}; // key: draftId/imageId
 let view: string = project.pages[0].id; // a draft id, or "publish"
-let tab: Tab = 'build';
+let lastPage: string = view; // the page to go back to from Download or publish
+let mode: Mode = 'build';
+let drawerOpen = drawerStore.get();
+const openSections = new Set<SettingsSection>(['menu', 'photos']);
 let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
@@ -53,7 +49,7 @@ const objectUrls: Record<string, string> = {};
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
-const PREVIEW_H = 720;
+const MIN_PREVIEW_H = 420;
 
 const persist = () => saveProject(project);
 /** Answers are read-only once the AI has written the page, until the user unlocks them. */
@@ -90,17 +86,22 @@ function status(d: PageDraft): { cls: string; text: string } {
   return { cls: 'mid', text: 'Prompt ready' };
 }
 
-function renderKeepScroll(): void {
-  const y = window.scrollY;
-  render();
-  window.scrollTo(0, y);
-}
-
+let drawnKey = '';
 // ---------------- render ----------------
 function render(): void {
   panel.close(false);
   const d = current();
-  if (d && !d.content && tab !== 'build') tab = 'build';
+  // Page settings needs a built page; a page without one always shows Build with AI,
+  // so checking its first reply lands on the result rather than jumping to settings.
+  if (d && !d.content) mode = 'build';
+  const key = `${view}|${mode}`;
+  const keep = key === drawnKey;
+  const ctlTop = keep ? app.querySelector('.ctl-scroll')?.scrollTop ?? 0 : 0;
+  const pagesTop = app.querySelector('.pages-scroll')?.scrollTop ?? 0;
+  const frame0 = app.querySelector<HTMLIFrameElement>('iframe.preview');
+  if (keep && frame0 && frame0.contentDocument === wiredPreview) previewScroll = frame0.contentWindow?.scrollY ?? previewScroll;
+  else if (!keep) previewScroll = 0;
+  drawnKey = key;
   app.innerHTML = `
   <header class="topbar">
     <div class="brand">Portfolio Coach <span class="tag">v0</span></div>
@@ -109,24 +110,38 @@ function render(): void {
       <button data-act="reset" class="ghost">Start over</button>
     </div>
   </header>
-  <div class="layout">
-    <nav class="sidebar" aria-label="Pages">
-      <h2>Your site</h2>
-      <ol class="pages">
-        ${project.pages.map((p) => {
-          const s = status(p);
-          return `<li><button data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}">
-            <span class="pname">${esc(pageName(p))}</span>
-            <span class="pill ${s.cls}">${s.text}</span></button></li>`;
-        }).join('')}
-      </ol>
-      <button data-act="add-case" class="ghost small">+ Add a case study</button>
-      <hr>
-      <button data-go="publish" class="${view === 'publish' ? 'current' : ''} publish-link" data-testid="nav-publish">Download or publish &rarr;</button>
-    </nav>
-    <main class="main ${d && tab === 'preview' ? 'wide' : ''}">${d ? pageView(d) : publishView()}</main>
+  <div class="subbar">
+    <div class="subbar-left">${drawerToggle()}</div>
+    <div class="subbar-right">${stageBar(d)}</div>
+  </div>
+  <div class="workspace">
+    <aside id="pc-drawer" class="drawer" aria-label="Pages and controls" data-testid="drawer"${drawerOpen ? '' : ' hidden'}>
+      <nav class="pages-pane" aria-label="Pages">
+        <h2 class="zone-label">Your site</h2>
+        <div class="pages-scroll">
+          <ol class="pages">
+            ${project.pages.map((p) => {
+              const s = status(p);
+              return `<li><button data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}"${p.id === view ? ' aria-current="page"' : ''}>
+                <span class="pname">${esc(pageName(p))}</span>
+                <span class="pill ${s.cls}">${s.text}</span></button></li>`;
+            }).join('')}
+          </ol>
+        </div>
+        <div class="pages-foot"><button data-act="add-case" class="ghost small">+ Add a case study</button></div>
+      </nav>
+      <section class="ctl-pane" aria-label="Controls for this page">${controlsHtml(d)}</section>
+    </aside>
+    <main class="stage" data-testid="stage">${d ? stageHtml(d) : publishView()}</main>
   </div>
   ${styleDrawer()}`;
+  app.classList.toggle('drawer-open', drawerOpen);
+  if (keep) {
+    const ctl = app.querySelector('.ctl-scroll');
+    if (ctl) ctl.scrollTop = ctlTop;
+  }
+  const pages = app.querySelector('.pages-scroll');
+  if (pages) pages.scrollTop = pagesTop;
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (frame) {
     // srcdoc can parse before or after we get here, and the load event waits on the CDN CSS.
@@ -143,37 +158,106 @@ function render(): void {
   }
 }
 
-function tabsHtml(d: PageDraft): string {
-  const has = !!d.content;
-  return `<div class="tabs" role="tablist" aria-label="Steps for this page">${TABS.map((t) => {
-    const disabled = t.id !== 'build' && !has;
-    const sel = t.id === tab;
-    return `<button role="tab" type="button" id="tab-${t.id}" aria-controls="panel-${t.id}" aria-selected="${sel}" tabindex="${sel ? 0 : -1}"
-      data-tab="${t.id}" data-testid="tab-${t.id}" ${disabled ? 'disabled title="Available after the AI reply has been checked"' : ''}>${t.label}</button>`;
-  }).join('')}</div>`;
+// ---------- the "Pages & controls" drawer ----------
+function drawerToggle(): string {
+  const label = drawerOpen
+    ? '<span class="chev" aria-hidden="true">«</span><span>Pages &amp; controls</span>'
+    : '<span>Pages &amp; controls</span><span class="chev" aria-hidden="true">»</span>';
+  return `<button type="button" class="drawer-toggle" data-act="toggle-drawer" data-testid="drawer-toggle" aria-controls="pc-drawer" aria-expanded="${drawerOpen}"
+    title="${drawerOpen ? 'Hide' : 'Show'} the page list and the controls for this page">${label}</button>`;
 }
 
-function pageView(d: PageDraft): string {
-  const body = tab === 'preview' && d.content ? previewPanel(d) : tab === 'edit' && d.content ? editPanel(d, d.content) : buildPanel(d);
+/** Show or hide the drawer without redrawing the preview. */
+function setDrawer(open: boolean, focusToggle = false): void {
+  drawerOpen = open;
+  drawerStore.set(open);
+  app.classList.toggle('drawer-open', open);
+  app.querySelector<HTMLElement>('#pc-drawer')?.toggleAttribute('hidden', !open);
+  const left = app.querySelector('.subbar-left');
+  if (left) left.innerHTML = drawerToggle();
+  if (focusToggle) app.querySelector<HTMLElement>('[data-testid=drawer-toggle]')?.focus();
+  fitPreview();
+}
+
+/** Redraw only the drawer's controls (so the preview, its scroll and an open Options panel stay put). */
+function renderControls(): void {
+  const pane = app.querySelector('.ctl-pane');
+  if (!pane) return;
+  const d = current();
+  if (d && !d.content) mode = 'build';
+  drawnKey = `${view}|${mode}`;
+  pane.innerHTML = controlsHtml(d);
+}
+
+function controlsHtml(d: PageDraft | undefined): string {
+  if (!d) return `<div class="ctl-head"><div class="zone-label">Controls</div></div>
+    <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings. Download or publish is open on the right.</p></div>`;
+  const m: Mode = d.content ? mode : 'build';
+  const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !d.content ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
   return `
-  <h1>${esc(pageName(d))} <small>${PAGE_TYPE_LABEL[d.pageType]}</small></h1>
-  ${tabsHtml(d)}
-  <div role="tabpanel" id="panel-${tab}" aria-labelledby="tab-${tab}" tabindex="0" class="panel">${body}</div>`;
+  <div class="ctl-head">
+    <div class="zone-label">Controls for this page</div>
+    <div class="who"><strong>${esc(pageName(d))}</strong><small>${PAGE_TYPE_LABEL[d.pageType]}</small></div>
+    <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}</div>
+  </div>
+  <div class="ctl-scroll" data-testid="controls">${m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
 }
 
-// ---------- tab 1: build ----------
+function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
+  return `${staleNotice(d)}
+  ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}`;
+}
+
+/** Open the drawer on Page settings, at one block's extra settings (the block's Options button). */
+function openDrawerTo(t: Target): void {
+  const d = current();
+  if (!d?.content) return;
+  const sec: SettingsSection = t.kind === 'image' ? 'photos' : 'headings';
+  openSections.add(sec);
+  mode = 'settings';
+  renderControls();
+  if (!drawerOpen) setDrawer(true);
+  const card = app.querySelector<HTMLElement>(t.kind === 'image' ? `[data-slot-card="${t.index}"]` : `[data-heading-card="${t.index}"]`);
+  if (!card) return;
+  card.scrollIntoView({ block: 'start' });
+  card.classList.add('is-target');
+}
+
+// ---------- the right side: always the preview (or Download or publish) ----------
+function stageBar(d: PageDraft | undefined): string {
+  const dl = `<button type="button" class="${view === 'publish' ? '' : 'ghost '}small" data-go="${view === 'publish' ? lastPage : 'publish'}" data-testid="nav-publish" aria-pressed="${view === 'publish'}">Download or publish</button>`;
+  if (!d) return `<span class="stage-title">Download or publish</span><span class="spacer"></span>${styleButton()}${dl}`;
+  const modes = d.content ? `<span class="view-toggle" role="group" aria-label="Preview size">
+      <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
+      <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>` : '';
+  return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="spacer"></span>${modes}${styleButton()}${dl}`;
+}
+
+function stageHtml(d: PageDraft): string {
+  if (!d.content) {
+    return `<div class="stage-empty" data-testid="no-preview">
+      <h1>${esc(pageName(d))} <small>${PAGE_TYPE_LABEL[d.pageType]}</small></h1>
+      <p class="lead">${BUILD_INTRO[d.pageType]}</p>
+      <p>There is no preview yet. In <strong>Pages &amp; controls</strong>, under <strong>Build with AI</strong>: answer the questions, copy the prompt into any AI, and paste its reply back. The page shows up here.</p>
+      <button type="button" data-act="open-build" data-testid="open-build">Open Pages &amp; controls</button>
+    </div>`;
+  }
+  return previewPanel(d);
+}
+
+const BUILD_INTRO: Record<PageType, string> = {
+  home: 'Your name, what you do, and who for. The home page also lists your case studies automatically.',
+  about: 'Who you are, who you help, and what you offer. About and Services stay on one page.',
+  caseStudy: 'This is the heart of the portfolio. Answer what you can and skip what you do not have. Never invent a number to fill a blank.',
+  contact: 'How people reach you. Your email becomes a big button on the page.',
+};
+
 function buildPanel(d: PageDraft): string {
   const qs = QUESTIONS[d.pageType];
   const missing = missingRequired(d.pageType, d.answers);
   const res = results[d.id];
-  const intro: Record<PageType, string> = {
-    home: 'Your name, what you do, and who for. The home page also lists your case studies automatically.',
-    about: 'Who you are, who you help, and what you offer. About and Services stay on one page.',
-    caseStudy: 'This is the heart of the portfolio. Answer what you can and skip what you do not have. Never invent a number to fill a blank.',
-    contact: 'How people reach you. Your email becomes a big button on the page.',
-  };
   return `
-  <p class="lead">${intro[d.pageType]}</p>
+  <p class="lead">${BUILD_INTRO[d.pageType]}</p>
 
   <section class="step">
     <h2><span class="num">1</span> Answer the questions</h2>
@@ -216,7 +300,7 @@ function buildPanel(d: PageDraft): string {
     </div>
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
-    ${d.content ? `<div class="row"><button data-tab-go="preview" data-testid="open-preview">Open the preview &rarr;</button><button data-tab-go="edit" class="ghost">Edit text and images</button></div>` : ''}
+    ${d.content ? '<div class="row"><button type="button" class="ghost small" data-mode="settings" data-testid="open-settings">Page settings: menu, web address, photos &rarr;</button></div>' : ''}
     ${d.content ? aiNotes(d) : ''}
   </section>
 
@@ -262,7 +346,7 @@ function conflictsBlock(d: PageDraft): string {
         <button type="button" class="ghost small" data-conflict-take="${i}">Use AI's</button></div></li>`).join('')}</ol></div>`;
 }
 
-/** Small banner for the Preview and Edit tabs. */
+/** Small banner above the preview and in Page settings. */
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d).length > 0;
   return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
@@ -295,18 +379,12 @@ function aiNotes(d: PageDraft): string {
   return list('The AI assumed (check these before publishing):', c.assumptions) + list('Open questions you could answer later:', c.openQuestions);
 }
 
-// ---------- tab 2: preview ----------
+// ---------- the preview ----------
 function previewPanel(d: PageDraft): string {
   const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
   return `
-  ${reviseBar(d)}
-  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop with the 12-segment bar, add a <strong>break</strong> so it starts a new row, or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. A dashed orange line marks each break; press <strong>Remove break</strong> on it to undo. Changes save automatically.</p>
-  ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes are clickable too: click one to upload your photo.</div>' : ''}
-  <div class="row view-toggle" role="group" aria-label="Preview size">
-    <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
-    <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button>
-    ${styleButton()}
-  </div>
+  ${changedAnswers(d).length ? reviseBar(d) : ''}
+  <p class="stage-hint">Click any text to edit it. Click an image${hasPlaceholders ? ' or a striped "Image needed" box' : ''} to change it. Hover a block (or Tab to it) for its width, a <strong>break</strong>, and <strong>Options</strong>. Changes save as you go.</p>
   <div class="preview-wrap ${previewMode}">
     <iframe class="preview" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>
   </div>`;
@@ -325,14 +403,17 @@ function fitPreview(): void {
   const wrap = app.querySelector<HTMLElement>('.preview-wrap');
   const frame = wrap?.querySelector<HTMLIFrameElement>('iframe');
   if (!wrap || !frame) return;
+  // Fill the space under the bar; the stage scrolls if the window is very short.
+  const room = Math.max(MIN_PREVIEW_H, window.innerHeight - wrap.getBoundingClientRect().top - 12);
+  wrap.style.height = `${room}px`;
   if (previewMode === 'phone') {
-    frame.style.cssText = `width:${PHONE_W}px;height:${PREVIEW_H}px;transform:none`;
-    wrap.style.height = `${PREVIEW_H}px`;
+    frame.style.cssText = `width:${PHONE_W}px;height:${room}px;transform:none`;
     return;
   }
-  const s = Math.min(1, wrap.clientWidth / DESKTOP_W);
-  frame.style.cssText = `width:${DESKTOP_W}px;height:${PREVIEW_H / s}px;transform:scale(${s});transform-origin:top left`;
-  wrap.style.height = `${PREVIEW_H}px`;
+  // At least desktop width (scaled down to fit); wider when the drawer is closed on a big screen.
+  const w = Math.max(DESKTOP_W, wrap.clientWidth);
+  const s = wrap.clientWidth / w;
+  frame.style.cssText = `width:${w}px;height:${room / s}px;transform:scale(${s});transform-origin:top left`;
 }
 window.addEventListener('resize', fitPreview);
 
@@ -440,6 +521,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
   });
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && panel.onEscape()) return;
+    // Escape in the preview (outside a text being edited) closes the drawer too.
+    if (e.key === 'Escape' && drawerOpen && !field(e.target)) { e.preventDefault(); setDrawer(false, true); return; }
     const self = e.target as HTMLElement;
     if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block'))) {
       const hit = self.hasAttribute('data-pc-figure') ? figureOf(self) : targetOfBlock(self);
@@ -494,8 +577,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
     }
     if (!target.closest('.pc-wctl') || target.closest('[data-pc-open]')) {
       const blk = blockOf(target);
-      const hit = target.closest('[data-pc-open]') && blk ? targetOfBlock(blk)
+      const options = !!target.closest('[data-pc-open]') && !!blk;
+      const hit = options ? targetOfBlock(blk!)
         : figureOf(target) ?? (blk?.dataset.pcBlock === 'text' && !target.closest('[data-pc-field]') ? targetOfBlock(blk) : null);
+      // Only Options opens the drawer, at that block's extra settings. Plain clicks leave it as it is.
+      if (hit && options) openDrawerTo(hit);
       if (hit) panel.open(hit); else panel.close(false);
     }
   });
@@ -514,6 +600,14 @@ function commitContent(page: PortfolioPageV1): void {
   d.content = page;
   d.editedFields = addEdited(d.editedFields, changed);
   saveEdited(d);
+}
+
+/** Keep the page's name in step after its menu label changes (the case-study name comes from it). */
+function refreshTitles(d: PageDraft): void {
+  const who = app.querySelector('.ctl-head .who strong');
+  if (who) who.textContent = pageName(d);
+  const t = app.querySelector('.stage-title small');
+  if (t) t.textContent = `${pageName(d)} · ${PAGE_TYPE_LABEL[d.pageType]}`;
 }
 
 /** Mark the page as hand-edited, save, and refresh its sidebar pill. */
@@ -625,107 +719,6 @@ function discardImageFile(key: string): void {
   imageDb.del(key).catch(() => {});
 }
 
-// ---------- tab 3: edit ----------
-/** The "Break before this" checkbox for a text or image block. key is "text:3" or "image:1". */
-function breakCheckbox(key: string, label: string, on: boolean): string {
-  const [kind, idx] = key.split(':');
-  const tag = editPage ? editedTag(kind === 'text' ? `section:${idx}:breakBefore` : `image:${idx}:breakBefore`) : '';
-  return `<label class="check"><input type="checkbox" data-edit-break="${key}" data-testid="break-${key.replace(':', '-')}" aria-label="Break before this: ${esc(label)}"${on ? ' checked' : ''}> Break before this (starts a new row)${tag}</label>`;
-}
-function widthSelect(key: string, label: string, value: number): string {
-  const id = key.replace(':', '-');
-  return `<div class="widthsel"><span>Width on desktop</span>${widthBarHtml({
-    value,
-    valueAttr: 'data-edit-width',
-    valueAttrValue: key,
-    testId: `width-${id}`,
-    ariaLabel: `Width on desktop: ${label}`,
-  })}</div>`;
-}
-const BODY_STYLE_LABEL: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
-/** The Style controls for one text block: heading level (only when it has a heading) and body text style. */
-function styleControls(c: PortfolioPageV1, i: number): string {
-  const level = headingLevels(c.sections)[i];
-  const max = maxHeadingLevel(c.sections, i);
-  const s = c.sections[i];
-  return `<div class="style-edit">
-    ${level === null ? '' : `<label><span>Heading level${editedTag(`section:${i}:headingLevel`)}</span>
-      <select data-edit-style="${i}:headingLevel" data-testid="style-heading-${i}">${HEADING_LEVELS.map((l) =>
-        `<option value="${l}"${l === level ? ' selected' : ''}${l > max ? ' disabled' : ''}>H${l}</option>`).join('')}</select></label>`}
-    <label><span>Body text${editedTag(`section:${i}:bodyStyle`)}</span>
-      <select data-edit-style="${i}:bodyStyle" data-testid="style-body-${i}">${BODY_STYLES.map((b) =>
-        `<option value="${b}"${b === (s.bodyStyle ?? 'normal') ? ' selected' : ''}>${BODY_STYLE_LABEL[b]}</option>`).join('')}</select></label>
-  </div>`;
-}
-
-/** The tracked field path for an edit-tab key such as "section:2:body". */
-function keyPath(c: PortfolioPageV1, key: string): string {
-  const [kind, a, b] = key.split(':');
-  if (kind === 'page') return a;
-  if (kind === 'section') return `sections.${a}.${b}`;
-  if (kind === 'fact') return `facts.${a}.${b}`;
-  return `images.${c.images[Number(a)]?.id}.${b}`;
-}
-let editedNow: Set<string> = new Set();
-let editPage: PortfolioPageV1 | null = null;
-const editedTag = (key: string) => editPage && editedNow.has(keyPath(editPage, key)) ? ' <span class="edited-tag" title="The AI will leave this alone when you revise">Edited by you</span>' : '';
-const field = (key: string, label: string, value: string, multiline = false, rows = 4) => `
-  <label class="q"><span class="qtext">${esc(label)}${editedTag(key)}</span>
-  ${multiline
-    ? `<textarea data-edit="${key}" rows="${rows}" data-testid="edit-${key.replaceAll(':', '-')}">${esc(value)}</textarea>`
-    : `<input data-edit="${key}" value="${esc(value)}" data-testid="edit-${key.replaceAll(':', '-')}">`}
-  <small class="field-error" data-err-for="${key}" role="alert"></small></label>`;
-
-function editPanel(d: PageDraft, c: PortfolioPageV1): string {
-  editedNow = new Set(d.editedFields ?? []);
-  editPage = c;
-  return `
-  ${reviseBar(d)}
-  <p class="lead">Change any text, swap images, add captions, turn an outline on or off, and set widths and row breaks. Everything saves as you type and is used by the preview, the zip, and publishing. You can also edit text, and click an image, directly in the Preview tab. Fields marked <span class="edited-tag">Edited by you</span> are kept when you revise with AI.</p>
-  <div class="row">${styleButton()}</div>
-  <section class="step"><h2>Page</h2>
-    ${field('page:title', 'Headline (the big heading; the browser tab shows "Headline | site name")', c.title)}
-    ${field('page:subtitle', 'Line under the headline (optional: client, project type, year)', c.subtitle ?? '')}
-    ${field('page:navLabel', 'Menu label', c.navLabel)}
-    ${field('page:metaDescription', 'Search and link-preview description', c.metaDescription, true, 2)}
-    ${field('page:slug', 'Web address name (slug)', c.slug)}
-    <label class="check"><input type="checkbox" data-edit="page:includeInNav" ${c.includeInNav ? 'checked' : ''}> Show in the site menu</label>
-  </section>
-  ${c.facts.length ? `<section class="step"><h2>Key facts</h2><div class="grid2">${c.facts.map((f, i) =>
-    field(`fact:${i}:label`, `Fact ${i + 1} label`, f.label) + field(`fact:${i}:value`, `Fact ${i + 1} value`, f.value)).join('')}</div></section>` : ''}
-  <section class="step"><h2>Text blocks</h2>
-    ${c.sections.map((s, i) => {
-      const lede = isLedeSection(c, i);
-      return `<div class="block-edit">
-        <h3>${lede ? 'Intro (shown at the top of the page)' : `Section ${i + 1}`}</h3>
-        ${lede ? '' : field(`section:${i}:heading`, 'Heading', s.heading ?? '')}
-        ${field(`section:${i}:body`, 'Text (Markdown: **bold**, *italic*, - bullets, [links](https://…))', s.body, true, 5)}
-        ${lede ? '' : styleControls(c, i) + widthSelect(`text:${i}`, `section ${i + 1}`, sectionWidth(s)) + breakCheckbox(`text:${i}`, `section ${i + 1}`, s.breakBefore === true)}
-      </div>`;
-    }).join('')}
-  </section>
-  <section class="step"><h2>Images</h2>
-    ${c.images.length ? `<p>Pick a file to put a photo in place. Picking another file replaces it; the alt text and notes stay editable.</p>` : '<p>This page has no image slots.</p>'}
-    ${c.images.map((im, i) => {
-      const key = `${d.id}/${im.id}`;
-      const has = !!images[key];
-      return `<div class="block-edit image-edit">
-        <div class="thumb">${has ? `<img alt="" src="${objectUrl(key)}">` : '<span>No file</span>'}</div>
-        <div class="image-fields">
-          <h3>${esc(im.id)} <small>${im.purpose}${im.optional ? ', optional' : ''} · section ${im.sectionIndex + 1}</small></h3>
-          <div class="row"><input type="file" accept="image/*" data-img="${key}" data-testid="img-${im.id}" aria-label="${has ? 'Replace' : 'Choose'} image ${esc(im.id)}">
-            ${has ? `<button class="ghost small" data-rmimg="${key}">Remove file</button>` : ''}</div>
-          <label class="check"><input type="checkbox" data-edit-outline="${i}" data-testid="outline-${im.id}"${im.outline === false ? '' : ' checked'}> Outline${editedTag(`image:${i}:outline`)}</label>
-          ${field(`image:${i}:suggestedShot`, 'Suggested shot (shown on the placeholder)', im.suggestedShot)}
-          ${field(`image:${i}:caption`, 'Caption (shown under the image; optional)', im.caption ?? '')}
-          ${field(`image:${i}:alt`, 'Alt text', im.alt)}
-          ${field(`image:${i}:description`, 'Notes / description (not shown on the page)', im.description ?? '', true, 2)}
-          ${im.purpose === 'hero' ? '<small>Hero images are always full width.</small>' : widthSelect(`image:${i}`, `image ${im.id}`, imageWidth(im)) + breakCheckbox(`image:${i}`, `image ${im.id}`, im.breakBefore === true)}
-        </div></div>`;
-    }).join('')}
-  </section>`;
-}
-
 function objectUrl(key: string): string {
   if (!objectUrls[key]) {
     const f = images[key];
@@ -735,7 +728,7 @@ function objectUrl(key: string): string {
 }
 const mime = (ext: string) => ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' } as Record<string, string>)[ext] ?? 'application/octet-stream';
 
-/** Apply one edit-tab control to the page. Returns the error text, if any. */
+/** Apply one Page settings control to the page. Returns the error text, if any. */
 function applyEditKey(d: PageDraft, key: string, value: string | boolean): string | undefined {
   const c = d.content!;
   const [kind, a, b] = key.split(':');
@@ -762,7 +755,10 @@ function publishView(): string {
   const ready = project.pages.filter((p) => p.content).length;
   const t = publishTargetStore.get();
   const token = tokenStore.get();
+  const back = project.pages.find((p) => p.id === lastPage) ?? project.pages[0];
   return `
+  <div class="publish-view">
+  <p><button type="button" class="ghost small" data-go="${back.id}" data-testid="back-to-preview">&larr; Back to ${esc(pageName(back))}</button></p>
   <h1>Download or publish</h1>
   <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
   <section class="step">
@@ -794,7 +790,8 @@ function publishView(): string {
     <p class="warn-small">The token is sent only to api.github.com. If you tick "remember", it is stored in this browser's local storage, where anyone using this computer (or a malicious browser extension) could read it. Give it access to one repository only, set an expiry, and untick to forget it.</p>
     <button data-act="publish" data-testid="publish">Publish</button>
     <pre class="log" data-log></pre>
-  </section>`;
+  </section>
+  </div>`;
 }
 
 // ---------- site style drawer ----------
@@ -963,6 +960,7 @@ app.addEventListener('input', (e) => {
     const out = app.querySelector<HTMLElement>(`[data-err-for="${el.dataset.edit}"]`);
     if (out) out.textContent = err ?? '';
     el.toggleAttribute('aria-invalid', !!err);
+    if (!err) { reloadPreviewSoon(); refreshTitles(d); }
   } else if (el.dataset.setting === 'workType') {
     project.settings.workType = el.value;
     persist();
@@ -974,17 +972,6 @@ app.addEventListener('input', (e) => {
     savePublishFields();
   }
 });
-bindWidthBars(app, (bar, cols) => {
-  const key = bar.dataset.editWidth;
-  const d = current();
-  if (!key || !d?.content) return;
-  const [kind, idx] = key.split(':');
-  const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
-  const res = setBlockWidth(d.content, ref, cols);
-  if (res.error) return;
-  commitContent(res.page);
-  paintWidthBar(bar, cols);
-});
 app.addEventListener('change', async (e) => {
   if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
@@ -992,23 +979,12 @@ app.addEventListener('change', async (e) => {
   if (el.dataset.img && el.files?.[0]) {
     await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
     if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
-    renderKeepScroll();
-  } else if (el.dataset.editBreak && d?.content) {
-    const [kind, idx] = el.dataset.editBreak.split(':');
-    const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
-    const res = setBlockBreak(d.content, ref, el.checked);
-    if (!res.error) commitContent(res.page);
-  } else if (el.dataset.editStyle && d?.content) {
-    const [idx, kind] = el.dataset.editStyle.split(':');
-    const res = kind === 'headingLevel' ? setHeadingLevel(d.content, Number(idx), Number(el.value) as HeadingLevel) : setBodyStyle(d.content, Number(idx), el.value as BodyStyle);
-    if (!res.error) commitContent(res.page);
-    renderKeepScroll(); // a heading level changes what the later headings may use
-    app.querySelector<HTMLElement>(`[data-edit-style="${el.dataset.editStyle}"]`)?.focus();
+    render();
   } else if (el.dataset.editOutline !== undefined && d?.content) {
     const res = setImageOutline(d.content, Number(el.dataset.editOutline), el.checked);
-    if (!res.error) commitContent(res.page);
+    if (!res.error) { commitContent(res.page); reloadPreview(); }
   } else if (el.dataset.edit && d?.content && el.type === 'checkbox') {
-    applyEditKey(d, el.dataset.edit, el.checked);
+    if (!applyEditKey(d, el.dataset.edit, el.checked)) reloadPreview();
   } else if (el.type === 'checkbox') savePublishFields();
 });
 
@@ -1047,21 +1023,17 @@ function refreshPromptAndNav(d: PageDraft): void {
   }
 }
 
-/** Tabs: arrow keys, Home and End move between enabled tabs (automatic activation). */
 app.addEventListener('keydown', (e) => {
   if (styleOpen) {
     if (e.key === 'Escape') { e.preventDefault(); closeStyle(); return; }
     if (e.key === 'Tab') trapStyleFocus(e);
+    return;
   }
-  const t = (e.target as HTMLElement).closest<HTMLElement>('[role=tab]');
-  if (!t || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
-  const tabs = [...app.querySelectorAll<HTMLButtonElement>('[role=tab]:not(:disabled)')];
-  const i = tabs.indexOf(t as HTMLButtonElement);
-  const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-  e.preventDefault();
-  tab = tabs[next].dataset.tab as Tab;
-  render();
-  app.querySelector<HTMLElement>(`#tab-${tab}`)?.focus();
+  // Escape closes the drawer (an open Options panel closes first, on its own).
+  if (e.key === 'Escape' && drawerOpen && !panel.isOpen() && !e.defaultPrevented) {
+    e.preventDefault();
+    setDrawer(false, true);
+  }
 });
 
 app.addEventListener('click', async (e) => {
@@ -1084,22 +1056,35 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (el.dataset.act === 'style-reset') { setStyle(null); return; }
-  if (el.dataset.go) { styleOpen = false; view = el.dataset.go; tab = 'build'; render(); window.scrollTo(0, 0); return; }
-  if (el.dataset.tab || el.dataset.tabGo) {
-    const next = (el.dataset.tab ?? el.dataset.tabGo) as Tab;
-    if (next !== 'build' && !current()?.content) return;
-    tab = next;
-    previewScroll = 0;
+  if (el.dataset.go) {
+    styleOpen = false;
+    if (el.dataset.go === 'publish') { if (view !== 'publish') lastPage = view; }
+    else lastPage = el.dataset.go;
+    view = el.dataset.go === 'publish' || project.pages.some((p) => p.id === el.dataset.go) ? el.dataset.go : project.pages[0].id;
+    if (el.dataset.goMode) mode = el.dataset.goMode as Mode;
     render();
-    if (el.dataset.tab) app.querySelector<HTMLElement>(`#tab-${tab}`)?.focus();
-    else window.scrollTo(0, 0);
+    app.querySelector<HTMLElement>(`[data-go="${el.dataset.go}"]`)?.focus();
     return;
   }
-  if (el.dataset.pmode) { previewMode = el.dataset.pmode as 'desktop' | 'phone'; previewScroll = 0; render(); return; }
+  if (el.dataset.mode) {
+    if (el.dataset.mode === 'settings' && !current()?.content) return;
+    mode = el.dataset.mode as Mode;
+    renderControls();
+    app.querySelector<HTMLElement>(`[data-mode="${mode}"]`)?.focus();
+    return;
+  }
+  if (el.dataset.act === 'toggle-drawer') { setDrawer(!drawerOpen, true); return; }
+  if (el.dataset.act === 'open-build') {
+    mode = 'build';
+    setDrawer(true);
+    renderControls();
+    app.querySelector<HTMLElement>('.ctl-scroll input, .ctl-scroll textarea')?.focus();
+    return;
+  }
+  if (el.dataset.pmode) { previewMode = el.dataset.pmode as 'desktop' | 'phone'; render(); return; }
   if (el.dataset.rmimg) {
-    delete images[el.dataset.rmimg];
-    await imageDb.del(el.dataset.rmimg).catch(() => {});
-    renderKeepScroll();
+    discardImageFile(el.dataset.rmimg); // the photo goes; its spot (and placeholder) stays
+    render();
     return;
   }
   const d = current();
@@ -1114,7 +1099,7 @@ app.addEventListener('click', async (e) => {
     }
     d.conflicts = d.conflicts!.filter((_, j) => j !== i);
     persist();
-    renderKeepScroll();
+    render();
     return;
   }
   switch (el.dataset.act) {
@@ -1128,7 +1113,7 @@ app.addEventListener('click', async (e) => {
       await imageDb.clear().catch(() => {});
       persist();
       view = cs.id;
-      tab = 'build';
+      mode = 'build';
       render();
       break;
     }
@@ -1140,7 +1125,7 @@ app.addEventListener('click', async (e) => {
       await imageDb.clear().catch(() => {});
       clearProject();
       view = project.pages[0].id;
-      tab = 'build';
+      mode = 'build';
       render();
       break;
     case 'add-case': {
@@ -1149,7 +1134,7 @@ app.addEventListener('click', async (e) => {
       project.pages.splice(lastCase + 1, 0, nd);
       persist();
       view = nd.id;
-      tab = 'build';
+      mode = 'build';
       render();
       break;
     }
@@ -1159,24 +1144,25 @@ app.addEventListener('click', async (e) => {
       for (const k of Object.keys(images)) if (k.startsWith(`${d.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
       persist();
       view = project.pages[0].id;
-      tab = 'build';
+      mode = 'build';
       render();
       break;
     case 'unlock':
       if (!d) return;
       d.answersUnlocked = true;
       persist();
-      renderKeepScroll();
+      render();
       app.querySelector<HTMLElement>('[data-form] input, [data-form] textarea')?.focus();
       break;
     case 'goto-revise':
-      tab = 'build';
-      render();
+      mode = 'build';
+      setDrawer(true);
+      renderControls();
       document.getElementById('revise')?.scrollIntoView();
       app.querySelector<HTMLElement>('[data-revise-notes]')?.focus();
       break;
     case 'keep-all':
-      if (d) { d.conflicts = []; persist(); renderKeepScroll(); }
+      if (d) { d.conflicts = []; persist(); render(); }
       break;
     case 'take-all':
       if (d?.content) {
@@ -1188,7 +1174,7 @@ app.addEventListener('click', async (e) => {
         d.conflicts = [];
         d.manualEdits = (d.editedFields ?? []).length > 0;
         persist();
-        renderKeepScroll();
+        render();
       }
       break;
     case 'copy': {
@@ -1243,7 +1229,7 @@ app.addEventListener('click', async (e) => {
     case 'clear-content':
       if (d) {
         d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id]; tab = 'build'; persist(); render();
+        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id]; mode = 'build'; persist(); render();
       }
       break;
     case 'zip': {

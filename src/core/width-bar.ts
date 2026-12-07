@@ -1,4 +1,4 @@
-// Shared width control for the Preview toolbar and the Edit tab.
+// Width control for the Preview toolbar (12 segments, keyboard and pointer).
 // Editor-only: never included in the built site.
 import { escapeHtml as esc } from './markdown.ts';
 import { MAX_COLS, MIN_COLS, widthLabel, widthPhrase } from './blocks.ts';

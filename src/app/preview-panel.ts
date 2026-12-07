@@ -128,8 +128,8 @@ export function createPanel(actions: PanelActions) {
     const m = actions.model(open);
     const what = open.kind === 'image' ? 'image' : 'text block';
     const note = open.kind === 'image'
-      ? 'It comes off the page, the downloaded site and the Edit tab.'
-      : 'The text comes off the page, the downloaded site and the Edit tab. Images next to it stay.';
+      ? 'It comes off the page, the downloaded site and Page settings.'
+      : 'The text comes off the page and the downloaded site. Images next to it stay.';
     const el = document.createElement('div');
     el.className = 'pcm-backdrop';
     el.innerHTML = `
