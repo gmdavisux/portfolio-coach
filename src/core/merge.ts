@@ -8,7 +8,7 @@
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
 // sections and facts by position.
 import type { Conflict, PortfolioPageV1 } from './types.ts';
-import { toCols, widthLabel } from './blocks.ts';
+import { toCols, widthPhrase } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
@@ -141,7 +141,7 @@ export function displayValue(path: string, v: unknown): string {
   const key = path.split('.').pop()!;
   if (key === 'outline') return v === false ? 'Off' : 'On';
   if (key === 'breakBefore') return v === true ? 'Break before this block' : 'No break';
-  if (key === 'width') return `${widthLabel(toCols(v) ?? 12)} width`;
+  if (key === 'width') return widthPhrase(toCols(v) ?? 12);
   if (key === 'headingLevel') return `H${v ?? 2}`;
   if (key === 'bodyStyle') return { lead: 'Lead (larger)', small: 'Small' }[v as string] ?? 'Normal';
   if (key === 'includeInNav') return v ? 'Shown in the menu' : 'Not in the menu';

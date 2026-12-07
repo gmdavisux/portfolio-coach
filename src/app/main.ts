@@ -6,16 +6,21 @@ import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { COMMON_WIDTHS, OTHER_WIDTHS, headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { isLedeSection, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
+import { WIDTH_BAR_CSS, bindWidthBars, paintWidthBar, widthBarHtml } from '../core/width-bar.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
+
+const wbarStyle = document.createElement('style');
+wbarStyle.textContent = WIDTH_BAR_CSS;
+document.head.appendChild(wbarStyle);
 
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
@@ -295,7 +300,7 @@ function previewPanel(d: PageDraft): string {
   const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
   return `
   ${reviseBar(d)}
-  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop (1/4, 1/3, 1/2, 2/3, full…) add a <strong>break</strong> so it starts a new row, or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. A dashed orange line marks each break; press <strong>Remove break</strong> on it to undo. Changes save automatically.</p>
+  <p class="lead">Click any text to edit it right here. <strong>Click an image</strong> to replace it, add a caption or alt text, turn its outline on or off, or remove it. Hover over a block (or Tab to it) to set its width on desktop with the 12-segment bar, add a <strong>break</strong> so it starts a new row, or open its <strong>Options</strong>. Blocks share a row while they fit: 1/3 + 2/3, or 1/2 + 1/2. A dashed orange line marks each break; press <strong>Remove break</strong> on it to undo. Changes save automatically.</p>
   ${hasPlaceholders ? '<div class="notice">Striped "Image needed" boxes are clickable too: click one to upload your photo.</div>' : ''}
   <div class="row view-toggle" role="group" aria-label="Preview size">
     <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
@@ -494,11 +499,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
       if (hit) panel.open(hit); else panel.close(false);
     }
   });
-  doc.addEventListener('change', (e) => {
-    const sel = (e.target as Element).closest<HTMLSelectElement>('select[data-pc-width]');
-    const blk = blockOf(sel);
-    if (!sel || !blk) return;
-    relayout(setBlockWidth(content(), refOf(blk), Number(sel.value)), `${blockSel(blk)} [data-pc-width]`);
+  bindWidthBars(doc, (bar, cols) => {
+    const blk = blockOf(bar);
+    if (!blk) return;
+    relayout(setBlockWidth(content(), refOf(blk), cols), `${blockSel(blk)} [data-pc-width]`);
   });
 }
 
@@ -629,12 +633,14 @@ function breakCheckbox(key: string, label: string, on: boolean): string {
   return `<label class="check"><input type="checkbox" data-edit-break="${key}" data-testid="break-${key.replace(':', '-')}" aria-label="Break before this: ${esc(label)}"${on ? ' checked' : ''}> Break before this (starts a new row)${tag}</label>`;
 }
 function widthSelect(key: string, label: string, value: number): string {
-  const opt = ([c, l]: [number, string]) => `<option value="${c}" ${c === value ? 'selected' : ''}>${l}</option>`;
   const id = key.replace(':', '-');
-  return `<div class="widthsel"><label><span>Width on desktop</span>
-    <select data-edit-width="${key}" aria-label="Width on desktop: ${esc(label)}" data-testid="width-${id}">
-    <optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>
-    <optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label></div>`;
+  return `<div class="widthsel"><span>Width on desktop</span>${widthBarHtml({
+    value,
+    valueAttr: 'data-edit-width',
+    valueAttrValue: key,
+    testId: `width-${id}`,
+    ariaLabel: `Width on desktop: ${label}`,
+  })}</div>`;
 }
 const BODY_STYLE_LABEL: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
 /** The Style controls for one text block: heading level (only when it has a heading) and body text style. */
@@ -968,6 +974,17 @@ app.addEventListener('input', (e) => {
     savePublishFields();
   }
 });
+bindWidthBars(app, (bar, cols) => {
+  const key = bar.dataset.editWidth;
+  const d = current();
+  if (!key || !d?.content) return;
+  const [kind, idx] = key.split(':');
+  const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
+  const res = setBlockWidth(d.content, ref, cols);
+  if (res.error) return;
+  commitContent(res.page);
+  paintWidthBar(bar, cols);
+});
 app.addEventListener('change', async (e) => {
   if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
@@ -976,11 +993,6 @@ app.addEventListener('change', async (e) => {
     await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
     if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
     renderKeepScroll();
-  } else if (el.dataset.editWidth && d?.content) {
-    const [kind, idx] = el.dataset.editWidth.split(':');
-    const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };
-    const res = setBlockWidth(d.content, ref, Number(el.value));
-    if (!res.error) commitContent(res.page);
   } else if (el.dataset.editBreak && d?.content) {
     const [kind, idx] = el.dataset.editBreak.split(':');
     const ref: BlockRef = kind === 'text' ? { kind: 'text', sectionIndex: Number(idx) } : { kind: 'image', imageIndex: Number(idx) };

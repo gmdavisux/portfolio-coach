@@ -12,8 +12,8 @@ without writing code, and without any AI built into the app.
    missing in plain words. It never guesses.
 4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
    text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
-   and hover a block to choose its **width** (any of the 12 grid
-   columns: 1/4, 1/3, 1/2, 2/3, 3/4, full…) or add a **break** so a block starts a new row.
+   and hover a block to choose its **width** on a 12-segment bar
+   (1/12, 1/6, 1/4, 1/3 … Full) or add a **break** so a block starts a new row.
 5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
    or leave a visible placeholder), and set widths and row breaks.
 6. **Site style** (on the Preview and Edit tabs): open a drawer to pick a preset or set colors,
@@ -45,7 +45,7 @@ Each page has three tabs (arrow keys, Home and End move between them):
      or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
      closes it. Changes show in the preview straight away and are the same hand edits you can
      make on the Edit tab.
-   - Hover over a block, or Tab to it, to see a **width** menu, **Add break before** and **Options**.
+   - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
      For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
      Options has a **Break before this** checkbox for text blocks and images too.
    - A **break** makes that block start a new row. Where one exists, a dashed orange line with
@@ -54,8 +54,8 @@ Each page has three tabs (arrow keys, Home and End move between them):
    - The subtitle line under the headline is editable too (an empty one shows a hint).
 3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
    description, slug, key facts, each section's heading and text, each image's suggested shot,
-   alt text, caption and notes), a **heading level** and **body text** style and a **width** menu for every text
-   block, a **width** menu for every image, an **Outline** checkbox on each image, a **Break before this** checkbox on every text block and image except the intro and hero images, and a file picker per image. Picking
+   alt text, caption and notes), a **heading level** and **body text** style and a **width** bar for every text
+   block, a **width** bar for every image, an **Outline** checkbox on each image, a **Break before this** checkbox on every text block and image except the intro and hero images, and a file picker per image. Picking
    another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
 Edits save as you type, show up in all three places, and are used by the zip and by GitHub
@@ -97,8 +97,11 @@ page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Clo
 drawer with ×, Escape, or a click outside it.
 
 **Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
-(`col-12 col-lg-N`; always full width on phones). The menus offer 1/4, 1/3, 5/12, 1/2, 7/12,
-2/3, 3/4 and Full, plus "Other (1–12 columns)" for 1/12, 1/6, 5/6 and 11/12. Blocks flow left
+(`col-12 col-lg-N`; always full width on phones). The Preview and Edit tabs share a 12-segment
+bar: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
+2/3, 3/4, 5/6, 11/12, or Full), and each segment is a hotspot. Hovering a segment previews
+that fill and shows a tooltip ("1/2 width", or "Full width" for 12); clicking it, or using
+Left, Right, Home and End on the focused bar, sets the width. Blocks flow left
 to right and share a row while their widths add up to 12 or less, so 1/3 + 2/3, 1/2 + 1/2 or
 1/4 + 1/4 + 1/2 sit side by side; the next block that does not fit starts a new row.
 Defaults: full, gallery images a third, hero images always full. Saved pages from before this

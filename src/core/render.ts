@@ -5,7 +5,8 @@ import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
-import { COMMON_WIDTHS, OTHER_WIDTHS, widthClass, widthLabel, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
+import { widthClass, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
+import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
@@ -22,7 +23,7 @@ export interface RenderOptions {
   inlineCss?: boolean;
   /** Override image URLs (preview uses blob: URLs). Receives the store key "slug/id". */
   imageUrl?: (key: string) => string | undefined;
-  /** In-app preview only: adds data attributes, width buttons and editing styles. Never used for the built site. */
+  /** In-app preview only: adds data attributes, width bar and editing styles. Never used for the built site. */
   editable?: boolean;
 }
 
@@ -170,11 +171,8 @@ const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}`
 
 function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
-  const opt = ([c, l]: [number, string]) => `<option value="${c}"${c === b.width ? ' selected' : ''}>${l}</option>`;
   return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
-    `<label><span class="pc-vh">Width on desktop</span><select data-pc-width title="Width on desktop">` +
-    `<optgroup label="Width">${COMMON_WIDTHS.map(opt).join('')}</optgroup>` +
-    `<optgroup label="Other (1–12 columns)">${OTHER_WIDTHS.map(opt).join('')}</optgroup></select></label>` +
+    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) +
     `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" title="${b.breakBefore ? 'Stop forcing this block onto a new row' : 'Start a new row at this block, even if it would fit beside the one before'}">${b.breakBefore ? 'Remove break' : 'Add break before'}</button>` +
     `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
 }

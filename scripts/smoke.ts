@@ -23,6 +23,8 @@ const PORT = 4179;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
 const step = (m: string) => console.log(`✓ ${m}`);
 function assert(cond: unknown, msg: string): asserts cond { if (!cond) throw new Error(`FAILED: ${msg}`); }
+const widthValue = async (loc: { getAttribute: (name: string) => Promise<string | null> }) => (await loc.getAttribute('aria-valuenow')) ?? '';
+const setWidth = (loc: { locator: (sel: string) => { click: () => Promise<void> } }, cols: number) => loc.locator(`[data-cols="${cols}"]`).click();
 /** The sample case-study reply, with a leftover newRow on a half-width block that would otherwise share a row. */
 function caseStudyReplyWithLegacyNewRow(): string {
   const o = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
@@ -180,11 +182,14 @@ try {
   await titleEl.press('Enter');
   step('text edited in place in the preview (heading, markdown body, title)');
 
-  // Widths: Preview menu sets "Made to be molded" (section 4) to 1/3...
-  await frame.locator('[data-pc-block="text"][data-pc-section="4"] select[data-pc-width]').selectOption('4');
+  // Widths: Preview bar sets "Made to be molded" (section 4) to 1/3...
+  const previewWidth4 = frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width]');
+  assert((await previewWidth4.getAttribute('role')) === 'slider', 'Preview width control is a slider');
+  await setWidth(previewWidth4, 4);
   await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
-  step('width set to 1/3 from the preview menu');
+  assert((await widthValue(frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width]'))) === '4', 'Preview bar shows 1/3 after the click');
+  step('width set to 1/3 from the preview bar');
   await page.screenshot({ path: join(ART, '2-preview.png'), fullPage: true });
 
   // ...and the Edit tab select for "Outcome" (section 5); Edit tab shows the preview edits
@@ -192,12 +197,12 @@ try {
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'Edit tab shows the in-preview heading edit');
   assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'Edit tab shows the in-preview body edit');
   assert((await page.getByTestId('edit-page-title').inputValue()) === 'Pocket Loop: edited in place', 'Edit tab shows the title edit');
-  assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'Edit tab shows the width set in the preview');
+  assert((await widthValue(page.getByTestId('width-text-4'))) === '4', 'Edit tab shows the width set in the preview');
   assert(await page.getByTestId('site-style').isVisible(), 'Site style button is on the Edit tab');
   assert((await page.getByTestId('newrow-text-2').count()) === 0, 'Edit tab has no Start a new row checkbox');
   assert(!(await page.getByText('Start a new row').count()), 'Edit tab does not mention Start a new row');
   assert((await page.locator('.edited-tag').count()) >= 3, 'hand-edited fields are tagged "Edited by you"');
-  await page.getByTestId('width-text-5').selectOption('8');
+  await setWidth(page.getByTestId('width-text-5'), 8);
   await page.getByTestId('edit-section-3-body').fill('Edited in the **Edit** tab.');
   assert(await page.getByTestId('outline-hero').isChecked(), 'outline defaults on for each image');
   assert(await page.getByTestId('outline-van-research').isChecked(), 'outline defaults on for the other images too');
@@ -345,7 +350,7 @@ try {
   await page.getByTestId('nav-caseStudy').click();
   await page.getByTestId('tab-edit').click();
   assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'edit persisted');
-  assert((await page.getByTestId('width-text-5').inputValue()) === '8', 'width persisted');
+  assert((await widthValue(page.getByTestId('width-text-5'))) === '8', 'width persisted');
   assert(!(await page.getByTestId('outline-van-research').isChecked()), 'outline choice persisted');
   assert(await page.getByTestId('outline-hero').isChecked(), 'the other outlines stayed on after reload');
   step('edits and widths are saved in the browser across reloads');
@@ -394,7 +399,7 @@ try {
   assert((await page.getByTestId('edit-section-5-body').inputValue()).includes('**Shipped** in 2024.'), 'the hand-edited outcome survived');
   assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
   assert((await page.getByTestId('edit-page-metaDescription').inputValue()) === 'AI revised description.', 'untouched description took the AI\'s text');
-  assert((await page.getByTestId('width-text-4').inputValue()) === '4', 'hand-set width survived');
+  assert((await widthValue(page.getByTestId('width-text-4'))) === '4', 'hand-set width survived');
   assert(!(await page.getByTestId('outline-van-research').isChecked()), 'hand-set outline survived the revise');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 
@@ -496,7 +501,7 @@ try {
   assert((await sectionHeadings()) === headingsBefore - 1, 'Edit tab has one text block fewer');
   assert((await page.getByTestId('edit-section-2-body').inputValue()) === 'Edited in the **Edit** tab.', 'a hand edit after the removed block stayed on its block');
   assert((await page.getByTestId('edit-section-4-body').inputValue()).includes('**Shipped** in 2024.'), 'the hand-edited outcome moved up with its block');
-  assert((await page.getByTestId('width-text-4').inputValue()) === '8', 'its hand-set width moved with it');
+  assert((await widthValue(page.getByTestId('width-text-4'))) === '8', 'its hand-set width moved with it');
   step('removing a text block keeps later hand edits on the right blocks');
 
   await page.reload();

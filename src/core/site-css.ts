@@ -1,4 +1,5 @@
 // Theme for generated sites. Kept small; Bootstrap 5.3 does the heavy lifting.
+import { WIDTH_BAR_CSS } from './width-bar.ts';
 export const SITE_CSS = `:root{--pc-accent:#e8590c;--pc-dark:#16181b;--pc-image-outline:#8a8a8a}
 body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.6}
 .header{background:var(--pc-dark)}
@@ -36,8 +37,8 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 @media print{.header,.site-footer,.pc-pager{display:none}body{padding-top:0}}
 `;
 
-/** Extra styles used only inside the in-app preview (in-place editing and width buttons). Never written to the built site. */
-export const EDIT_CSS = `
+/** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. */
+const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}
 [data-pc-field]:hover{outline:2px dashed rgba(232,89,12,.45);outline-offset:3px}
 [data-pc-field]:focus{outline:2px solid #e8590c;outline-offset:3px}
@@ -48,17 +49,17 @@ export const EDIT_CSS = `
 .pc-block:hover>.pc-text{outline:2px solid rgba(232,89,12,.3);outline-offset:6px;border-radius:4px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid #e8590c33;outline-offset:6px}
-.pc-wctl{position:absolute;top:-1.6rem;right:0;display:flex;gap:2px;z-index:5;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;opacity:0;transition:opacity .1s}
+.pc-wctl{position:absolute;left:0;right:auto;bottom:100%;top:auto;margin-bottom:4px;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;z-index:6;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;white-space:nowrap;opacity:0;transition:opacity .1s;overflow:visible}
 .pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1}
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .5rem;border-radius:4px;font:inherit;cursor:pointer}
 .pc-wctl button:focus-visible{outline:2px solid #e8590c}
 .pc-wctl button[aria-pressed=true]{background:#e8590c;color:#fff}
 .pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.pc-wctl select{font:inherit;border:1px solid #ced4da;border-radius:4px;padding:.05rem .2rem;background:#fff}
 .pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0;padding:.25rem .5rem;border-top:3px dashed #e8590c;font:13px system-ui;color:#c2410c}
 .pc-break-label{font-weight:600}
 .pc-break button{border:1px solid #e8590c;background:#fff;color:#c2410c;border-radius:4px;padding:.1rem .5rem;font:inherit;cursor:pointer}
 .pc-break button:hover,.pc-break button:focus-visible{background:#e8590c;color:#fff;outline:2px solid #e8590c;outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 `;
+export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

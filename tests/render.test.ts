@@ -247,8 +247,13 @@ describe('editable preview markup', () => {
     expect(html).toContain('data-pc-field="body" data-pc-section="1"');
     expect(html).toContain('data-pc-field="fact-value" data-pc-fact="0"');
     expect(html).toContain('data-pc-block="image" data-pc-image="1"');
-    expect(html).toMatch(/<select data-pc-width[^>]*>[\s\S]*?<option value="6" selected>1\/2<\/option>/);
-    expect(html).toContain('Other (1–12 columns)');
+    expect(html).toContain('role="slider"');
+    expect(html).toContain('data-pc-width');
+    expect(html).toContain('aria-valuenow="6"');
+    expect(html).toContain('aria-valuetext="1/2 width"');
+    expect(html).toContain('>1/2</span>');
+    expect(html).not.toContain('<select');
+    expect(html).not.toContain('Other (1–12 columns)');
     expect(html).not.toContain('data-pc-newrow');
     expect(html).not.toContain('New row');
     expect(html).toContain('data-pc-field="subtitle"');

@@ -10,15 +10,21 @@ export type { Width };
 export const MIN_COLS = 1;
 export const MAX_COLS = 12;
 
-/** The widths the menus offer first, as [columns, label]. */
-export const COMMON_WIDTHS: [number, string][] = [
-  [3, '1/4'], [4, '1/3'], [5, '5/12'], [6, '1/2'], [7, '7/12'], [8, '2/3'], [9, '3/4'], [12, 'Full'],
-];
-/** The rest, offered under "Other (1–12 columns)". */
-export const OTHER_WIDTHS: [number, string][] = [[1, '1/12'], [2, '1/6'], [10, '5/6'], [11, '11/12']];
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
 
+/** Reduced fraction of 12 columns, or "Full" for 12. */
 export function widthLabel(cols: number): string {
-  return [...COMMON_WIDTHS, ...OTHER_WIDTHS].find(([c]) => c === cols)?.[1] ?? `${cols}/12`;
+  if (cols === MAX_COLS) return 'Full';
+  if (!Number.isInteger(cols) || cols < MIN_COLS || cols > MAX_COLS) return `${cols}/12`;
+  const g = gcd(cols, MAX_COLS);
+  return `${cols / g}/${MAX_COLS / g}`;
+}
+
+/** Spoken or tooltip phrase: "1/2 width", or "Full width" for 12. */
+export function widthPhrase(cols: number): string {
+  return cols === MAX_COLS ? 'Full width' : `${widthLabel(cols)} width`;
 }
 
 /** Stacks full width on phones; uses the column span from the lg breakpoint (desktop) up. */

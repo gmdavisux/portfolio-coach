@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMMON_WIDTHS, OTHER_WIDTHS, defaultWidth, hasLede, packRows, pageBlocks, parseWidth, toCols, widthClass, widthLabel, type Block } from '../src/core/blocks.ts';
+import { defaultWidth, hasLede, packRows, pageBlocks, parseWidth, toCols, widthClass, widthLabel, widthPhrase, type Block } from '../src/core/blocks.ts';
 import { setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
@@ -49,10 +49,11 @@ describe('parseWidth', () => {
     expect(v(-3)).toBeNull();
     expect(v(250)).toBeNull();
   });
-  it('labels widths as fractions where it can', () => {
-    expect([12, 6, 4, 8, 3, 9, 5, 7, 1, 2, 10, 11].map(widthLabel)).toEqual(
-      ['Full', '1/2', '1/3', '2/3', '1/4', '3/4', '5/12', '7/12', '1/12', '1/6', '5/6', '11/12']);
-    expect([...COMMON_WIDTHS, ...OTHER_WIDTHS].map(([c]) => c).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  it('labels every column count as a reduced fraction, or Full', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(widthLabel)).toEqual(
+      ['1/12', '1/6', '1/4', '1/3', '5/12', '1/2', '7/12', '2/3', '3/4', '5/6', '11/12', 'Full']);
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(widthPhrase)).toEqual(
+      ['1/12 width', '1/6 width', '1/4 width', '1/3 width', '5/12 width', '1/2 width', '7/12 width', '2/3 width', '3/4 width', '5/6 width', '11/12 width', 'Full width']);
   });
 });
 
