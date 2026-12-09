@@ -60,13 +60,26 @@ describe('Page settings', () => {
     expect(html(p, 'home')).not.toContain('data-testid="edit-page-slug"');
   });
 
-  it('gap 5: Home lists each case study card photo, with an input to set it', () => {
+  it('gap 5: Home lists each case study card, and says to click it in the preview', () => {
     const p = filledExample();
     const h = html(p, 'home');
     const slug = p.pages.find((d) => d.pageType === 'caseStudy')!.content!.slug;
     expect(h).toContain('data-testid="settings-cards"');
-    expect(h).toContain(`data-testid="card-img-${slug}"`);
+    expect(h).toContain(`data-testid="card-${slug}"`);
+    expect(h).toContain('Click the card in the preview to change its photo and crop.');
     expect(html(p, 'caseStudy')).not.toContain('data-testid="settings-cards"');
+  });
+
+  it('gap 5b: the card photo and crop live in the preview panel, not in Page settings', () => {
+    const p = filledExample();
+    const h = html(p, 'home');
+    const slug = p.pages.find((d) => d.pageType === 'caseStudy')!.content!.slug;
+    expect(h).not.toContain(`data-testid="card-fit-${slug}"`);
+    expect(h).not.toContain(`data-testid="card-img-${slug}"`);
+    expect(h).toContain('card photo (its hero image)');
+    // With a separate card photo stored, the card says so.
+    const withCard = html(p, 'home', ['example-caseStudy/card']);
+    expect(withCard).toContain('card photo (a separate photo for the card)');
   });
 
   it('gap 6: "Remove photo, keep the spot" shows only when a photo is stored', () => {

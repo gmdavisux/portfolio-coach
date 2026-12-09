@@ -242,6 +242,8 @@ describe('break: replies and the old New row', () => {
     const p = structuredClone(project);
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
     (cs.content!.sections[2] as { newRow?: boolean }).newRow = true;
+    // Title already the project name, so the title sync (migrate.test.ts) stays out of this test.
+    cs.content!.title = 'Pocket Loop';
     cs.editedFields = ['sections.2.newRow', 'sections.2.body'];
     const m = migrateProject(p).pages.find((d) => d.pageType === 'caseStudy')!;
     expect(JSON.stringify(m.content)).not.toMatch(/newRow|breakBefore/);

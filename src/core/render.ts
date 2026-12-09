@@ -270,18 +270,40 @@ export function cardImageIndex(p: Pick<PortfolioPageV1, 'images'>): number {
   return hero >= 0 ? hero : p.images.length ? 0 : -1;
 }
 
+/**
+ * Which photo a case study's home-page card shows, and how it is cropped.
+ * A photo stored under "slug/card" is a separate image made for the card and wins over the
+ * hero image; the crop settings live on the page's draft (hand-set, never from the AI).
+ */
+function cardPhoto(ctx: Ctx, p: PortfolioPageV1, prefix: string): { src: string; alt: string; fit: string; position: string } | null {
+  const draft = ctx.project.pages.find((d) => d.content === p);
+  const card = draft?.card;
+  const fit = card?.fit === 'contain' ? 'contain' : 'cover';
+  const position = card?.position?.trim() || 'center';
+  const hero = p.images[cardImageIndex(p)];
+  const cardFile = ctx.images[`${p.slug}/card`];
+  if (cardFile) {
+    const src = ctx.opts.imageUrl?.(`${p.slug}/card`) ?? prefix + imagePath(p.slug, 'card', cardFile.ext);
+    return { src, alt: card?.alt?.trim() || (hero ? hero.alt : p.navLabel), fit, position };
+  }
+  if (!hero) return null;
+  const src = imgSrc(ctx, p.slug, hero, prefix);
+  if (!src) return null;
+  return { src, alt: hero.alt, fit, position };
+}
+
 function workCards(ctx: Ctx, prefix: string): string {
   const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
   if (!work.length) return '';
   const cards = work.map((p) => {
     const hero = p.images[cardImageIndex(p)];
-    const src = hero ? imgSrc(ctx, p.slug, hero, prefix) : null;
+    const photo = cardPhoto(ctx, p, prefix);
     const line = outlineClass(hero);
-    const media = src
-      ? `<img src="${esc(src)}" class="card-img-top${line}" alt="${esc(hero!.alt)}" loading="lazy">`
+    const media = photo
+      ? `<img src="${esc(photo.src)}" class="card-img-top${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<div class="card-img-top pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
-    return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}">${media}
-          <div class="card-body"><h3 class="h5 card-title">${esc(heading(ctx, p).headline)}</h3><p class="card-text">${esc(p.metaDescription)}</p></div></a></div>`;
+    return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
+          <div class="card-body"><h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(heading(ctx, p).headline)}</h3><p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p></div></a></div>`;
   }).join('\n        ');
   return `    <section class="container pc-section" id="work">
       <h2>Work</h2>
@@ -375,6 +397,10 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
       const f = images[`${p.slug}/${im.id}`];
       if (f) files.push({ path: imagePath(p.slug, im.id, f.ext), content: f.data });
       else if (!im.optional) warnings.push(`"${p.title}" is still waiting for an image: ${im.suggestedShot}`);
+    }
+    if (p.pageType === 'caseStudy') {
+      const cardFile = images[`${p.slug}/card`];
+      if (cardFile) files.push({ path: imagePath(p.slug, 'card', cardFile.ext), content: cardFile.data });
     }
   }
   if (!project.settings.siteUrl) warnings.push('Set the site address (for example https://yourname.github.io) so the sitemap has full links.');

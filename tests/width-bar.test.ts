@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { widthFromKey, widthBarHtml } from '../src/core/width-bar.ts';
+import { WIDTH_BAR_CSS, widthFromKey, widthBarHtml } from '../src/core/width-bar.ts';
 import { widthLabel, widthPhrase } from '../src/core/blocks.ts';
 
 const LABELS = ['1/12', '1/6', '1/4', '1/3', '5/12', '1/2', '7/12', '2/3', '3/4', '5/6', '11/12', 'Full'] as const;
@@ -9,6 +9,14 @@ describe('width bar labels', () => {
   it('names all 12 column counts as reduced fractions, or Full', () => {
     expect(Array.from({ length: 12 }, (_, i) => widthLabel(i + 1))).toEqual([...LABELS]);
     expect(Array.from({ length: 12 }, (_, i) => widthPhrase(i + 1))).toEqual([...PHRASES]);
+  });
+});
+
+describe('width bar colors', () => {
+  it('paints the segments gray, not primary orange, so it does not read as a gauge', () => {
+    expect(WIDTH_BAR_CSS).toContain('background:#adb5bd;');
+    expect(WIDTH_BAR_CSS).toContain('.pc-wseg.is-on::before{inset:0 1px;width:auto;transform:none;border-radius:2px;background:#495057}');
+    expect(WIDTH_BAR_CSS).not.toContain('background:var(--bs-primary)');
   });
 });
 

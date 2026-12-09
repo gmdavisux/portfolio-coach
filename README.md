@@ -107,7 +107,7 @@ pages saved before this existed and for a new AI reply that leaves the field out
 border is used in the preview, the downloaded zip, and GitHub publish.
 
 **Site style.** **Site style**, in the bar above the preview, slides in from the right. Presets: Classic
-dark band (the original look), Light, Warm, and Bold. You can also set the accent color, page
+dark band (the original look), Light, Warm, and Bold. You can also set the primary color, page
 background, text color, header band (top bar, home band, and footer), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.
 Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will

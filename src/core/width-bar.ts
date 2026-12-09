@@ -8,14 +8,14 @@ export { widthLabel, widthPhrase };
 export const WIDTH_BAR_CSS = `
 .pc-wbar{position:relative;display:inline-flex;align-items:center;gap:.4rem;box-sizing:border-box;height:1.6rem;padding:0 .35rem 0 .45rem;border:1px solid #ced4da;border-radius:6px;background:#f8f9fa;font:12px/1 system-ui,sans-serif;color:#343a40;user-select:none;-webkit-user-select:none;touch-action:manipulation;vertical-align:middle}
 .pc-wbar:focus{outline:none}
-.pc-wbar:focus-visible{outline:2px solid #e8590c;outline-offset:2px}
+.pc-wbar:focus-visible{outline:2px solid var(--bs-primary);outline-offset:2px}
 .pc-wbar-label{min-width:2.2em;font-weight:600;text-align:right}
 .pc-wbar-track{display:flex;align-items:stretch;height:1rem}
 .pc-wseg{position:relative;flex:0 0 16px;width:16px;min-width:16px;height:100%;cursor:pointer}
-.pc-wseg::before{content:"";position:absolute;left:50%;top:2px;bottom:2px;width:2px;transform:translateX(-50%);background:var(--pc-accent,var(--accent,#e8590c));border-radius:1px}
-.pc-wseg.is-on::before{inset:0 1px;width:auto;transform:none;border-radius:2px}
+.pc-wseg::before{content:"";position:absolute;left:50%;top:2px;bottom:2px;width:2px;transform:translateX(-50%);background:#adb5bd;border-radius:1px}
+.pc-wseg.is-on::before{inset:0 1px;width:auto;transform:none;border-radius:2px;background:#495057}
 .pc-wbar:hover .pc-wseg::before,.pc-wbar.is-previewing .pc-wseg::before{left:50%;right:auto;top:2px;bottom:2px;width:2px;transform:translateX(-50%);border-radius:1px}
-.pc-wbar:hover .pc-wseg:hover::before,.pc-wbar:hover .pc-wseg:has(~ .pc-wseg:hover)::before,.pc-wbar.is-previewing .pc-wseg.is-preview::before{inset:0 1px;width:auto;transform:none;border-radius:2px}
+.pc-wbar:hover .pc-wseg:hover::before,.pc-wbar:hover .pc-wseg:has(~ .pc-wseg:hover)::before,.pc-wbar.is-previewing .pc-wseg.is-preview::before{inset:0 1px;width:auto;transform:none;border-radius:2px;background:#495057}
 .pc-wtip{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);padding:.2rem .45rem;border-radius:6px;background:#212529;color:#fff;font:11px/1.2 system-ui,sans-serif;white-space:nowrap;pointer-events:none;opacity:0;visibility:hidden;z-index:8}
 .pc-wtip::after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#212529}
 .pc-wseg:hover .pc-wtip,.pc-wbar:focus .pc-wseg.is-on:not(:has(~ .pc-wseg.is-on)) .pc-wtip{opacity:1;visibility:visible}

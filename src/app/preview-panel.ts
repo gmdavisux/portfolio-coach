@@ -2,12 +2,26 @@
 // "Remove this?" confirmation. They live outside the preview iframe (so the style drawer and the
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel } from '../core/types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type HeadingLevel } from '../core/types.ts';
 
-export type Target = { kind: 'image' | 'text'; index: number };
+/** A card target names its case study by slug; image and text targets use the block index. */
+export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string };
+
+/** Crop positions for a card photo: CSS object-position value, then its plain label. */
+export const CARD_POSITIONS: [string, string][] = [
+  ['center', 'Center'],
+  ['top', 'Top'],
+  ['bottom', 'Bottom'],
+  ['left', 'Left'],
+  ['right', 'Right'],
+  ['left top', 'Top left'],
+  ['right top', 'Top right'],
+  ['left bottom', 'Bottom left'],
+  ['right bottom', 'Bottom right'],
+];
 
 export interface PanelModel {
-  /** Image id, or the text block's heading, for the panel title. */
+  /** Image id, the text block's heading, or the case study's menu label, for the panel title. */
   name: string;
   /** This block starts a new row on purpose. */
   breakBefore: boolean;
@@ -15,6 +29,7 @@ export interface PanelModel {
   canBreak: boolean;
   text?: { hasHeading: boolean; headingLevel: HeadingLevel; maxHeadingLevel: HeadingLevel; bodyStyle: BodyStyle };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
+  card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
 }
 
 export interface PanelActions {
@@ -29,6 +44,12 @@ export interface PanelActions {
   replaceFile(index: number, file: File): Promise<void>;
   /** Returns an error message when the block cannot be removed. */
   remove(t: Target): string | undefined;
+  /** A case study card's crop setting: fit, position, or alt text. */
+  setCardField(slug: string, field: 'fit' | 'position' | 'alt', value: string): void;
+  /** Store a photo made for the card (the case study page keeps its own photo). */
+  replaceCardFile(slug: string, file: File): Promise<void>;
+  /** Drop the card's own photo; the card goes back to using the hero photo. */
+  removeCardFile(slug: string): void;
   /** Put keyboard focus back on the block that was open. */
   restoreFocus(t: Target): void;
 }
@@ -62,6 +83,26 @@ export function createPanel(actions: PanelActions) {
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
       ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
+  }
+
+  function cardBody(m: NonNullable<PanelModel['card']>): string {
+    const fitOpt = (v: string, label: string) => `<option value="${v}"${m.fit === v ? ' selected' : ''}>${label}</option>`;
+    const posOpt = ([v, label]: [string, string]) => `<option value="${v}"${m.position === v ? ' selected' : ''}>${label}</option>`;
+    return `
+      <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the card photo' : 'Add a card photo'}</span>
+        <input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace the card photo' : 'Choose a card photo'}">
+        <small class="pcp-hint">A photo made for the card, cropped square. The case study page keeps its own photo.</small></div>
+      <label class="pcp-field"><span class="pcp-label">Crop</span>
+        <select data-pcp-card="fit" data-testid="panel-card-fit" aria-label="How the card photo is cropped">${fitOpt('cover', 'Crop to fill the square')}${fitOpt('contain', 'Show the whole image')}</select></label>
+      <label class="pcp-field"><span class="pcp-label">Crop position</span>
+        <select data-pcp-card="position" data-testid="panel-card-position" aria-label="Which part of the card photo stays in the square">${CARD_POSITIONS.map(posOpt).join('')}</select>
+        <small class="pcp-hint">Where the square crops from. Top keeps heads in a tall photo; Center is the safe default.</small></label>
+      <label class="pcp-field"><span class="pcp-label">Alt text for the card photo</span>
+        <input data-pcp-card="alt" data-testid="panel-card-alt" value="${esc(m.alt)}" aria-label="Alt text for the card photo">
+        <small class="pcp-hint">Only used when the card has its own photo; otherwise the ${esc(m.heroId)} photo's alt text is used.</small></label>
+      ${m.hasFile ? `
+      <button type="button" class="ghost" data-pcp-remove-card data-testid="panel-card-remove">Remove card photo</button>
+      <small class="pcp-hint">The card goes back to using the ${esc(m.heroId)} photo.</small>` : ''}`;
   }
 
   const BODY_LABELS: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
@@ -100,8 +141,9 @@ export function createPanel(actions: PanelActions) {
     if (!m) { close(false); return; }
     open = t;
     layer.querySelector('.pcp-wrap')?.remove();
-    const title = t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
-    const body = t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m));
+    const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
+    const body = t.kind === 'card' && m.card ? cardBody(m.card)
+      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m));
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -191,6 +233,10 @@ export function createPanel(actions: PanelActions) {
     if (!b) return;
     if (b.hasAttribute('data-pcp-close')) close(true);
     else if (b.hasAttribute('data-pcp-remove')) askRemove();
+    else if (b.hasAttribute('data-pcp-remove-card')) {
+      // Dropping the card's own photo is not destructive: the card falls back to the hero photo.
+      if (open?.kind === 'card') { actions.removeCardFile(open.slug); show(open); }
+    }
     else if (b.hasAttribute('data-pcm-cancel')) cancelRemove();
     else if (b.hasAttribute('data-pcm-ok')) confirmRemove();
   });
@@ -199,7 +245,12 @@ export function createPanel(actions: PanelActions) {
   });
   layer.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement | HTMLTextAreaElement;
-    if (!open || !el.dataset.pcpField) return;
+    if (!open) return;
+    if (el.dataset.pcpCard === 'alt' && open.kind === 'card') {
+      actions.setCardField(open.slug, 'alt', el.value);
+      return;
+    }
+    if (!el.dataset.pcpField || open.kind !== 'image') return;
     const err = actions.setField(open.index, el.dataset.pcpField as 'alt', el.value);
     const out = layer.querySelector<HTMLElement>(`[data-err-for="${el.dataset.pcpField}"]`);
     if (out) out.textContent = err ?? '';
@@ -208,7 +259,11 @@ export function createPanel(actions: PanelActions) {
   layer.addEventListener('change', async (e) => {
     const el = e.target as HTMLInputElement;
     if (!open) return;
-    if (el.dataset.pcpStyle) {
+    if (el.dataset.pcpCard && open.kind === 'card') {
+      actions.setCardField(open.slug, el.dataset.pcpCard as 'fit' | 'position', el.value);
+      return;
+    }
+    if (open.kind === 'text' && el.dataset.pcpStyle) {
       const field = el.dataset.pcpStyle as 'headingLevel' | 'bodyStyle';
       const err = actions.setStyle(open.index, field, (field === 'headingLevel' ? Number(el.value) : el.value) as HeadingLevel);
       if (err) { // put the choice back to what is really set, and say why
@@ -219,10 +274,11 @@ export function createPanel(actions: PanelActions) {
       const err = actions.setBreak(open, el.checked);
       const out = layer.querySelector<HTMLElement>('[data-err-for="break"]');
       if (out) out.textContent = err ?? '';
-    } else if (el.hasAttribute('data-pcp-outline')) actions.setOutline(open.index, el.checked);
+    } else if (el.hasAttribute('data-pcp-outline') && open.kind === 'image') actions.setOutline(open.index, el.checked);
     else if (el.type === 'file' && el.files?.[0]) {
       const t = open;
-      await actions.replaceFile(t.index, el.files[0]);
+      if (t.kind === 'card') await actions.replaceCardFile(t.slug, el.files[0]);
+      else if (t.kind === 'image') await actions.replaceFile(t.index, el.files[0]);
       if (open === t) show(t); // the label now says "Replace"
     }
   });

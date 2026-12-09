@@ -1,7 +1,7 @@
 import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback } from '../core/extract.ts';
-import { buildSite, renderPage } from '../core/render.ts';
+import { buildSite, cardImageIndex, renderPage } from '../core/render.ts';
 import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
@@ -59,6 +59,10 @@ function siteNames(): string[] {
   return [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
 }
 const current = () => project.pages.find((p) => p.id === view);
+
+/** The case-study draft behind a home-page card, by its slug. */
+const cardDraft = (slug: string): PageDraft | undefined =>
+  project.pages.find((p) => p.pageType === 'caseStudy' && p.content?.slug === slug);
 const app = document.getElementById('app')!;
 
 /** Images keyed the way the renderer wants them: "<slug>/<imageId>". */
@@ -70,6 +74,9 @@ function imagesBySlug(): ImageStore {
       const f = images[`${d.id}/${im.id}`];
       if (f) out[`${d.content.slug}/${im.id}`] = f;
     }
+    // A case study's separate card photo, if it has one.
+    const card = images[`${d.id}/card`];
+    if (card && d.content.pageType === 'caseStudy') out[`${d.content.slug}/card`] = card;
   }
   return out;
 }
@@ -163,7 +170,7 @@ function drawerToggle(): string {
   const label = drawerOpen
     ? '<span class="chev" aria-hidden="true">«</span><span>Pages &amp; controls</span>'
     : '<span>Pages &amp; controls</span><span class="chev" aria-hidden="true">»</span>';
-  return `<button type="button" class="drawer-toggle" data-act="toggle-drawer" data-testid="drawer-toggle" aria-controls="pc-drawer" aria-expanded="${drawerOpen}"
+  return `<button type="button" class="drawer-toggle small" data-act="toggle-drawer" data-testid="drawer-toggle" aria-controls="pc-drawer" aria-expanded="${drawerOpen}"
     title="${drawerOpen ? 'Hide' : 'Show'} the page list and the controls for this page">${label}</button>`;
 }
 
@@ -210,6 +217,7 @@ function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
 
 /** Open the drawer on Page settings, at one block's extra settings (the block's Options button). */
 function openDrawerTo(t: Target): void {
+  if (t.kind === 'card') return; // cards open only the panel, never the drawer
   const d = current();
   if (!d?.content) return;
   const sec: SettingsSection = t.kind === 'image' ? 'photos' : 'headings';
@@ -227,7 +235,7 @@ function openDrawerTo(t: Target): void {
 function stageBar(d: PageDraft | undefined): string {
   const dl = `<button type="button" class="${view === 'publish' ? '' : 'ghost '}small" data-go="${view === 'publish' ? lastPage : 'publish'}" data-testid="nav-publish" aria-pressed="${view === 'publish'}">Download or publish</button>`;
   if (!d) return `<span class="stage-title">Download or publish</span><span class="spacer"></span>${styleButton()}${dl}`;
-  const modes = d.content ? `<span class="view-toggle" role="group" aria-label="Preview size">
+  const modes = d.content ? `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>` : '';
   return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="spacer"></span>${modes}${styleButton()}${dl}`;
@@ -392,9 +400,14 @@ function previewPanel(d: PageDraft): string {
 
 function previewHtml(d: PageDraft): string {
   const byDraft: Record<string, string> = {};
-  for (const p of project.pages) for (const im of p.content?.images ?? []) {
-    const k = `${p.id}/${im.id}`;
-    if (images[k]) byDraft[`${p.content!.slug}/${im.id}`] = objectUrl(k);
+  for (const p of project.pages) {
+    for (const im of p.content?.images ?? []) {
+      const k = `${p.id}/${im.id}`;
+      if (images[k]) byDraft[`${p.content!.slug}/${im.id}`] = objectUrl(k);
+    }
+    if (images[`${p.id}/card`] && p.content?.pageType === 'caseStudy') {
+      byDraft[`${p.content.slug}/card`] = objectUrl(`${p.id}/card`);
+    }
   }
   return renderPage(project, d.content!, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k] });
 }
@@ -433,7 +446,7 @@ function reloadPreviewSoon(): void {
   reloadTimer = window.setTimeout(reloadPreview, 250);
 }
 
-const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value']);
+const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value', 'card-title', 'card-text']);
 
 let wiredPreview: Document | null = null;
 
@@ -459,15 +472,29 @@ function wirePreview(frame: HTMLIFrameElement): void {
 
   const field = (t: EventTarget | null) => (t as Element | null)?.closest?.('[data-pc-field]') as HTMLElement | null;
   const content = () => current()!.content!;
+  /** The page (and its draft) a preview field edits. A card's fields belong to its case study; the rest belong to the page in view. */
+  const pageOfField = (el: HTMLElement): { page: PortfolioPageV1; draft: PageDraft } | null => {
+    const slug = el.closest('[data-pc-card]')?.getAttribute('data-pc-card');
+    if (slug) {
+      const target = cardDraft(slug);
+      return target?.content ? { page: target.content, draft: target } : null;
+    }
+    const d = current();
+    return d?.content ? { page: d.content, draft: d } : null;
+  };
   const readText = (el: HTMLElement) => {
     const v = (el.innerText ?? el.textContent ?? '').replace(/\r\n?/g, '\n');
     return SINGLE_LINE.has(el.dataset.pcField!) ? v.replace(/\s*\n\s*/g, ' ').trim() : v;
   };
   const stored = (el: HTMLElement): string => {
-    const c = content();
+    const target = pageOfField(el);
+    if (!target) return '';
+    const c = target.page;
     const i = Number(el.dataset.pcSection);
     const f = Number(el.dataset.pcFact);
     switch (el.dataset.pcField) {
+      case 'card-title': return c.title;
+      case 'card-text': return c.metaDescription;
       case 'title': return c.title;
       case 'subtitle': return c.subtitle ?? '';
       case 'heading': return c.sections[i]?.heading ?? '';
@@ -477,11 +504,15 @@ function wirePreview(frame: HTMLIFrameElement): void {
     }
   };
   const apply = (el: HTMLElement, v: string): void => {
-    const c = content();
+    const target = pageOfField(el);
+    if (!target) return;
+    const c = target.page;
     const i = Number(el.dataset.pcSection);
     const f = Number(el.dataset.pcFact);
     let res: EditResult;
     switch (el.dataset.pcField) {
+      case 'card-title': res = setPageField(c, 'title', v); break;
+      case 'card-text': res = setPageField(c, 'metaDescription', v); break;
       case 'title': res = setPageField(c, 'title', v); break;
       case 'subtitle': res = setPageField(c, 'subtitle', v); break;
       case 'heading': res = setSectionField(c, i, 'heading', v); break;
@@ -489,7 +520,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       case 'fact-label': res = setFactField(c, f, 'label', v); break;
       default: res = setFactField(c, f, 'value', v);
     }
-    if (!res.error) commitContent(res.page);
+    if (!res.error) commitContent(res.page, target.draft);
   };
 
   doc.addEventListener('focusin', (e) => {
@@ -524,8 +555,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
     // Escape in the preview (outside a text being edited) closes the drawer too.
     if (e.key === 'Escape' && drawerOpen && !field(e.target)) { e.preventDefault(); setDrawer(false, true); return; }
     const self = e.target as HTMLElement;
-    if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block'))) {
-      const hit = self.hasAttribute('data-pc-figure') ? figureOf(self) : targetOfBlock(self);
+    if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block') || self.hasAttribute('data-pc-card'))) {
+      const hit = self.hasAttribute('data-pc-figure') ? figureOf(self)
+        : self.hasAttribute('data-pc-card') ? cardOf(self) : targetOfBlock(self);
       if (hit) { e.preventDefault(); panel.open(hit); return; }
     }
     const el = field(e.target);
@@ -555,6 +587,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const fig = el?.closest<HTMLElement>('[data-pc-figure]');
     return fig ? { kind: 'image', index: Number(fig.dataset.pcFigure) } : null;
   };
+  const cardOf = (el: Element | null): Target | null => {
+    const card = el?.closest<HTMLElement>('[data-pc-card]');
+    return card?.dataset.pcCard ? { kind: 'card', slug: card.dataset.pcCard } : null;
+  };
   const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
     ? { kind: 'text', index: Number(blk.dataset.pcSection) }
     : figureOf(blk.querySelector('[data-pc-figure]'));
@@ -578,8 +614,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (!target.closest('.pc-wctl') || target.closest('[data-pc-open]')) {
       const blk = blockOf(target);
       const options = !!target.closest('[data-pc-open]') && !!blk;
+      // A click on editable text edits the text; it does not open the panel.
+      const onField = !!target.closest('[data-pc-field]');
       const hit = options ? targetOfBlock(blk!)
-        : figureOf(target) ?? (blk?.dataset.pcBlock === 'text' && !target.closest('[data-pc-field]') ? targetOfBlock(blk) : null);
+        : figureOf(target) ?? (onField ? null : cardOf(target)) ?? (blk?.dataset.pcBlock === 'text' && !onField ? targetOfBlock(blk) : null);
       // Only Options opens the drawer, at that block's extra settings. Plain clicks leave it as it is.
       if (hit && options) openDrawerTo(hit);
       if (hit) panel.open(hit); else panel.close(false);
@@ -592,9 +630,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
   });
 }
 
-/** Store edited page content, mark the page as hand-edited, and save. */
-function commitContent(page: PortfolioPageV1): void {
-  const d = current();
+/** Store edited page content, mark the page as hand-edited, and save. Defaults to the page in view; card fields pass their case study. */
+function commitContent(page: PortfolioPageV1, d: PageDraft = current()!): void {
   if (!d) return;
   const changed = d.content ? changedPaths(d.content, page) : [];
   d.content = page;
@@ -627,6 +664,24 @@ function saveEdited(d: PageDraft): void {
 // ---------- click an image or block in Preview ----------
 const panel = createPanel({
   model(t): PanelModel | null {
+    if (t.kind === 'card') {
+      const target = cardDraft(t.slug);
+      if (!target?.content) return null;
+      const pc = target.content;
+      const hero = pc.images[cardImageIndex(pc)];
+      return {
+        name: pc.navLabel,
+        breakBefore: false,
+        canBreak: false,
+        card: {
+          fit: target.card?.fit === 'contain' ? 'contain' : 'cover',
+          position: target.card?.position?.trim() || 'center',
+          alt: target.card?.alt ?? '',
+          hasFile: !!images[`${target.id}/card`],
+          heroId: hero?.id ?? 'the hero',
+        },
+      };
+    }
     const d = current();
     const c = d?.content;
     if (!d || !c) return null;
@@ -657,6 +712,7 @@ const panel = createPanel({
     return undefined;
   },
   setBreak(t, on) {
+    if (t.kind === 'card') return 'Cards do not break rows.';
     const d = current();
     if (!d?.content) return undefined;
     const res = setBlockBreak(d.content, t.kind === 'text' ? { kind: 'text', sectionIndex: t.index } : { kind: 'image', imageIndex: t.index }, on);
@@ -679,7 +735,32 @@ const panel = createPanel({
     persist();
     reloadPreview();
   },
+  setCardField(slug, field, value) {
+    const target = cardDraft(slug);
+    if (!target) return;
+    target.card = { ...target.card };
+    if (field === 'fit') target.card.fit = value === 'contain' ? 'contain' : 'cover';
+    else if (field === 'position') target.card.position = value;
+    else target.card.alt = value.trim() || undefined;
+    persist();
+    if (field === 'alt') reloadPreviewSoon(); else reloadPreview();
+  },
+  async replaceCardFile(slug, file) {
+    const target = cardDraft(slug);
+    if (!target) return;
+    await storeImageFile(`${target.id}/card`, file);
+    persist();
+    reloadPreview();
+  },
+  removeCardFile(slug) {
+    const target = cardDraft(slug);
+    if (!target) return;
+    discardImageFile(`${target.id}/card`);
+    persist();
+    reloadPreview();
+  },
   remove(t) {
+    if (t.kind === 'card') return 'Cards are not removed here.';
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to remove.';
@@ -696,7 +777,8 @@ const panel = createPanel({
   },
   restoreFocus(t) {
     const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
-    const sel = t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
+    const sel = t.kind === 'card' ? `[data-pc-card="${t.slug}"]`
+      : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
       : `[data-pc-figure="${t.index}"][tabindex], [data-pc-block="image"][data-pc-image="${t.index}"]`;
     doc?.querySelector<HTMLElement>(sel)?.focus();
   },
@@ -804,7 +886,7 @@ function styleDrawer(): string {
   const s = resolveStyle(project.style);
   const active = activePresetId(s);
   const warnings = styleContrastWarnings(s);
-  const color = (key: 'accent' | 'background' | 'text' | 'header', label: string) =>
+  const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
     `<label class="style-field"><span>${label}</span><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
   const fontOpts = (selected: SiteStyle['headingFont']) => FONT_OPTIONS.map((f) =>
     `<option value="${f.id}"${f.id === selected ? ' selected' : ''}>${esc(f.label)}</option>`).join('');
@@ -822,7 +904,7 @@ function styleDrawer(): string {
       <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
       <div class="style-presets" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
         `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</div>
-      ${color('accent', 'Accent color')}
+      ${color('primary', 'Primary color')}
       ${color('background', 'Page background')}
       ${color('text', 'Text color')}
       ${color('header', 'Header band color')}
@@ -842,7 +924,7 @@ function styleDrawer(): string {
   </div>`;
 }
 
-const STYLE_FIELDS = ['accent', 'background', 'text', 'header', 'headingFont', 'bodyFont'] as const;
+const STYLE_FIELDS = ['primary', 'background', 'text', 'header', 'headingFont', 'bodyFont'] as const;
 type StyleField = (typeof STYLE_FIELDS)[number];
 function isStyleField(v: string | undefined): v is StyleField {
   return !!v && (STYLE_FIELDS as readonly string[]).includes(v);
@@ -854,7 +936,7 @@ function onStyleField(target: EventTarget | null): boolean {
   const key = target.dataset.style;
   if (!isStyleField(key)) return false;
   const cur = resolveStyle(project.style);
-  if (key === 'accent' || key === 'background' || key === 'text' || key === 'header') {
+  if (key === 'primary' || key === 'background' || key === 'text' || key === 'header') {
     const hex = canonicalHex(target.value);
     if (hex) setStyle({ ...cur, [key]: hex });
     return true;
@@ -884,7 +966,7 @@ function setStyle(next: SiteStyle | null): void {
 function syncStyleControls(): void {
   const s = resolveStyle(project.style);
   const active = activePresetId(s);
-  for (const key of ['accent', 'background', 'text', 'header'] as const) {
+  for (const key of ['primary', 'background', 'text', 'header'] as const) {
     const input = app.querySelector<HTMLInputElement>(`[data-style="${key}"]`);
     const hex = canonicalHex(s[key]);
     if (input && hex) input.value = hex;

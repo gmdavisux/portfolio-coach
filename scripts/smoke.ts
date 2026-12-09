@@ -193,7 +193,7 @@ try {
   // Preview: placeholders + attached image; edit text in place
   const frame = page.frameLocator('[data-testid=preview]');
   await frame.getByRole('heading', { level: 1 }).filter({ hasText: 'Pocket Loop' }).waitFor();
-  assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop: a retractable test-lead organizer', 'case study h1 is the headline alone');
+  assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'case study h1 is the project name, not the verbose headline');
   assert((await frame.locator('.pc-subtitle').innerText()) === 'Helion Tools · Product design · 2024', 'details sit in a smaller line under the h1');
   assert((await frame.locator('.pc-hero').count()) === 0, 'no dark header band on a case study');
   assert(await frame.getByText('Image needed').first().isVisible(), 'placeholders visible in preview');
@@ -332,20 +332,54 @@ try {
   assert(await frame.locator('.pc-card .pc-img-outline').count() === 1, 'the home-grid image is outlined');
   step('home page lists the case study (with its edited title)');
   await settings();
-  assert(await page.getByTestId('card-img-pocket-loop').count() === 1 && (await page.getByTestId('card-rmimg-pocket-loop').isVisible()), 'gap 5: Home lists the case study card photo, with Remove');
+  assert(await page.getByTestId('card-pocket-loop').count() === 1, 'gap 5: Home lists the case study card');
+  assert((await page.getByTestId('settings-cards').innerText()).includes('Click the card in the preview'), 'gap 5: Home says the card photo is set from the preview');
   assert(!(await page.getByTestId('edit-page-slug').count()), 'Home has no web address field');
-  await page.getByTestId('card-img-pocket-loop').setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: png });
-  await frame.locator('.pc-card img').first().waitFor();
-  step('gap 5: the home-card photo is set from Home Page settings');
-  await page.getByTestId('mode-build').click();
+  if (await drawerOpen()) await page.getByTestId('drawer-toggle').click();
+  // Clicking the card opens its panel, like any other image in the preview.
+  await frame.locator('.pc-card').first().click();
+  await page.getByTestId('image-panel').waitFor();
+  assert((await page.getByTestId('image-panel').innerText()).includes('Card: Pocket Loop'), 'clicking a card opens its panel');
+  const cardSrc = await frame.locator('.pc-card img').first().getAttribute('src');
+  await page.getByTestId('panel-card-file').setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: png });
+  await page.waitForFunction((old) => {
+    const img = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument?.querySelector('.pc-card img');
+    return !!img && img.getAttribute('src') !== old;
+  }, cardSrc);
+  await page.getByTestId('panel-card-fit').selectOption('contain');
+  await frame.locator('.pc-card img[style*="object-fit:contain"]').first().waitFor();
+  assert(await frame.locator('.pc-card img').first().getAttribute('style') === 'object-fit:contain;object-position:center', 'the card crop follows the panel');
+  await page.getByTestId('panel-close').click();
+  step('gap 5: the home-card photo and crop are set from the card panel');
+  // The card's title and text edit in place, like any other text in the preview.
+  // The title is changed and put back, so later steps still see the edited title.
+  const cardTitle = frame.locator('.pc-card .card-title').first();
+  await cardTitle.click();
+  await cardTitle.press('ControlOrMeta+a');
+  await cardTitle.pressSequentially('Pocket Loop 2');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop 2');
+  await cardTitle.press('ControlOrMeta+a');
+  await cardTitle.pressSequentially('Pocket Loop: edited in place');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop: edited in place');
+  const cardText = frame.locator('.pc-card .card-text').first();
+  const metaBefore = (await saved()).metaDescription;
+  await cardText.click();
+  await cardText.press('ControlOrMeta+a');
+  await cardText.pressSequentially(`${metaBefore} — revised.`);
+  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === `${before} — revised.`, metaBefore);
+  await cardText.press('ControlOrMeta+a');
+  await cardText.pressSequentially(metaBefore);
+  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === before, metaBefore);
+  step('the card title and text edit in place on the card');
+  await buildMode();
 
-  // Site style drawer: preset, accent, live preview, reset, Escape, narrow width
+  // Site style drawer: preset, primary, live preview, reset, Escape, narrow width
   const previewStyle = () => page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument;
     return {
       css: doc?.querySelector('style')?.textContent ?? '',
       bg: doc?.body ? getComputedStyle(doc.body).backgroundColor : '',
-      accent: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--pc-accent').trim() : '',
+      primary: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--bs-primary').trim() : '',
     };
   });
   await page.getByTestId('site-style').click();
@@ -361,19 +395,19 @@ try {
   await page.getByTestId('preset-warm').click();
   let look = await previewStyle();
   assert(look.css.includes('#fbf6ef') && look.bg === 'rgb(251, 246, 239)', `warm preset updates the preview (${look.bg})`);
-  await page.getByTestId('style-accent').fill('#0b6e4f');
+  await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
-  assert(look.accent === '#0b6e4f' && look.css.includes('#0b6e4f'), `accent color updates the preview (${look.accent})`);
+  assert(look.primary === '#0b6e4f' && look.css.includes('#0b6e4f'), `primary color updates the preview (${look.primary})`);
   await page.getByTestId('style-reset').click();
   look = await previewStyle();
-  assert(look.css.includes('--pc-accent:#e8590c') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
-  await page.getByTestId('style-accent').fill('#0b6e4f');
+  assert(look.css.includes('--bs-primary:#e8590c') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
+  await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
-  assert(look.accent === '#0b6e4f', 'chosen accent is applied again for the download');
+  assert(look.primary === '#0b6e4f', 'chosen primary is applied again for the download');
   await page.keyboard.press('Escape');
   await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
   assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'site-style', 'Escape closes the drawer and focus returns to the button');
-  step('drawer: preset, accent, reset, and Escape');
+  step('drawer: preset, primary, reset, and Escape');
 
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('site-style').click();
@@ -415,8 +449,8 @@ try {
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl|tabindex/.test(built), 'built page has no editing markup');
   const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
-  assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen accent');
-  assert(builtCss.includes('--pc-accent:#0b6e4f'), 'downloaded zip writes the accent into the shared stylesheet');
+  assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen primary');
+  assert(builtCss.includes('--bs-primary:#0b6e4f'), 'downloaded zip writes the primary into the shared stylesheet');
   assert(builtCss.includes('--pc-image-outline:#8a8a8a'), 'downloaded zip CSS defines the image outline color');
   assert(builtCss.includes('.pc-img-outline{border:1px solid var(--pc-image-outline)}'), 'downloaded zip CSS has the image outline rule');
   assert(built.includes('class="img-fluid rounded pc-img-outline"'), 'zip HTML outlines the hero image');
@@ -607,6 +641,10 @@ try {
   await page.getByTestId('panel-remove').click();
   await page.getByTestId('confirm-ok').click();
   await approach.waitFor({ state: 'detached' });
+  // The preview reloads by replacing the frame document, so wait for the new
+  // one to carry the images before counting: a bare count() right after the
+  // detach can read the frame mid-reload and see 0.
+  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? 0) >= n, 3);
   assert((await frame.locator('[data-pc-figure]').count()) >= 3, 'images that sat on the removed text block stay on the page');
   await settings();
   assert((await sectionHeadings()) === headingsBefore - 1, 'Page settings has one text block fewer');

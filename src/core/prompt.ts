@@ -59,7 +59,11 @@ export const OUTPUT_RULES = `Final output rules:
   person's name, the client, or "Case study" in it, and do not use
   "|" in it. Put a short detail line (for example client, project type,
   year) in the optional "subtitle" field instead. The site name is added
-  to the browser tab automatically.`;
+  to the browser tab automatically.
+- For a case study, "title" and "navLabel" must both be exactly the
+  project name from the answers, with nothing added, and "slug" must be
+  that name in lowercase kebab-case. Do not add a descriptive phrase to
+  the title; the description belongs in the body and "metaDescription".`;
 
 export const SCHEMA_TEXT = `Schema reminder (your JSON must include these keys):
 schemaVersion (number, must be 1),

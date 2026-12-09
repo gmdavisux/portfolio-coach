@@ -106,6 +106,40 @@ describe('buildSite', () => {
     expect(out.find((f) => f.path === 'images/pocket-loop/hero.jpg')?.content).toEqual(img.data);
   });
 
+  it('home cards crop square, and a separate card photo with fit and position wins over the hero', () => {
+    const img = { ext: 'jpg', data: new Uint8Array([1, 2, 3]) };
+    const p = filledExample();
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
+    // Default: the hero photo, cropped square from the center.
+    const home = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'index.html');
+    expect(home).toContain('src="images/pocket-loop/hero.jpg"');
+    expect(home).toContain('style="object-fit:cover;object-position:center"');
+    // A separate card photo wins, with its own crop and alt text, and is written to the site.
+    cs.card = { fit: 'contain', position: 'top', alt: 'Square card shot of the caddy' };
+    const cardImg = { ext: 'png', data: new Uint8Array([4, 5, 6]) };
+    const out = buildSite(p, { 'pocket-loop/hero': img, 'pocket-loop/card': cardImg }).files;
+    const cardHome = text(out, 'index.html');
+    expect(cardHome).toContain('src="images/pocket-loop/card.png"');
+    expect(cardHome).toContain('alt="Square card shot of the caddy"');
+    expect(cardHome).toContain('style="object-fit:contain;object-position:top"');
+    expect(out.find((f) => f.path === 'images/pocket-loop/card.png')?.content).toEqual(cardImg.data);
+    // The case study page itself still uses the hero photo.
+    expect(text(out, 'work/pocket-loop/index.html')).toContain('src="../../images/pocket-loop/hero.jpg"');
+  });
+
+  it('marks home cards for the preview panel, but not in the built site', () => {
+    const p = filledExample();
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const preview = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(preview).toContain('data-pc-card="pocket-loop"');
+    expect(preview).toContain('data-pc-field="card-title"');
+    expect(preview).toContain('data-pc-field="card-text"');
+    const built = text(buildSite(p).files, 'index.html');
+    expect(built).not.toContain('data-pc-card');
+    expect(built).not.toContain('data-pc-field="card-title"');
+    expect(built).not.toContain('data-pc-field="card-text"');
+  });
+
   it('adds contact details from the answers', () => {
     const c = text(files, 'contact/index.html');
     expect(c).toContain('href="mailto:hello@example.com"');

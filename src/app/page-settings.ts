@@ -93,7 +93,9 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
       <div class="thumb">${has ? `<img alt="" src="${esc(ctx.fileUrl(key))}">` : `<span>No photo${im.optional ? '<br>optional' : ''}</span>`}</div>
       <div class="slot-body">
         <h4>${esc(im.id)} <small>${notes}</small></h4>
-        ${i === cardIdx ? '<p class="qhelp">Also the photo on this case study\'s card on the home page.</p>' : ''}
+        ${i === cardIdx ? (ctx.hasFile(`${d.id}/card`)
+          ? '<p class="qhelp">The home-page card uses its own photo (click the card in the preview to change it).</p>'
+          : '<p class="qhelp">Also the photo on this case study\'s card on the home page.</p>') : ''}
         <div class="row">
           <label class="file-btn"><input type="file" accept="image/*" data-img="${key}" data-testid="img-${im.id}" aria-label="${has ? 'Replace' : 'Add'} the photo for ${esc(im.id)}"><span aria-hidden="true">${has ? 'Replace photo' : 'Add a photo'}</span></label>
           ${has ? `<button type="button" class="ghost small" data-rmimg="${key}" data-testid="rmimg-${im.id}">Remove photo, keep the spot</button>` : ''}
@@ -118,15 +120,14 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
         <p class="qhelp">${pc ? 'This case study has no image spot for its card.' : 'Build this case study first; its card appears when it has copy.'}</p></div></div>`;
     }
     const im = pc.images[idx];
-    const key = `${p.id}/${im.id}`;
+    const cardKey = `${p.id}/card`;
+    const hasCard = ctx.hasFile(cardKey);
+    const key = hasCard ? cardKey : `${p.id}/${im.id}`;
     const has = ctx.hasFile(key);
     return `<div class="slot card-slot" data-testid="card-${esc(pc.slug)}">
       <div class="thumb">${has ? `<img alt="" src="${esc(ctx.fileUrl(key))}">` : '<span>No photo</span>'}</div>
-      <div class="slot-body"><h4>${name} <small>card photo (its ${esc(im.id)} image)</small></h4>
-        <div class="row">
-          <label class="file-btn"><input type="file" accept="image/*" data-img="${key}" data-testid="card-img-${esc(pc.slug)}" aria-label="${has ? 'Replace' : 'Add'} the card photo for ${name}"><span aria-hidden="true">${has ? 'Replace card photo' : 'Add a card photo'}</span></label>
-          ${has ? `<button type="button" class="ghost small" data-rmimg="${key}" data-testid="card-rmimg-${esc(pc.slug)}">Remove photo, keep the spot</button>` : ''}
-        </div>
+      <div class="slot-body"><h4>${name} <small>${hasCard ? 'card photo (a separate photo for the card)' : `card photo (its ${esc(im.id)} image)`}</small></h4>
+        <p class="qhelp">Click the card in the preview to change its photo and crop.</p>
         <p class="qhelp"><strong>Card text:</strong> ${esc(pc.metaDescription)}</p>
         <button type="button" class="ghost small" data-go="${p.id}" data-go-mode="settings">Change it in ${name}'s Page settings</button>
       </div></div>`;

@@ -1,5 +1,6 @@
 // Site style: one object, one stylesheet. Preview, zip, and GitHub publish all call siteCss().
-// The default object reproduces site-css.ts exactly, so an untouched project does not change.
+// The look is Bootstrap's own primary color, set from one hex. There is no separate accent:
+// the primary drives links, buttons, the kicker, focus rings, and the preview chrome.
 import { SITE_CSS } from './site-css.ts';
 import { CORNER_RADII, FONT_IDS, type CornerRadius, type FontId, type SiteStyle } from './types.ts';
 
@@ -25,9 +26,9 @@ export const FONT_OPTIONS: readonly FontChoice[] = [
   { id: 'dm-sans', label: 'DM Sans', stack: '"DM Sans",system-ui,sans-serif', google: 'DM+Sans:wght@400;500;700' },
 ];
 
-/** Today's look: dark header band, orange accent, system font, soft corners. */
+/** Today's look: dark header band, orange primary, system font, soft corners. */
 export const DEFAULT_SITE_STYLE: SiteStyle = {
-  accent: '#e8590c',
+  primary: '#e8590c',
   background: '#ffffff',
   text: '#222222',
   header: '#16181b',
@@ -48,7 +49,7 @@ export const STYLE_PRESETS: readonly StylePreset[] = [
     id: 'light',
     label: 'Light',
     style: {
-      accent: '#0b7285',
+      primary: '#0b7285',
       background: '#ffffff',
       text: '#1a1d20',
       header: '#e7ebee',
@@ -61,7 +62,7 @@ export const STYLE_PRESETS: readonly StylePreset[] = [
     id: 'warm',
     label: 'Warm',
     style: {
-      accent: '#b45309',
+      primary: '#b45309',
       background: '#fbf6ef',
       text: '#3f2e22',
       header: '#f0e2d0',
@@ -74,7 +75,7 @@ export const STYLE_PRESETS: readonly StylePreset[] = [
     id: 'bold',
     label: 'Bold',
     style: {
-      accent: '#ffd43b',
+      primary: '#ffd43b',
       background: '#121212',
       text: '#f8f9fa',
       header: '#121212',
@@ -116,9 +117,10 @@ function hexOr(v: unknown, fallback: string): string {
 /** Fill gaps and drop anything that is not a real color, font, or radius. */
 export function resolveStyle(input?: unknown): SiteStyle {
   const d = DEFAULT_SITE_STYLE;
-  const src = input && typeof input === 'object' ? input as Partial<SiteStyle> : undefined;
+  const src = input && typeof input === 'object' ? input as Partial<SiteStyle> & { accent?: unknown } : undefined;
   return {
-    accent: hexOr(src?.accent, d.accent),
+    // Older saves stored the brand color as `accent`; it means the same thing.
+    primary: hexOr(src?.primary ?? src?.accent, d.primary),
     background: hexOr(src?.background, d.background),
     text: hexOr(src?.text, d.text),
     header: hexOr(src?.header, d.header),
@@ -129,7 +131,7 @@ export function resolveStyle(input?: unknown): SiteStyle {
 }
 
 export function sameStyle(a: SiteStyle, b: SiteStyle): boolean {
-  return sameHex(a.accent, b.accent)
+  return sameHex(a.primary, b.primary)
     && sameHex(a.background, b.background)
     && sameHex(a.text, b.text)
     && sameHex(a.header, b.header)
@@ -225,10 +227,80 @@ function googleFontsImport(s: SiteStyle): string {
   return `@import url("https://fonts.googleapis.com/css2?${unique.map((g) => `family=${g}`).join('&')}&display=swap");`;
 }
 
+function hexChannels(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function channelsHex(r: number, g: number, b: number): string {
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${ch(r)}${ch(g)}${ch(b)}`;
+}
+
+/** Mix two colors: weight is the share of `other` (0 keeps hex, 1 is all other). */
+function mixHex(hex: string, other: string, weight: number): string {
+  const a = hexChannels(hex);
+  const b = hexChannels(other);
+  return channelsHex(
+    a[0] + (b[0] - a[0]) * weight,
+    a[1] + (b[1] - a[1]) * weight,
+    a[2] + (b[2] - a[2]) * weight,
+  );
+}
+
+/** Darken by mixing with black, lighten by mixing with white: Bootstrap's shade-color / tint-color. */
+function shadeHex(hex: string, weight: number): string {
+  return mixHex(hex, '#000000', weight);
+}
+function tintHex(hex: string, weight: number): string {
+  return mixHex(hex, '#ffffff', weight);
+}
+
+/** "232, 89, 12" for a #rrggbb hex, for Bootstrap's -rgb variables. */
+function rgbChannels(hex: string): string {
+  return hexChannels(hex).join(', ');
+}
+
+/**
+ * The whole Bootstrap primary family, derived from the one primary hex, plus the
+ * header color as --bs-dark. Bootstrap's own components read these: --bs-primary
+ * for utilities, --bs-link-color for links, the .btn-primary variables for buttons,
+ * --bs-focus-ring-color for focus rings, and the -text-emphasis / -bg-subtle /
+ * -border-subtle tints. Setting only --bs-primary leaves the blue button behind,
+ * so this sets all of them, with the same shade and tint weights Bootstrap uses
+ * (link hover 20%, button hover 15%, button active 20%, emphasis 60% shade,
+ * subtle tints 80% and 60%). --pc-on-primary is the readable text color on a
+ * primary background, for the preview chrome (pressed width-bar state, row-break
+ * buttons). Button text stays white, as it is today, unless white is unreadable
+ * on a very light primary, when it switches to near-black.
+ */
+function primaryCss(s: SiteStyle): string {
+  const p = s.primary;
+  const rgb = rgbChannels(p);
+  const linkHover = shadeHex(p, 0.2);
+  const btnHover = shadeHex(p, 0.15);
+  const btnHoverBorder = shadeHex(p, 0.2);
+  const btnActive = shadeHex(p, 0.2);
+  const btnActiveBorder = shadeHex(p, 0.25);
+  const ink = contrastRatio(INK_LIGHT, p) >= 2.5 ? INK_LIGHT : INK_DARK;
+  return `:root{--bs-primary:${p};--bs-primary-rgb:${rgb};`
+    + `--bs-link-color:${p};--bs-link-color-rgb:${rgb};`
+    + `--bs-link-hover-color:${linkHover};--bs-link-hover-color-rgb:${rgbChannels(linkHover)};`
+    + `--bs-dark:${s.header};--bs-dark-rgb:${rgbChannels(s.header)};`
+    + `--bs-focus-ring-color:rgba(${rgb},.25);`
+    + `--bs-primary-text-emphasis:${shadeHex(p, 0.6)};`
+    + `--bs-primary-bg-subtle:${tintHex(p, 0.8)};`
+    + `--bs-primary-border-subtle:${tintHex(p, 0.6)};`
+    + `--pc-on-primary:${ink}}`
+    + `.btn-primary{--bs-btn-color:${ink};--bs-btn-bg:var(--bs-primary);--bs-btn-border-color:var(--bs-primary);`
+    + `--bs-btn-hover-color:${ink};--bs-btn-hover-bg:${btnHover};--bs-btn-hover-border-color:${btnHoverBorder};`
+    + `--bs-btn-focus-shadow-rgb:${rgb};`
+    + `--bs-btn-active-color:${ink};--bs-btn-active-bg:${btnActive};--bs-btn-active-border-color:${btnActiveBorder};`
+    + `--bs-btn-disabled-color:${ink};--bs-btn-disabled-bg:var(--bs-primary);--bs-btn-disabled-border-color:var(--bs-primary)}`;
+}
+
 function generateSiteCss(s: SiteStyle): string {
   let css = SITE_CSS;
-  css = css.replace('--pc-accent:#e8590c', `--pc-accent:${s.accent}`);
-  css = css.replace('--pc-dark:#16181b', `--pc-dark:${s.header}`);
   const text = sameHex(s.text, '#222222') ? '#222' : s.text;
   css = css.replace('color:#222', `color:${text}`);
   if (fontStack(s.bodyFont) !== SYSTEM_STACK) {
@@ -260,16 +332,15 @@ function generateSiteCss(s: SiteStyle): string {
     extra.push(`.pc-placeholder{border-radius:${r}}`);
   }
   if (!meetsAa(s.text, '#ffffff')) extra.push('.pc-card{color:#222;background:#fff}');
-  if (!sameHex(s.accent, DEFAULT_SITE_STYLE.accent)) {
-    extra.push('.btn-primary{--bs-btn-bg:var(--pc-accent);--bs-btn-border-color:var(--pc-accent);--bs-btn-hover-bg:var(--pc-accent);--bs-btn-hover-border-color:var(--pc-accent);--bs-btn-active-bg:var(--pc-accent);--bs-btn-active-border-color:var(--pc-accent)}');
-  }
   const imp = googleFontsImport(s);
-  return `${imp ? `${imp}\n` : ''}${css}${extra.join('')}`;
+  return `${imp ? `${imp}\n` : ''}${primaryCss(s)}${css}${extra.join('')}`;
 }
 
-/** Stylesheet layered over Bootstrap. Defaults are byte-for-byte today's CSS. */
+/**
+ * Stylesheet layered over Bootstrap. The primary family is always emitted, even
+ * for the default look, so the button, links, and focus ring always match the
+ * primary instead of falling back to Bootstrap's blue.
+ */
 export function siteCss(style?: unknown): string {
-  const s = resolveStyle(style);
-  if (isDefaultStyle(s)) return SITE_CSS;
-  return generateSiteCss(s);
+  return generateSiteCss(resolveStyle(style));
 }

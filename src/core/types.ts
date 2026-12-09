@@ -98,6 +98,22 @@ export interface ImageFile {
   data: Uint8Array;
 }
 
+/** How a case study's photo is cropped on its home-page card. */
+export type CardImageFit = 'cover' | 'contain';
+
+/**
+ * Home-page card display for a case study, set by hand in Page settings.
+ * The AI never writes this, so a revised AI reply leaves it alone.
+ */
+export interface CardSettings {
+  /** Missing means 'cover' (crop to fill the square). 'contain' shows the whole image. */
+  fit?: CardImageFit;
+  /** CSS object-position, e.g. 'center' or 'top'. Missing means 'center'. */
+  position?: string;
+  /** Alt text for the card photo when it is a separate image. Missing means the hero image's alt. */
+  alt?: string;
+}
+
 /** One page as the app keeps it: answers + (optionally) the validated AI content. */
 export interface PageDraft {
   /** Stable id inside the app (not the slug). */
@@ -110,6 +126,8 @@ export interface PageDraft {
   rawReply?: string;
   /** True once the user has changed the AI's copy or layout by hand. */
   manualEdits?: boolean;
+  /** Home-page card display for case studies: a separate card photo plus its crop. Missing means the hero photo, cover, center. */
+  card?: CardSettings;
   /** Images and text blocks the user removed by hand. */
   removed?: Removal[];
   /** Field paths the user changed by hand, e.g. "title", "sections.2.body", "images.hero.alt". */
@@ -143,11 +161,11 @@ export type CornerRadius = (typeof CORNER_RADII)[number];
 
 /**
  * Look of the generated site. Missing on a project means the built-in default
- * (dark header band, orange accent), so older saves render unchanged.
+ * (dark header band, orange primary), so older saves render unchanged.
  */
 export interface SiteStyle {
-  /** Brand color for links, labels, and the accent. */
-  accent: string;
+  /** Brand color for links, buttons, and labels. This is Bootstrap's primary color. */
+  primary: string;
   /** Page background behind the copy. */
   background: string;
   /** Body text color. */
