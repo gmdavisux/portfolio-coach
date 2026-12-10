@@ -98,7 +98,8 @@ describe('insertImage', () => {
     expect(res.createdSection).toBe(true);
     expect(res.sectionIndex).toBe(0);
     expect(res.page.sections).toHaveLength(1);
-    expect(res.page.sections[0]).toEqual({ heading: '', body: '', handAdded: true });
+    expect(res.page.sections[0]).toMatchObject({ heading: '', body: '', handAdded: true });
+    expect(res.page.sections[0].id).toMatch(/^sec-/);
     expect(res.page.images).toHaveLength(1);
     expect(res.page.images[0].sectionIndex).toBe(0);
   });
@@ -181,7 +182,7 @@ describe('hand-added blocks survive a revise', () => {
     ai.sections[1].body = 'AI rewrote the problem.';
     ai.sections[4].body = 'AI rewrote the molding.';
     const m = mergeRevision(page, ai, edited);
-    expect(m.page.sections[2]).toEqual({ heading: '', body: '', handAdded: true });
+    expect(m.page.sections[2]).toMatchObject({ heading: '', body: '', handAdded: true });
     expect(m.page.sections[1].body).toBe('AI rewrote the problem.');
     expect(m.page.sections[5].body).toBe('AI rewrote the molding.');
     const im = m.page.images.find((x) => x.handAdded);
@@ -204,7 +205,7 @@ describe('hand-added blocks survive a revise', () => {
       .map((im: { sectionIndex: number }) => ({ ...im, sectionIndex: im.sectionIndex - 2 }));
     const m = mergeRevision(page, ai, edited);
     // The hand-added section was at 2; the merged page has 4 AI sections, so it stays at 2.
-    expect(m.page.sections[2]).toEqual({ heading: '', body: '', handAdded: true });
+    expect(m.page.sections[2]).toMatchObject({ heading: '', body: '', handAdded: true });
     expect(m.page.sections).toHaveLength(5);
     const im = m.page.images.find((x) => x.handAdded);
     expect(im).toBeDefined();

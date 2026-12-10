@@ -1,6 +1,7 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
 import { defaultWidth, parseBodyStyle, parseBool, parseHeadingLevel, parseWidth } from './blocks.ts';
+import { newSectionId } from './edit.ts';
 import { splitTitle } from './titles.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
@@ -291,6 +292,7 @@ export function validatePage(
     if (!Array.isArray(data.sections) || data.sections.length === 0) errors.push('There must be at least one section.');
     else {
       sectionCount = data.sections.length;
+      const seenSectionIds = new Set<string>();
       data.sections.forEach((s, i) => {
         const n = `Section ${i + 1}`;
         if (!isObj(s)) return errors.push(`${n} is not an object with heading and body.`);
@@ -300,13 +302,20 @@ export function validatePage(
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(s.width)}; it should be 1 to 12 columns (12 = full, 6 = half, 4 = a third). Used full width.`);
         s.width = w.value ?? 12;
         const level = parseHeadingLevel(s.headingLevel);
-        if (level === null) warnings.push(`${n}'s headingLevel was ${JSON.stringify(s.headingLevel)}; it should be 2, 3 or 4 (the page headline is the only H1). Used H2.`);
+        if (level === null) warnings.push(`${n}'s headingLevel was ${JSON.stringify(s.headingLevel)}; it should be 2, 3, 4 or "none" (the page headline is the only H1). Used H2.`);
         if (level && s.heading) s.headingLevel = level; else delete s.headingLevel;
         const style = parseBodyStyle(s.bodyStyle);
-        if (style === null) warnings.push(`${n}'s bodyStyle was ${JSON.stringify(s.bodyStyle)}; it should be "normal", "lead" or "small". Used normal.`);
+        if (style === null) warnings.push(`${n}'s bodyStyle was ${JSON.stringify(s.bodyStyle)}; it should be "normal", "lead", "small" or "none". Used normal.`);
         if (style) s.bodyStyle = style; else delete s.bodyStyle;
         delete s.newRow; // dropped; still a known key, so an old reply does not warn
         delete s.handAdded; // hand-added is this app's marker, never the AI's; normalize would drop it anyway
+        // Keep the section id the AI echoed (the revise prompt shows it), so the
+        // merge can match this section to the person's and keep their order.
+        // A missing, unusable or repeated id gets a fresh one.
+        const echoed = isStr(s.id) ? s.id.trim() : '';
+        const id = echoed && !seenSectionIds.has(echoed) ? echoed : newSectionId(seenSectionIds);
+        s.id = id;
+        seenSectionIds.add(id);
         keepBreak(s, n, i === 0 && s.heading === null, warnings);
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
@@ -392,6 +401,7 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
     sections: p.sections.map((s) => ({
+      ...(s.id ? { id: s.id } : {}),
       heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12,
       ...(s.headingLevel && s.headingLevel !== 2 && s.heading?.trim() ? { headingLevel: s.headingLevel } : {}),
       ...(s.bodyStyle && s.bodyStyle !== 'normal' ? { bodyStyle: s.bodyStyle } : {}),

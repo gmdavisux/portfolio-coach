@@ -6,7 +6,8 @@
 //   images.<id>.suggestedShot | alt | description | caption | width | outline | breakBefore
 //   facts.<index>.label | value
 // Images are addressed by id (stable across revisions, so attached photos stay matched);
-// sections and facts by position.
+// sections and facts by position. Sections also carry a stable id, used only
+// to keep the person's block order across a revise (see reorderSectionsToCurrent).
 import type { Conflict, PortfolioPageV1 } from './types.ts';
 import { toCols, widthPhrase } from './blocks.ts';
 
@@ -120,6 +121,9 @@ function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1):
   // already put back, so an original index still points at the right place.
   current.sections.forEach((s, i) => {
     if (!s.handAdded) return;
+    // The AI may have echoed this section from the prompt (its id is in the
+    // reply), so only put it back if it is not already there.
+    if (s.id && p.sections.some((x) => x.id === s.id)) return;
     p.sections.splice(Math.min(i, p.sections.length), 0, structuredClone(s));
   });
   const lastSection = Math.max(0, p.sections.length - 1);
@@ -139,13 +143,43 @@ function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1):
 }
 
 /**
+ * Put the revised page's sections in the person's order, by section id.
+ * Sections the person moved by hand keep the place they put them; a section
+ * the AI added lands after the nearest section before it that the person
+ * already had (or just after the intro, so nothing goes above it). Sections
+ * without an id, or that the person dropped, stay in the AI's order among
+ * themselves. The sort is stable, so sections sharing a key keep their
+ * order from the AI's reply.
+ */
+function reorderSectionsToCurrent(current: PortfolioPageV1, base: PortfolioPageV1): PortfolioPageV1 {
+  const p = structuredClone(base);
+  const currentIndex = new Map<string, number>();
+  current.sections.forEach((s, i) => { if (s.id) currentIndex.set(s.id, i); });
+  const lede = current.sections[0]?.heading === null;
+  let prevMatched = -1;
+  const keys = p.sections.map((s) => {
+    const i = s.id ? currentIndex.get(s.id) : undefined;
+    if (i !== undefined) { prevMatched = i; return i * 2; }
+    // A section the AI added: just after the nearest matched section
+    // before it, or at the start (just after the intro, if there is one).
+    const key = prevMatched === -1 ? (lede ? 1 : -1) : prevMatched * 2 + 1;
+    return key;
+  });
+  p.sections = p.sections
+    .map((s, i) => ({ s, key: keys[i] }))
+    .sort((a, b) => a.key - b.key)
+    .map(({ s }) => s);
+  return p;
+}
+
+/**
  * Merge a revised AI page into the current one, field by field.
  * Fields the user did not edit take the AI's new values. Hand-edited fields keep the user's value;
  * where the AI wanted something different, that is reported as a conflict so the user can choose.
  * Blocks the user added by hand are put back first, so their paths line up with the current page.
  */
 export function mergeRevision(current: PortfolioPageV1, incoming: PortfolioPageV1, edited: string[] = []): MergeResult {
-  const base = reinsertHandAdded(current, incoming);
+  const base = reorderSectionsToCurrent(current, reinsertHandAdded(current, incoming));
   let page = structuredClone(base);
   const conflicts: Conflict[] = [];
   const dropped: Conflict[] = [];
@@ -153,16 +187,39 @@ export function mergeRevision(current: PortfolioPageV1, incoming: PortfolioPageV
   for (const path of [...new Set(edited)].sort()) {
     const mine = getPath(current, path);
     if (!hasPath(current, path)) continue;
-    if (!hasPath(base, path)) {
+    // The merged page may hold this section at a different index (the
+    // person moved it, or the AI added a section above it), so find it by
+    // id. Without an id, fall back to the same position.
+    const basePath = translateSectionPath(current, base, path);
+    if (basePath === null || !hasPath(base, basePath)) {
       dropped.push({ path, label: fieldLabel(current, path), mine, ai: undefined });
       continue;
     }
-    const ai = getPath(base, path);
-    page = setPath(page, path, mine);
-    kept.push(path);
-    if (!same(mine, ai)) conflicts.push({ path, label: fieldLabel(current, path), mine, ai });
+    const ai = getPath(base, basePath);
+    page = setPath(page, basePath, mine);
+    kept.push(basePath);
+    if (!same(mine, ai)) conflicts.push({ path: basePath, label: fieldLabel(current, path), mine, ai });
   }
   return { page, conflicts, dropped, edited: kept };
+}
+
+/**
+ * Where a hand-edit path points in the merged page. Section paths are
+ * matched by the section's id (the person may have moved it, or the AI may
+ * have added a section above it). When the id is not in the merged page
+ * (the AI dropped it, or did not echo it), fall back to the same position,
+ * which is what the merge did before sections had ids; the caller then
+ * treats a missing position as dropped.
+ */
+function translateSectionPath(current: PortfolioPageV1, base: PortfolioPageV1, path: string): string | null {
+  const m = /^sections\.(\d+)\.(.+)$/.exec(path);
+  if (!m) return path;
+  const s = current.sections[Number(m[1])];
+  if (!s) return null;
+  if (!s.id) return path;
+  const bi = base.sections.findIndex((x) => x.id === s.id);
+  if (bi === -1) return path;
+  return `sections.${bi}.${m[2]}`;
 }
 
 /** Use the AI's value for one conflict: the field stops counting as hand-edited. */
@@ -176,8 +233,8 @@ export function displayValue(path: string, v: unknown): string {
   if (key === 'outline') return v === false ? 'Off' : 'On';
   if (key === 'breakBefore') return v === true ? 'Break before this block' : 'No break';
   if (key === 'width') return widthPhrase(toCols(v) ?? 12);
-  if (key === 'headingLevel') return `H${v ?? 2}`;
-  if (key === 'bodyStyle') return { lead: 'Lead (larger)', small: 'Small' }[v as string] ?? 'Normal';
+  if (key === 'headingLevel') return v === 'none' ? 'No heading' : `H${v ?? 2}`;
+  if (key === 'bodyStyle') return { none: 'No body text', lead: 'Lead (larger)', small: 'Small' }[v as string] ?? 'Normal';
   if (key === 'includeInNav') return v ? 'Shown in the menu' : 'Not in the menu';
   if (v === undefined || v === null || v === '') return '';
   return typeof v === 'string' ? v : JSON.stringify(v);

@@ -3,7 +3,6 @@
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type HeadingLevel } from '../core/types.ts';
-import { bindWidthBars, paintWidthBar, widthBarHtml } from '../core/width-bar.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
 export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string };
@@ -28,10 +27,7 @@ export interface PanelModel {
   breakBefore: boolean;
   /** False for the intro and hero images, which are not part of the rows. */
   canBreak: boolean;
-  /** Desktop width in columns (1-12). The side-gutter toolbar is hidden on a phone preview,
-      so the panel is where the width is changed there. */
-  width?: number;
-  text?: { hasHeading: boolean; headingLevel: HeadingLevel; maxHeadingLevel: HeadingLevel; bodyStyle: BodyStyle };
+  text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
 }
@@ -45,11 +41,14 @@ export interface PanelActions {
   setOutline(index: number, on: boolean): void;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
-  /** Set the block's desktop width in columns. Returns an error message when not allowed. */
-  setWidth(t: Target, cols: number): string | undefined;
   replaceFile(index: number, file: File): Promise<void>;
   /** Returns an error message when the block cannot be removed. */
   remove(t: Target): string | undefined;
+  /**
+   * Move a text block one step up or down. Returns the new block index on
+   * success (the panel reopens on the moved block), or an error message.
+   */
+  move(t: Target, direction: 'up' | 'down'): number | string;
   /** A case study card's crop setting: fit, position, or alt text. */
   setCardField(slug: string, field: 'fit' | 'position' | 'alt', value: string): void;
   /** Store a photo made for the card (the case study page keeps its own photo). */
@@ -69,24 +68,10 @@ export function createPanel(actions: PanelActions) {
   let open: Target | null = null;
   let confirming: Target | null = null;
 
-  // The width slider in the panel (the side-gutter toolbar is hidden on a phone preview,
-  // so this is where the width is changed there). Delegated, so it works for each new panel.
-  bindWidthBars(layer, (bar, cols) => {
-    if (!open || open.kind === 'card') return;
-    const err = actions.setWidth(open, cols);
-    const out = layer.querySelector<HTMLElement>('[data-err-for="width"]');
-    if (out) out.textContent = err ?? '';
-    if (!err) paintWidthBar(bar, cols);
-  });
-
   const panelEl = () => layer.querySelector<HTMLElement>('[data-testid=image-panel]');
   const modalEl = () => layer.querySelector<HTMLElement>('[data-testid=confirm-remove]');
 
-  function imageBody(m: NonNullable<PanelModel['image']>, rowBreak: string, width?: number): string {
-    const widthField = width === undefined ? '' : `
-      <div class="pcp-field"><span class="pcp-label">Width on desktop</span>
-        ${widthBarHtml({ value: width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' })}
-        <small class="pcp-err" data-err-for="width" role="alert"></small></div>`;
+  function imageBody(m: NonNullable<PanelModel['image']>, rowBreak: string): string {
     return `
       <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the photo' : 'Add your photo'}</span>
         <input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}">
@@ -101,7 +86,6 @@ export function createPanel(actions: PanelActions) {
       <label class="check"><input type="checkbox" data-pcp-outline data-testid="panel-outline"${m.outline ? ' checked' : ''}> Thin gray outline</label>
       <label class="pcp-field"><span class="pcp-label">Notes <small>(not shown on the page)</small></span>
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
-      ${widthField}
       ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
   }
@@ -126,28 +110,33 @@ export function createPanel(actions: PanelActions) {
       <small class="pcp-hint">The card goes back to using the ${esc(m.heroId)} photo.</small>` : ''}`;
   }
 
-  const BODY_LABELS: Record<BodyStyle, string> = { normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
+  const BODY_LABELS: Record<BodyStyle, string> = { none: 'Hide', normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
 
-  function textBody(m: NonNullable<PanelModel['text']>, rowBreak: string, width?: number): string {
+  function textBody(m: NonNullable<PanelModel['text']>, rowBreak: string): string {
     const radio = (field: string, value: string, label: string, checked: boolean, disabled = false) =>
       `<label class="check"><input type="radio" name="pcp-${field}" value="${value}" data-pcp-style="${field}" data-testid="panel-${field}-${value}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
-    const level = m.hasHeading ? `
+    const level = !m.isLede ? `
       <fieldset class="pcp-field"><legend class="pcp-label">Heading level</legend>
-        <div class="pcp-choices">${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l > m.maxHeadingLevel)).join('')}</div>
-        <small class="pcp-hint">H2 is a main heading. H3 and H4 are smaller sub-headings. A heading can only go one level deeper than the one before it.</small></fieldset>` : '';
-    const widthField = width === undefined ? '' : `
-      <div class="pcp-field"><span class="pcp-label">Width on desktop</span>
-        ${widthBarHtml({ value: width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' })}
-        <small class="pcp-err" data-err-for="width" role="alert"></small></div>`;
+        <div class="pcp-choices">${radio('headingLevel', 'none', 'Hide', m.headingLevel === 'none')}${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l > m.maxHeadingLevel)).join('')}</div>
+        <small class="pcp-hint">Hide takes the heading off the page. The words stay, so picking a level brings it back. H2 is a main heading. H3 and H4 are smaller sub-headings. A heading can only go one level deeper than the one before it.</small></fieldset>` : '';
     return `
       <section aria-label="Style">
         <h3 class="pcp-sub">Style</h3>${level}
         <fieldset class="pcp-field"><legend class="pcp-label">Body text</legend>
-          <div class="pcp-choices">${BODY_STYLES.map((s) => radio('bodyStyle', s, BODY_LABELS[s], s === m.bodyStyle)).join('')}</div></fieldset>
+          <div class="pcp-choices">${BODY_STYLES.map((s) => radio('bodyStyle', s, BODY_LABELS[s], s === m.bodyStyle)).join('')}</div>
+          <small class="pcp-hint">Hide takes the body text off the page. The words stay, so picking a style brings it back.</small></fieldset>
         <small class="pcp-err" data-err-for="style" role="alert"></small>
       </section>
       <p class="pcp-hint">Click the text in the preview to change the words. Here you can change its style or take the whole block off the page.</p>
-      ${widthField}
+      <section aria-label="Move">
+        <h3 class="pcp-sub">Move</h3>
+        <div class="pcp-choices">
+          <button type="button" class="ghost" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this block up"${m.canMoveUp ? '' : ' disabled'}>Move up</button>
+          <button type="button" class="ghost" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this block down"${m.canMoveDown ? '' : ' disabled'}>Move down</button>
+        </div>
+        <small class="pcp-hint">Moves this heading and its text. Photos attached to it move along. The intro at the top stays put.</small>
+        <small class="pcp-err" data-err-for="move" role="alert"></small>
+      </section>
       ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
   }
@@ -169,7 +158,7 @@ export function createPanel(actions: PanelActions) {
     layer.querySelector('.pcp-wrap')?.remove();
     const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
     const body = t.kind === 'card' && m.card ? cardBody(m.card)
-      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m), m.width) : textBody(m.text!, breakBody(m), m.width);
+      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m));
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -259,6 +248,17 @@ export function createPanel(actions: PanelActions) {
     if (!b) return;
     if (b.hasAttribute('data-pcp-close')) close(true);
     else if (b.hasAttribute('data-pcp-remove')) askRemove();
+    else if (b.hasAttribute('data-pcp-move')) {
+      if (open?.kind !== 'text') return;
+      const direction = b.dataset.pcpMove === 'up' ? 'up' : 'down';
+      const res = actions.move(open, direction);
+      if (typeof res === 'string') {
+        const out = layer.querySelector<HTMLElement>('[data-err-for="move"]');
+        if (out) out.textContent = res;
+        return;
+      }
+      show({ kind: 'text', index: res });
+    }
     else if (b.hasAttribute('data-pcp-remove-card')) {
       // Dropping the card's own photo is not destructive: the card falls back to the hero photo.
       if (open?.kind === 'card') { actions.removeCardFile(open.slug); show(open); }
@@ -291,7 +291,8 @@ export function createPanel(actions: PanelActions) {
     }
     if (open.kind === 'text' && el.dataset.pcpStyle) {
       const field = el.dataset.pcpStyle as 'headingLevel' | 'bodyStyle';
-      const err = actions.setStyle(open.index, field, (field === 'headingLevel' ? Number(el.value) : el.value) as HeadingLevel);
+      const value = field === 'headingLevel' ? (el.value === 'none' ? 'none' : Number(el.value)) : el.value;
+      const err = actions.setStyle(open.index, field, value as HeadingLevel | BodyStyle);
       if (err) { // put the choice back to what is really set, and say why
         show(open);
         layer.querySelector<HTMLElement>('[data-err-for="style"]')!.textContent = err;

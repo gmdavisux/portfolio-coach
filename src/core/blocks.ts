@@ -59,22 +59,23 @@ export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sect
 /**
  * The level each section's heading is shown at (null when it has none). The page headline is the
  * H1, and a heading may go at most one level deeper than the heading before it, so a stored
- * level that would skip one (H2 straight to H4) is shown one level shallower.
+ * level that would skip one (H2 straight to H4) is shown one level shallower. A heading set
+ * to 'none' is hidden, so it is null here and does not deepen the chain for the headings after it.
  */
-export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (HeadingLevel | null)[] {
+export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (2 | 3 | 4 | null)[] {
   let prev = 1;
   return sections.map((s) => {
-    if (!s.heading) return null;
-    const level = Math.min(s.headingLevel ?? 2, prev + 1) as HeadingLevel;
+    if (!s.heading || s.headingLevel === 'none') return null;
+    const level = Math.min(s.headingLevel ?? 2, prev + 1) as 2 | 3 | 4;
     prev = level;
     return level;
   });
 }
 
 /** The deepest level this section's heading may use: one deeper than the heading before it. */
-export function maxHeadingLevel(sections: Pick<PortfolioPageV1, 'sections'>['sections'], index: number): HeadingLevel {
-  const before = headingLevels(sections.slice(0, index)).filter((l): l is HeadingLevel => l !== null);
-  return Math.min(4, (before.at(-1) ?? 1) + 1) as HeadingLevel;
+export function maxHeadingLevel(sections: Pick<PortfolioPageV1, 'sections'>['sections'], index: number): 2 | 3 | 4 {
+  const before = headingLevels(sections.slice(0, index)).filter((l): l is 2 | 3 | 4 => l !== null);
+  return Math.min(4, (before.at(-1) ?? 1) + 1) as 2 | 3 | 4;
 }
 
 const clampCols = (n: number) => Math.min(MAX_COLS, Math.max(MIN_COLS, Math.round(n)));
@@ -133,15 +134,17 @@ export function parseWidth(raw: unknown): WidthParse {
   return { missing: false, value: null, coerced: true, original: text };
 }
 
-/** Forgiving heading level: 2, 3, 4, "3", "h3". Undefined when absent, null when it is not one of H2 to H4. */
+/** Forgiving heading level: 2, 3, 4, "3", "h3", or "none". Undefined when absent, null when it is not one of those. */
 export function parseHeadingLevel(raw: unknown): HeadingLevel | undefined | null {
   if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return undefined;
-  const m = /^h?\s*([0-9])$/i.exec(String(raw).trim());
+  const t = String(raw).trim().toLowerCase();
+  if (t === 'none') return 'none';
+  const m = /^h?\s*([0-9])$/i.exec(t);
   const n = m ? Number(m[1]) : NaN;
   return HEADING_LEVELS.find((l) => l === n) ?? null;
 }
 
-/** Forgiving body style: "normal", "lead" or "small" in any case. Undefined when absent, null when unknown. */
+/** Forgiving body style: "none", "normal", "lead" or "small" in any case. Undefined when absent, null when unknown. */
 export function parseBodyStyle(raw: unknown): BodyStyle | undefined | null {
   if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return undefined;
   const t = String(raw).trim().toLowerCase();

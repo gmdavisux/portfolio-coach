@@ -10,8 +10,43 @@ export interface EditResult {
 }
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** The placeholder web address a blank page starts with ("untitled", "untitled-2", ...). */
+const PLACEHOLDER_SLUG_RE = /^untitled(-\d+)?$/;
 const clone = (p: PortfolioPageV1): PortfolioPageV1 => structuredClone(p);
 const norm = (s: string) => s.replace(/\r\n?/g, '\n');
+
+/** A title as a web address: lowercase, non-alphanumeric runs become one hyphen, ends trimmed. */
+export function toKebabSlug(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
+ * When a page's title changes, the menu label and the web address follow it,
+ * but only while they are still at their placeholder/default state. The menu
+ * label follows while it still matches the old title, so once the person sets
+ * a menu label of their own it stops following. The web address follows while
+ * it is still the "untitled" placeholder, so a published link never breaks;
+ * Home keeps "index". page.title is already the NEW title; oldTitle is the
+ * title before this edit. Returns a new page.
+ */
+export function syncTitleFollowers(page: PortfolioPageV1, oldTitle: string, opts: { takenSlugs?: string[] } = {}): PortfolioPageV1 {
+  const p = clone(page);
+  const newTitle = p.title;
+  if (p.navLabel === oldTitle) p.navLabel = newTitle;
+  if (p.pageType !== 'home' && PLACEHOLDER_SLUG_RE.test(p.slug)) {
+    const base = toKebabSlug(newTitle);
+    const reserved = ['images', 'assets', 'work'].includes(base) && p.pageType !== 'caseStudy';
+    if (base && SLUG_RE.test(base) && base !== 'index' && !reserved) {
+      const taken = new Set(opts.takenSlugs ?? []);
+      taken.delete(p.slug); // the page's own address is not a collision
+      let slug = base;
+      let n = 1;
+      while (taken.has(slug)) { n += 1; slug = `${base}-${n}`; }
+      p.slug = slug;
+    }
+  }
+  return p;
+}
 
 export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width): EditResult {
   if (!Number.isInteger(width) || width < 1 || width > 12) return { page, error: 'Width must be 1 to 12 columns.' };
@@ -59,24 +94,35 @@ export function setSectionField(page: PortfolioPageV1, index: number, field: 'he
   return { page: p };
 }
 
-/** Heading level for a section's heading. H2 (the default) is omitted from the data. */
+/**
+ * Heading level for a section's heading. H2 (the default) is omitted from the data.
+ * 'none' hides the heading; its words stay, so picking a level brings it back. A level
+ * can be set on a heading whose words are empty (a block added by hand, or one whose
+ * heading was cleared), so the empty field shows for typing. The intro has no heading.
+ */
 export function setHeadingLevel(page: PortfolioPageV1, index: number, level: HeadingLevel): EditResult {
   const s = page.sections[index];
   if (!s) return { page, error: 'No such section.' };
-  if (!HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3 or H4.' };
-  if (!s.heading || isLedeSection(page, index)) return { page, error: 'This block has no heading.' };
-  const max = maxHeadingLevel(page.sections, index);
-  if (level > max) return { page, error: `The heading before this one is H${max - 1}, so this can be H${max} at most. Headings go one level deeper at a time.` };
+  if (level !== 'none' && !HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3 or H4.' };
+  if (isLedeSection(page, index)) return { page, error: 'The intro at the top of the page has no heading.' };
   const p = clone(page);
-  if (level === 2) delete p.sections[index].headingLevel;
-  else p.sections[index].headingLevel = level;
+  if (level === 'none') p.sections[index].headingLevel = 'none';
+  else if (level === 2) delete p.sections[index].headingLevel;
+  else {
+    const max = maxHeadingLevel(page.sections, index);
+    if (level > max) return { page, error: `The heading before this one is H${max - 1}, so this can be H${max} at most. Headings go one level deeper at a time.` };
+    p.sections[index].headingLevel = level;
+  }
   return { page: p };
 }
 
-/** Body text style for a text block. Normal (the default) is omitted from the data. */
+/**
+ * Body text style for a text block. Normal (the default) is omitted from the data.
+ * 'none' hides the body text; its words stay, so picking a style brings it back.
+ */
 export function setBodyStyle(page: PortfolioPageV1, index: number, style: BodyStyle): EditResult {
   if (!page.sections[index]) return { page, error: 'No such section.' };
-  if (!BODY_STYLES.includes(style)) return { page, error: 'Body style must be Normal, Lead or Small.' };
+  if (!BODY_STYLES.includes(style)) return { page, error: 'Body style must be Hide, Normal, Lead or Small.' };
   if (isLedeSection(page, index)) return { page, error: 'The intro at the top of the page has its own style.' };
   const p = clone(page);
   if (style === 'normal') delete p.sections[index].bodyStyle;
@@ -139,12 +185,90 @@ export function setPageField(
     if (['images', 'assets', 'work'].includes(v) && page.pageType !== 'caseStudy') return { page, error: `"${v}" is reserved.` };
     if (opts.takenSlugs?.includes(v)) return { page, error: `Another page already uses "${v}".` };
   }
+  if (field === 'title') {
+    const oldTitle = page.title;
+    p.title = v;
+    return { page: syncTitleFollowers(p, oldTitle, opts) };
+  }
   p[field] = v;
   return { page: p };
 }
 
 /** True when the first section is shown as the intro in the hero band (so it has no width). */
 export const isLedeSection = (p: PortfolioPageV1, index: number): boolean => index === 0 && hasLede(p);
+
+/** A fresh section id ("sec-" plus a short random tag) not in this set. */
+export function newSectionId(used: Set<string | undefined>): string {
+  let id = '';
+  do { id = `sec-${Math.random().toString(36).slice(2, 8)}`; } while (used.has(id));
+  return id;
+}
+
+/** An id the AI would never write for a section: "sec-" plus a short random tag, unused on this page. */
+export function nextSectionId(page: PortfolioPageV1): string {
+  return newSectionId(new Set(page.sections.map((s) => s.id)));
+}
+
+/** Whether this text block can move one step up or down. The intro stays put, and nothing moves above it. */
+export function canMoveSection(page: PortfolioPageV1, index: number, direction: 'up' | 'down'): boolean {
+  if (!page.sections[index]) return false;
+  if (direction === 'up') {
+    if (index === 0) return false;
+    if (index === 1 && hasLede(page)) return false;
+    return true;
+  }
+  if (index >= page.sections.length - 1) return false;
+  if (isLedeSection(page, index)) return false;
+  return true;
+}
+
+export interface MoveResult {
+  page: PortfolioPageV1;
+  /** Section index the block moved to. */
+  index: number;
+  /** Where a hand-edit path (or conflict path) points after the move; never null, a move removes nothing. */
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+/**
+ * Move a text block one step up or down. The section (heading and body)
+ * moves; images attached to it move with it, since their sectionIndex is
+ * remapped. The intro (section 0 with no heading) cannot move, and no
+ * section can move above it. Hand-edit paths are swapped with the block,
+ * so edits stay on the right section.
+ */
+export function moveSection(page: PortfolioPageV1, index: number, direction: 'up' | 'down'): MoveResult {
+  const s = page.sections[index];
+  if (!s) return { page, index, error: 'No such text block.', mapPath: (path) => path };
+  if (!canMoveSection(page, index, direction)) {
+    const error = isLedeSection(page, index)
+      ? 'The intro at the top of the page stays where it is.'
+      : direction === 'up'
+        ? (index === 0 ? 'This block is already at the top.' : 'Nothing can move above the intro.')
+        : 'This block is already at the bottom.';
+    return { page, index, error, mapPath: (path) => path };
+  }
+  const target = direction === 'up' ? index - 1 : index + 1;
+  const p = clone(page);
+  [p.sections[index], p.sections[target]] = [p.sections[target], p.sections[index]];
+  for (const im of p.images) {
+    if (im.sectionIndex === index) im.sectionIndex = target;
+    else if (im.sectionIndex === target) im.sectionIndex = index;
+  }
+  return {
+    page: p,
+    index: target,
+    mapPath: (path) => {
+      const m = /^sections\.(\d+)\.(.+)$/.exec(path);
+      if (!m) return path;
+      const n = Number(m[1]);
+      if (n === index) return `sections.${target}.${m[2]}`;
+      if (n === target) return `sections.${index}.${m[2]}`;
+      return path;
+    },
+  };
+}
 
 // ---------- adding blocks by hand (the preview's insert zones) ----------
 
@@ -169,7 +293,7 @@ const clampIndex = (at: number, len: number): number => Math.max(0, Math.min(at,
 export function insertSection(page: PortfolioPageV1, at: number): InsertResult {
   const p = clone(page);
   const index = clampIndex(at, p.sections.length);
-  p.sections.splice(index, 0, { heading: '', body: '', handAdded: true });
+  p.sections.splice(index, 0, { id: nextSectionId(p), heading: '', body: '', handAdded: true });
   for (const im of p.images) if (im.sectionIndex >= index) im.sectionIndex += 1;
   return {
     page: p,
@@ -218,7 +342,7 @@ export function insertImage(page: PortfolioPageV1, at: number): InsertImageResul
   const p = clone(page);
   let createdSection = false;
   if (p.sections.length === 0) {
-    p.sections.push({ heading: '', body: '', handAdded: true });
+    p.sections.push({ id: nextSectionId(p), heading: '', body: '', handAdded: true });
     createdSection = true;
   }
   const sectionIndex = createdSection ? 0 : clampIndex(at - 1, p.sections.length - 1);

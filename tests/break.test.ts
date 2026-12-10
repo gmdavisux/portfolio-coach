@@ -68,6 +68,9 @@ describe('break: layout and markup', () => {
     expect(out).toContain('aria-label="Add break before"'); // the toolbar button is an icon; its label is the accessible name
     expect(preview(base())).not.toContain('class="pc-break"');
     expect(out).toContain('.pc-break{'); // the marker's CSS is inline in the Preview only
+    // The marker's bottom margin is the row gap, so the block toolbar hanging above
+    // the block fits between the marker and the row instead of covering Remove break.
+    expect(out).toContain('.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0 2.5rem;');
   });
   it('names an image marker by its id, and says when a break changes nothing', () => {
     const c = add(add(base(), { kind: 'image', imageIndex: 1 }), { kind: 'text', sectionIndex: 3 });

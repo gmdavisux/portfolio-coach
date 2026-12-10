@@ -71,19 +71,5 @@ describe('width bar markup', () => {
     expect(html).toContain('>1/3</span>');
   });
 
-  it('stacks vertically for the side-gutter toolbar: same slider, same segments and label', () => {
-    const html = widthBarHtml({ value: 6, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop', vertical: true });
-    expect(html).toContain('class="pc-wbar vertical"');
-    expect(html).toContain('role="slider"');
-    expect(html).toContain('data-pc-width');
-    expect(html).toContain('aria-valuenow="6"');
-    expect(html).toContain('aria-valuetext="1/2 width"');
-    expect(html).toContain('>1/2</span>');
-    for (let n = 1; n <= 12; n++) {
-      const on = n <= 6 ? ' is-on' : '';
-      expect(html).toContain(`class="pc-wseg${on}" data-cols="${n}"`);
-    }
-    expect(WIDTH_BAR_CSS).toContain('.pc-wbar.vertical{flex-direction:column');
-    expect(WIDTH_BAR_CSS).toContain('.pc-wbar.vertical .pc-wseg{');
-  });
 });
+

@@ -53,29 +53,45 @@ const EDIT_PREVIEW_CSS = `
 .pc-block:hover>.pc-text{outline:2px solid rgba(var(--bs-primary-rgb),.3);outline-offset:6px;border-radius:4px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid rgba(var(--bs-primary-rgb),.2);outline-offset:6px}
-/* Block controls live in the side gutter, never above the block and never in the flow.
-   The toolbar is a narrow vertical strip (24px) beside the block: the width slider stacked,
-   a break toggle, and Options. First in a row it hangs off the left edge into the left
-   gutter; last in a row it hangs off the right edge into the right gutter. The gutter is
-   70px on desktop, 24px on tablet, so it fits there. On a phone preview the gutter is
-   only 8px, too narrow for the toolbar, so it stays hidden and the block controls live in
-   the Options panel (click the block); the width slider is there too. */
-.pc-wctl{position:absolute;top:0;left:-24px;right:auto;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:24px;max-height:100%;box-sizing:border-box;z-index:6;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:3px 1px;font:12px system-ui;opacity:0;transition:opacity .1s;overflow:hidden}
-.pc-wctl-right{left:auto;right:-24px}
-.pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1}
-.pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem 0;border-radius:4px;font:inherit;cursor:pointer;width:100%;text-align:center;line-height:1.2}
+/* Block controls sit above the block, never in the flow: a horizontal strip with the
+   Options and break icon buttons and the width slider, left-aligned to the block. It is
+   absolutely positioned, so it adds no height to the page. While hidden, the strip
+   ignores pointer events, so the invisible strip never blocks a click on the insert
+   buttons or the break marker in the same gap. Once shown (block hovered or focused),
+   the whole strip takes pointer events, gaps and padding included, so the mouse can
+   move from the block onto the strip and across to the width slider without the strip
+   vanishing underneath it. The strip sits flush on the block (no bottom margin), so
+   there is no dead gap between block and strip. */
+.pc-wctl{position:absolute;left:0;bottom:100%;top:auto;display:flex;flex-direction:row;align-items:center;gap:4px;margin-bottom:0;box-sizing:border-box;z-index:6;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;opacity:0;pointer-events:none;transition:opacity .1s}
+.pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1;pointer-events:auto}
+.pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}
 .pc-wctl button:focus-visible{outline:2px solid var(--bs-primary)}
 .pc-wctl button[aria-pressed=true]{background:var(--bs-primary);color:var(--pc-on-primary)}
-@media (max-width:575.98px){.pc-wctl{display:none}}
 .pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0;padding:.25rem .5rem;border-top:3px dashed var(--bs-primary);font:13px system-ui;color:var(--bs-primary-text-emphasis)}
+/* The marker sits above the row it breaks before. Its bottom margin is the row gap
+   (2.5rem) so the block toolbar, which hangs above the block in that same gap, fits
+   between the marker and the row instead of covering the marker's Remove button. */
+.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0 2.5rem;padding:.25rem .5rem;border-top:3px dashed var(--bs-primary);font:13px system-ui;color:var(--bs-primary-text-emphasis)}
 .pc-break-label{font-weight:600}
 .pc-break button{border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:.1rem .5rem;font:inherit;cursor:pointer}
 .pc-break button:hover,.pc-break button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
+[data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=fact-label]:empty::before,[data-pc-field=fact-value]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
+/* The remove (×) button on a heading or body field: a plain wrapper holds the field
+   and the button, so the button can sit at the field's top-right corner without adding
+   height or shifting the text. The wrapper is unstyled; the button only shows while its
+   field is hovered or focused, and it lives inside the wrapper, so moving the mouse
+   from the field onto the button never makes it vanish. */
+.pc-fieldwrap{position:relative}
+.pc-field-remove{position:absolute;top:0;right:0;z-index:5;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:4px;padding:0 .35rem;font:14px/1.4 system-ui;cursor:pointer;opacity:0;pointer-events:none}
+.pc-fieldwrap:hover .pc-field-remove,.pc-fieldwrap:focus-within .pc-field-remove{opacity:1;pointer-events:auto}
+.pc-field-remove:hover,.pc-field-remove:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
+/* A block with both its heading and its body removed: still a block in the preview,
+   with a note, so the person can click it and add one back. Never in the built site. */
+.pc-empty-block{padding:1rem;border:2px dashed #ced4da;border-radius:6px;color:#868e96;font:14px system-ui;text-align:center}
 /* Insert zones add no height: each row sits in a wrapper that carries the row's 2.5rem
    margin (the built site keeps that margin on the row, so the spacing is identical), and the
    zone is absolutely positioned over the margin gap above its row, or below the last row.
@@ -93,7 +109,7 @@ const EDIT_PREVIEW_CSS = `
 .pc-insert:hover .pc-insert-btns,.pc-insert:focus-within .pc-insert-btns{opacity:1;pointer-events:auto}
 .pc-insert-btns button{border:0;background:transparent;color:#343a40;padding:.15rem .5rem;border-radius:4px;font:inherit;cursor:pointer}
 .pc-insert-btns button:hover,.pc-insert-btns button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
-.pc-add-fact{border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;padding:.2rem .6rem;font:13px system-ui;cursor:pointer}
+.pc-add-fact{display:flex;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
 .pc-instructions{max-width:60ch;margin:0 0 1rem;padding:1rem 1.25rem;border:1px dashed #adb5bd;border-radius:6px;background:#f8f9fa;color:#495057;font:15px/1.6 system-ui}
 .pc-instructions p{margin:0}
 .pc-add-fact:hover,.pc-add-fact:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}

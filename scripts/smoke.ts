@@ -73,7 +73,7 @@ try {
     await page.getByTestId('mode-build').click();
   }
   type Stored = { title: string; metaDescription: string; navLabel?: string; includeInNav?: boolean; slug: string;
-    sections: { heading?: string | null; body: string; width?: number; headingLevel?: number; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
+    sections: { id?: string; heading?: string | null; body: string; width?: number; headingLevel?: number | 'none'; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
     images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
   /** The saved case study, read from the browser's storage. */
   const saved = (type: PageType = 'caseStudy') => page.evaluate((t) =>
@@ -116,7 +116,7 @@ try {
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings is off before a preview exists');
   // An unedited page shows its shell in the preview (header, instructions, one insert zone).
   const preview0 = page.frameLocator('[data-testid=preview]');
-  await preview0.getByText('Answer the questions in the sidebar and the AI will write this page.').waitFor();
+  await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
   // The header follows the project name, which refreshes on a debounce after typing.
   await preview0.getByRole('heading', { level: 1, name: 'Pocket Loop' }).waitFor();
   assert((await preview0.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'the unedited page header shows the project name');
@@ -250,6 +250,14 @@ try {
   const previewWidth4 = frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width]');
   assert((await previewWidth4.getAttribute('role')) === 'slider', 'Preview width control is a slider');
   await frame.locator('[data-pc-block="text"][data-pc-section="4"]').hover(); // the toolbar only takes clicks once its block is hovered
+  // The mouse crosses the strip on its way to the width slider; the strip must stay
+  // visible through the crossing, or it vanishes before the click lands.
+  await previewWidth4.hover();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument;
+    const ctl = doc?.querySelector('[data-pc-block="text"][data-pc-section="4"] .pc-wctl');
+    return ctl ? getComputedStyle(ctl).opacity === '1' : false;
+  });
   await setWidth(previewWidth4, 4);
   await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
@@ -534,6 +542,42 @@ try {
   assert((await saved()).images[0].outline !== false, 'the other outlines stayed on after reload');
   step('edits and widths are saved in the browser across reloads');
 
+  // Move a text block up from its Options panel: the heading, body and width
+  // move together, its photos move with it, and the intro stays put.
+  const moveBlock = (i: number) => frame.locator(`[data-pc-block="text"][data-pc-section="${i}"]`);
+  const headings = () => frame.locator('[data-pc-field="heading"]').allInnerTexts();
+  await moveBlock(4).hover();
+  await moveBlock(4).locator('[data-pc-open]').click();
+  await page.getByTestId('image-panel').waitFor();
+  assert(await page.getByTestId('panel-move-up').isEnabled(), 'Move up is offered for a block below the intro');
+  assert(await page.getByTestId('panel-move-down').isEnabled(), 'Move down is offered for a block above the last');
+  await page.getByTestId('panel-move-up').click();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument;
+    // The intro has no heading field, so this list holds sections 1 to 5.
+    const hs = [...doc!.querySelectorAll('[data-pc-field="heading"]')].map((h) => h.textContent);
+    return hs[2] === 'Made to be molded' && hs[3] === 'Prototyping';
+  });
+  assert((await headings()).join('|') === 'Why it mattered|Approach|Made to be molded|Prototyping|Outcome', 'moving a block up swaps it with the one above');
+  assert(await page.getByTestId('panel-move-down').isEnabled(), 'the moved block can move back down');
+  await page.keyboard.press('Escape');
+  cs = await saved();
+  assert(cs.sections.map((s) => s.heading).join('|') === '|Why it mattered|Approach|Made to be molded|Prototyping|Outcome', 'the moved order is saved');
+  assert(cs.sections[3].width === 4 && cs.sections[3].heading === 'Made to be molded', 'the width moved with its block');
+  assert(cs.images.find((im) => im.id === 'prototype')!.sectionIndex === 4, 'the photo on Prototyping moved with it');
+  assert(cs.images.find((im) => im.id === 'van-research')!.sectionIndex === 2, 'the photos on Approach stayed with it');
+  // The intro cannot move, and nothing can move above it.
+  await moveBlock(1).hover();
+  await moveBlock(1).locator('[data-pc-open]').click();
+  await page.getByTestId('image-panel').waitFor();
+  assert(await page.getByTestId('panel-move-up').isDisabled(), 'the block under the intro cannot move up');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByTestId('nav-caseStudy').click();
+  await moveBlock(3).locator('[data-pc-field="heading"]').waitFor();
+  assert((await saved()).sections.map((s) => s.heading).join('|') === '|Why it mattered|Approach|Made to be molded|Prototyping|Outcome', 'the moved order survives a reload');
+  step('Move up/down in Options moves a text block with its width and photos; the intro stays put');
+
   // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
   await buildMode();
   await page.getByTestId('answers-locked').waitFor();
@@ -558,6 +602,16 @@ try {
   aiPage.title = 'Pocket Loop: revised by AI';
   aiPage.sections[2].body = 'AI revised the approach.';
   aiPage.metaDescription = 'AI revised description.';
+  // The reply carries no section ids, so stamp the saved ones on it: match by
+  // heading, or by body where the heading was edited (section 1) or the body
+  // was edited (section 3). Without them the merge cannot tell the moved
+  // blocks apart from the AI's order.
+  const beforeRevise = await saved();
+  for (const s of aiPage.sections) {
+    const match = beforeRevise.sections.find((c) => c.heading === s.heading)
+      ?? beforeRevise.sections.find((c) => c.body === s.body);
+    if (match?.id) s.id = match.id;
+  }
   const dialogsBefore = dialogs.length;
   await page.getByTestId('reply').fill('Here you go:\n```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('check').click();
@@ -577,10 +631,26 @@ try {
   assert(cs.sections[1].heading === 'Why it mattered', 'keep mine: the hand-edited heading survived');
   assert(cs.sections[5].body.includes('**Shipped** in 2024.'), 'the hand-edited outcome survived');
   assert(cs.sections[2].body === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
-  assert(cs.sections[4].width === 4, 'hand-set width survived');
+  assert(cs.sections.map((s) => s.heading).join('|') === '|Why it mattered|Approach|Made to be molded|Prototyping|Outcome', 'the moved order survived the revise, not the AI\'s order');
+  assert(cs.sections[3].width === 4, 'hand-set width survived at the moved index');
   assert(cs.images[1].outline === false, 'hand-set outline survived the revise');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 
+  // Move the block back down, so the later removal tests see the original order.
+  await moveBlock(3).hover();
+  await moveBlock(3).locator('[data-pc-open]').click();
+  await page.getByTestId('image-panel').waitFor();
+  await page.getByTestId('panel-move-down').click();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument;
+    const hs = [...doc!.querySelectorAll('[data-pc-field="heading"]')].map((h) => h.textContent);
+    return hs[2] === 'Prototyping' && hs[3] === 'Made to be molded';
+  });
+  await page.keyboard.press('Escape');
+  cs = await saved();
+  assert(cs.sections.map((s) => s.heading).join('|') === '|Why it mattered|Approach|Prototyping|Made to be molded|Outcome', 'moving the block back down restores the original order');
+  assert(cs.sections[4].width === 4, 'the width moved back with its block');
+  step('Move down restores the original order');
 
   // Click an image in Preview: caption, alt, outline and upload, mirrored in Page settings
   const imgFigure = (i: number) => frame.locator(`[data-pc-figure="${i}"]`);
@@ -756,6 +826,62 @@ try {
   await textBlock(3).locator('.pc-body.small').waitFor();
   step('Style picker: H3, Lead and Small set in Preview are saved and survive a reload');
 
+  // Remove a heading and a body text: Hide in the panel hides the heading but
+  // keeps its words; the × on a field hides the body. Both come back.
+  // (The "Approach" block was removed earlier in the flow, so read the heading
+  // that is actually on section 2 instead of assuming its text.)
+  const headingText2 = await textBlock(2).locator('[data-pc-field="heading"]').innerText();
+  await textBlock(2).hover();
+  await textBlock(2).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(!(await page.getByTestId('panel-headingLevel-none').isChecked()), 'the heading is shown before it is removed');
+  await page.getByTestId('panel-headingLevel-none').check();
+  await textBlock(2).locator('[data-pc-field="heading"]').waitFor({ state: 'detached' });
+  assert((await textBlock(2).locator('h2, h3, h4').count()) === 0, 'Hide in the panel takes the heading off the page in Preview');
+  cs = await saved();
+  assert(cs.sections[2].headingLevel === 'none' && cs.sections[2].heading === headingText2, 'the removed heading keeps its words in the saved page');
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  await page.getByTestId('nav-publish').click();
+  const [dlH] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
+  const zipH = join(ART, 'portfolio-site-no-heading.zip');
+  await dlH.saveAs(zipH);
+  execFileSync('unzip', ['-q', '-o', zipH, '-d', join(ART, 'no-heading')]);
+  const noHeading = readFileSync(join(ART, 'no-heading/site/work/pocket-loop/index.html'), 'utf8');
+  assert(!noHeading.includes(`>${headingText2}</h`), 'the built page has no heading for that block');
+  assert(!/data-pc-|contenteditable|pc-field-remove/.test(noHeading), 'the built page has no editing markup');
+  await page.getByTestId('back-to-preview').click();
+  await textBlock(2).hover();
+  await textBlock(2).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(await page.getByTestId('panel-headingLevel-none').isChecked(), 'the panel shows Hide while the heading is removed');
+  await page.getByTestId('panel-headingLevel-3').check();
+  await textBlock(2).locator('h3.h5.fw-bold[data-pc-field="heading"]').waitFor();
+  assert((await textBlock(2).locator('[data-pc-field="heading"]').innerText()) === headingText2, 'picking a level brings the heading back with its words');
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  const body3 = textBlock(3).locator('[data-pc-field="body"]');
+  await body3.hover();
+  await textBlock(3).locator('[data-pc-remove-field="body"]').click();
+  await textBlock(3).locator('[data-pc-field="body"]').waitFor({ state: 'detached' });
+  assert((await textBlock(3).locator('.pc-body').count()) === 0, 'the remove button takes the body text off the page in Preview');
+  cs = await saved();
+  assert(cs.sections[3].bodyStyle === 'none', 'the removed body is saved as Hide');
+  await page.reload();
+  await page.getByTestId('nav-caseStudy').click();
+  await textBlock(2).locator('h3.h5.fw-bold').waitFor();
+  assert((await textBlock(3).locator('.pc-body').count()) === 0, 'the removed body stays removed after a reload');
+  assert((await textBlock(3).locator('h2, h3, h4').count()) === 1, 'the block keeps its heading while its body is removed');
+  await textBlock(3).hover();
+  await textBlock(3).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(await page.getByTestId('panel-bodyStyle-none').isChecked(), 'the panel shows Hide while the body is removed');
+  await page.getByTestId('panel-bodyStyle-small').check();
+  await textBlock(3).locator('.pc-body.small').waitFor();
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  step('Remove heading and body: Hide takes them off the page but keeps the words; both come back');
+
   // Break: add one before a block that shares a row, see the marker, remove it; Options agrees; zip has the rows
   await frame.locator('.pc-row').first().waitFor();
   const rowCount = () => frame.locator('.pc-row').count();
@@ -808,6 +934,12 @@ try {
   // of counting mid-reload (same race as the figure count at line 683).
   await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('.pc-row').length ?? 0) === n, rowsBefore);
   assert((await rowCount()) === rowsBefore, 'removing the break puts the block back in its row');
+  // Focus is restored by wirePreview on the next animation frame after the reload,
+  // so wait for it to land instead of reading it right after the row count.
+  await page.waitForFunction((sec) => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe.preview');
+    return frame?.contentDocument?.activeElement?.getAttribute('data-pc-section') === sec;
+  }, shared);
   assert(await frame.locator('body').evaluate((b, sec) => b.ownerDocument.activeElement?.getAttribute('data-pc-section') === sec, shared), 'keyboard focus lands on the block after Remove break');
   await target.locator('[data-pc-break="add"]').waitFor({ state: 'attached' });
   await target.scrollIntoViewIfNeeded();
@@ -846,7 +978,9 @@ try {
   assert(!(await drawerOpen()), 'clicking text in the preview leaves the drawer closed');
   await textBlock(2).locator('[data-pc-field="heading"]').blur();
   await textBlock(2).hover();
-  await textBlock(2).locator('[data-pc-open]').click();
+  // Click Options in the DOM rather than moving the mouse to it: the mouse path from the
+  // block to the toolbar can cross the insert zone and hide the toolbar before the click lands.
+  await textBlock(2).locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
   await panelBox.waitFor();
   assert(!(await drawerOpen()), 'Options on a headed block opens the panel but not the drawer');
   await page.keyboard.press('Escape');
@@ -858,7 +992,8 @@ try {
   await optHeading.press('Backspace');
   await optHeading.blur();
   await textBlock(2).hover();
-  await textBlock(2).locator('[data-pc-open]').click();
+  // As above: click Options in the DOM, not by moving the mouse through the row gap.
+  await textBlock(2).locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
   await panelBox.waitFor();
   await page.getByTestId('drawer').waitFor();
   assert(await page.getByTestId('mode-settings').getAttribute('aria-pressed') === 'true', 'Options switches the drawer to Page settings');
@@ -931,8 +1066,8 @@ try {
 
   // WYSIWYG: the edit chrome adds no height. The gap between two rows in the editable
   // preview is the row margin alone (2.5rem = 40px), the same as the built site, and the
-  // insert zones are absolutely positioned over that gap. The block toolbar sits beside
-  // the block in the gutter, not above it.
+  // insert zones are absolutely positioned over that gap. The block toolbar sits above
+  // its block, in that gap, not beside it.
   const gap = await frame.locator('body').evaluate(() => {
     const rows = [...document.querySelectorAll('.pc-row')];
     if (rows.length < 2) return null;
@@ -957,22 +1092,22 @@ try {
     const cs = getComputedStyle(c);
     const cr = c.getBoundingClientRect();
     const b = blk.getBoundingClientRect();
-    return { opacity: cs.opacity, ctlRight: cr.right, ctlWidth: cr.width, blockLeft: b.left, blockTop: b.top, ctlTop: cr.top };
+    return { opacity: cs.opacity, ctlLeft: cr.left, ctlWidth: cr.width, ctlHeight: cr.height, ctlBottom: cr.bottom, blockLeft: b.left, blockTop: b.top };
   });
   assert(ctl.opacity === '1', 'hovering a block reveals its toolbar');
-  assert(Math.abs(ctl.ctlWidth - 24) < 1.5, `the toolbar is a 24px strip (got ${ctl.ctlWidth})`);
-  assert(ctl.ctlRight <= ctl.blockLeft + 1, 'the toolbar sits left of the block, in the gutter');
-  assert(Math.abs(ctl.ctlTop - ctl.blockTop) < 1.5, 'the toolbar starts at the block top, not above it');
-  step('WYSIWYG: the row gap in the editable preview is the 40px row margin, and the block toolbar sits in the side gutter');
+  assert(Math.abs(ctl.ctlLeft - ctl.blockLeft) < 1.5, 'the toolbar is left-aligned to its block');
+  assert(ctl.ctlBottom <= ctl.blockTop + 1 && ctl.blockTop - ctl.ctlBottom < 8, `the toolbar sits just above the block, in the row gap (bottom ${ctl.ctlBottom}, block top ${ctl.blockTop})`);
+  assert(ctl.ctlWidth > 100 && ctl.ctlHeight < 45, `the toolbar is a horizontal strip (got ${ctl.ctlWidth}x${ctl.ctlHeight})`);
+  step('WYSIWYG: the row gap in the editable preview is the 40px row margin, and the block toolbar sits above its block');
 
   // A new case study shows its shell with instructions, and a block added there creates it
   await openDrawer();
   await page.getByTestId('add-case').click();
   await frame.locator('[data-pc-insert]').first().waitFor();
   assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'New case study', 'a new case study starts with its name in the header');
-  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write this page.').count()) === 1, 'the unedited page shows the instructions');
+  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').count()) === 1, 'the unedited page shows the instructions');
   assert((await frame.locator('[data-pc-insert]').count()) === 1, 'an unedited page has one insert zone');
-  assert((await frame.getByRole('button', { name: 'Add fact' }).count()) === 1, 'an unedited page offers Add fact in the header');
+  assert((await frame.getByRole('button', { name: 'Add Fact' }).count()) === 1, 'an unedited page offers Add Fact in the header');
   const newDraft = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
     return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);
@@ -985,7 +1120,7 @@ try {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled')?.content?.sections?.length === 1;
   });
-  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write this page.').count()) === 0, 'the instructions are gone once the page has content');
+  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').count()) === 0, 'the instructions are gone once the page has content');
   const blankBody = frame.locator('[data-pc-field="body"][data-pc-section="0"]');
   await blankBody.waitFor();
   await page.waitForFunction((sel) => {
@@ -1002,6 +1137,20 @@ try {
   assert(blankSaved.sections[0].body === 'My first block, written by hand.', 'the new page keeps the typed block');
   assert(blankSaved.title === 'New case study', 'the new page keeps its name as the title');
   step('a new case study starts with instructions, and a block added by hand creates and saves it');
+
+  // Setting a title on the new page renames it in the menu and the address too,
+  // while both are still at their placeholder ("New case study" / "untitled").
+  const newTitle = frame.locator('[data-pc-field="title"]');
+  await newTitle.fill('Acme Redesign');
+  await newTitle.press('Enter');
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const c = p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'acme-redesign')?.content;
+    return !!c && c.title === 'Acme Redesign' && c.navLabel === 'Acme Redesign';
+  });
+  await openDrawer();
+  assert((await page.getByTestId('drawer').locator('.pname', { hasText: 'Acme Redesign' }).count()) === 1, 'setting the title renames the page in the sidebar menu list');
+  step('a title typed on a new case study renames it in the menu and its web address');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

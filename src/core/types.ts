@@ -11,18 +11,28 @@ export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'c
 export type Width = number;
 
 export const HEADING_LEVELS = [2, 3, 4] as const;
-export type HeadingLevel = (typeof HEADING_LEVELS)[number];
-export const BODY_STYLES = ['normal', 'lead', 'small'] as const;
+/** 'none' hides the heading (its words stay, so picking a level brings it back). */
+export type HeadingLevel = (typeof HEADING_LEVELS)[number] | 'none';
+export const BODY_STYLES = ['none', 'normal', 'lead', 'small'] as const;
+/** 'none' hides the body text (its words stay, so picking a style brings it back). */
 export type BodyStyle = (typeof BODY_STYLES)[number];
 
 export interface Section {
+  /**
+   * Stable id for this block, so a hand-made order survives an AI revise:
+   * the merge matches sections by id and keeps the person's order. Assigned
+   * when the page is first saved (migration), when the AI writes it
+   * (extract keeps an echoed id, or assigns a fresh one), and when a block
+   * is added by hand. Missing on older saves; migration fills it in.
+   */
+  id?: string;
   heading: string | null;
   body: string; // limited Markdown
   /** Optional. Missing means 12 (full). */
   width?: Width;
-  /** Optional. Missing means 2 (H2). The page headline is the only H1. */
+  /** Optional. Missing means 2 (H2). 'none' hides the heading; its words stay, so picking a level brings it back. */
   headingLevel?: HeadingLevel;
-  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. */
+  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. 'none' hides the body text; its words stay. */
   bodyStyle?: BodyStyle;
   /** Optional. True starts a new row at this block even when it would fit beside the one before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;

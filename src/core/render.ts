@@ -8,7 +8,7 @@ import { siteCss } from './style.ts';
 import { widthClass, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
-import type { Fact, ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
+import type { Fact, ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
 export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
@@ -173,43 +173,74 @@ function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
 const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
 
 /**
- * The block toolbar, a narrow vertical strip in the side gutter beside the block (never in
- * the flow, never above the block). `side` is which gutter it hangs in: first in a row uses
- * the left gutter, last in a row the right gutter, so it never covers a neighbouring block.
- * The width slider is the vertical variant; Break and Options are icon buttons with their
- * full label as the accessible name (the strip is too narrow for the words).
+ * The block toolbar, a horizontal strip above the block (never in the flow). It holds
+ * the Options and break icon buttons and the horizontal width slider, in that order.
+ * Break and Options are icon buttons with their full label as the accessible name.
  */
-function widthControls(ctx: Ctx, b: Block, side: 'left' | 'right'): string {
+function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
-  const sideCls = side === 'right' ? ' pc-wctl-right' : '';
   const breakLabel = b.breakBefore ? 'Remove break' : 'Add break before';
   const breakTitle = b.breakBefore
     ? 'Stop forcing this block onto a new row'
     : 'Start a new row at this block, even if it would fit beside the one before';
-  return `<div class="pc-wctl${sideCls}" role="group" aria-label="Block layout" contenteditable="false">` +
+  return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
     `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">⋯</button>` +
     `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" aria-pressed="${b.breakBefore}" aria-label="${breakLabel}" title="${breakTitle}">⏎</button>` +
-    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop', vertical: true }) + `</div>`;
+    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>`;
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
 const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"' };
 
-function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>, side: 'left' | 'right'): string {
+/**
+ * Preview only: a heading or body field in a wrapper that holds its remove (⨉) button.
+ * The wrapper is unstyled and adds no height; the button is absolutely positioned at the
+ * field's top-right corner and only shows while the field is hovered or focused. The built
+ * site has neither the wrapper nor the button.
+ */
+function fieldWrap(ctx: Ctx, fieldHtml: string, field: 'heading' | 'body', sectionIndex: number): string {
+  if (!ctx.opts.editable) return fieldHtml;
+  const label = field === 'heading' ? 'Remove heading' : 'Remove body text';
+  return `<div class="pc-fieldwrap">${fieldHtml}<button type="button" class="pc-field-remove" data-pc-remove-field="${field}" data-pc-section="${sectionIndex}" aria-label="${label}" contenteditable="false">⨉</button></div>`;
+}
+
+/** True when this text block shows anything in the built site: a heading with words, or body text. */
+function textVisible(s: Section): boolean {
+  return (!!s.heading?.trim() && s.headingLevel !== 'none') || (!!s.body.trim() && s.bodyStyle !== 'none');
+}
+
+function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
   const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
-    const level = levels[i] ?? 2;
+    const headingRemoved = s.headingLevel === 'none';
+    const bodyRemoved = s.bodyStyle === 'none';
     const bodyCls = s.bodyStyle === 'lead' || s.bodyStyle === 'small' ? ` ${s.bodyStyle}` : '';
-    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b, side)}
+    // A heading that is not removed renders in the preview even when its words are
+    // empty, so the person can type it after adding it back; the built site only
+    // renders a heading with words (its level is null without them).
+    const level = levels[i];
+    const headingLevel: 2 | 3 | 4 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
+    const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${esc(s.heading ?? '')}</h${headingLevel}>`;
+    const headingHtml = !headingRemoved && (ctx.opts.editable || level !== null) ? fieldWrap(ctx, headingField, 'heading', i) : '';
+    const bodyField = `<div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>`;
+    const bodyHtml = !bodyRemoved && (ctx.opts.editable || s.body.trim()) ? fieldWrap(ctx, bodyField, 'body', i) : '';
+    // Both elements removed: the block is empty. In the preview it still renders,
+    // with a note, so the person can click it and add one back. The built site
+    // never reaches this block (blocksHtml leaves it out).
+    const emptyHtml = ctx.opts.editable && headingRemoved && bodyRemoved
+      ? `<div class="pc-empty-block" contenteditable="false">Empty block. Open Options to add a heading or body text back.</div>`
+      : '';
+    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
         <div class="pc-text">
-          ${s.heading ? `<h${level}${HEADING_CLASS[level]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h${level}>` : ''}
-          <div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>
+          ${headingHtml}
+          ${bodyHtml}
+          ${emptyHtml}
         </div>
       </div>`;
   }
-  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b, side)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
+  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
 }
 
 /** Preview only: a hover target between rows that adds a block here. Never exported.
@@ -234,17 +265,15 @@ function insertZone(ctx: Ctx, k: number, atEnd = false): string {
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
   const levels = headingLevels(p.sections);
-  const blocks = pageBlocks(p, visible);
+  // In the built site, a text block with neither a heading nor a body to show renders
+  // nothing, so it takes no column. In the preview it stays, empty, so the person can
+  // click it and add an element back. Images attached to the section are separate blocks
+  // and stay either way.
+  const blocks = ctx.opts.editable ? pageBlocks(p, visible) : pageBlocks(p, visible).filter((b) => b.kind !== 'text' || textVisible(p.sections[b.sectionIndex]));
   const idle = ctx.opts.editable ? idleBreaks(blocks) : new Set<Block>();
   const rows = packRows(blocks);
   const rowHtml = (row: Block[]) => {
-    const inner = row.map((b, i) => {
-      // The toolbar hangs in a side gutter: first in the row uses the left gutter, last
-      // in the row the right gutter. A block in the middle has no gutter of its own, so
-      // it uses the left one (it can cover the previous block's right padding by a hair).
-      const side: 'left' | 'right' = i === row.length - 1 && i > 0 ? 'right' : 'left';
-      return blockHtml(ctx, p, b, prefix, levels, side);
-    }).join('\n');
+    const inner = row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n');
     return `${row[0].breakBefore ? breakMarker(ctx, p, row[0], idle.has(row[0])) : ''}    <div class="row g-4 pc-row">\n${inner}\n    </div>`;
   };
   if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
@@ -294,19 +323,20 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const sub = subtitle || ctx.opts.editable
     ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, 'data-pc-field="subtitle" data-placeholder="Add a short line: client, project type, year"')}>${esc(subtitle)}</p>`
     : '';
-  const facts = p.facts.length
-    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}</dl>`
+  // In edit mode the "+" always sits in the next grid space after the last fact, so a second,
+  // third, or further fact can be added. The built site only shows the facts that exist.
+  const addFactCell = ctx.opts.editable
+    ? `<div class="col-6 col-md-3"><button type="button" class="pc-add-fact" data-pc-add-fact title="Add Fact" aria-label="Add Fact" contenteditable="false">+</button></div>`
     : '';
-  // No facts yet: offer one, so the header can be filled in on a blank page.
-  const addFact = ctx.opts.editable && !p.facts.length
-    ? `<button type="button" class="pc-add-fact" data-pc-add-fact contenteditable="false">Add fact</button>`
+  const facts = p.facts.length || ctx.opts.editable
+    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
+        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
     : '';
   const inner = `${badge}
             <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, 'data-pc-field="title"')}>${esc(headline)}</h1>
             ${sub}
             ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
-            ${facts}${addFact}`;
+            ${facts}`;
   const top = dark
     ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
       <div class="container">

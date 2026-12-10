@@ -155,7 +155,9 @@ describe('buildSite', () => {
   });
 
   it('is deterministic', () => {
-    expect(buildSite(filledExample()).files).toEqual(files);
+    // Build the same project again: a fresh example would carry new random
+    // section ids, which is a different input, not a different build.
+    expect(buildSite(project).files).toEqual(files);
   });
 
   it('adding a second case study updates nav, home grid and sitemap everywhere', () => {
@@ -314,8 +316,10 @@ describe('insert zones in the editable preview', () => {
     });
     expect(preview).toContain('data-pc-add="text">+ text</button>');
     expect(preview).toContain('data-pc-add="image">+ image</button>');
-    // A page with facts has no Add fact button.
-    expect(preview).not.toContain('data-pc-add-fact');
+    // A page with facts still shows the "+" to add another one, in the next grid space after the last fact.
+    expect(preview).toContain('data-pc-add-fact');
+    expect(preview).toMatch(/<button[^>]*data-pc-add-fact[^>]*aria-label="Add Fact"[^>]*>\+<\/button>/);
+    expect(preview.indexOf('data-pc-add-fact')).toBeGreaterThan(preview.lastIndexOf('data-pc-field="fact-value"'));
     // Empty bodies and facts carry a placeholder for the click-to-type text.
     expect(preview).toContain('data-pc-field="body" data-pc-section="1" data-placeholder="Write your text here"');
     expect(preview).toContain('data-pc-field="fact-label" data-pc-fact="0" data-placeholder="Label"');
@@ -336,7 +340,7 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('data-pc-fact-remove');
   });
 
-  it('a blank page shows its header, an Add fact button, and a single insert zone', () => {
+  it('a blank page shows its header, a "+" Add Fact button, and a single insert zone', () => {
     const p = filledExample();
     const blank = blankPage('caseStudy', []);
     p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
@@ -399,32 +403,38 @@ describe('insert zones add no flow height', () => {
   });
 });
 
-describe('block controls are a vertical strip in the side gutter', () => {
-  it('the toolbar hangs off the block edge into the gutter, with a vertical width slider and icon buttons', () => {
+describe('block controls are a horizontal strip above the block', () => {
+  it('the toolbar sits above the block, with a horizontal width slider and icon buttons', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
-    // The toolbar is a 24px vertical strip, absolutely positioned at the block edge,
-    // capped to the block height so it never covers the block below. Options comes
-    // first, so it is always reachable even on a short block.
-    expect(preview).toContain('.pc-wctl{position:absolute;top:0;left:-24px;');
-    expect(preview).toContain('max-height:100%');
+    // The toolbar is a horizontal strip above the block, absolutely positioned so it
+    // adds no height. Options comes first, then the break toggle, then the width slider.
+    expect(preview).toContain('.pc-wctl{position:absolute;left:0;bottom:100%;');
+    expect(preview).toContain('flex-direction:row');
+    expect(preview).toContain('margin-bottom:0');
+    expect(preview).toContain('pointer-events:none');
+    // When shown, the whole strip takes pointer events, gaps and padding included,
+    // so the mouse can cross from the block to the width slider without the strip
+    // vanishing. When hidden, the strip is inert (pointer-events:none in its base
+    // rule), and no child overrides that.
+    expect(preview).toContain('.pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1;pointer-events:auto}');
+    expect(preview).toContain('.pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}');
+    expect(preview).not.toContain('.pc-block:hover>.pc-wctl .pc-wbar');
+    expect(preview).not.toContain('line-height:1.2;pointer-events:auto}');
+    expect(preview).not.toContain('pc-wctl-right');
+    expect(preview).not.toContain('max-height:100%');
     const ctl = preview.indexOf('class="pc-wctl"');
     expect(preview.indexOf('data-pc-open', ctl)).toBeLessThan(preview.indexOf('data-pc-break', ctl));
-    expect(preview.indexOf('data-pc-break', ctl)).toBeLessThan(preview.indexOf('pc-wbar vertical', ctl));
-    expect(preview).toContain('flex-direction:column');
-    expect(preview).toContain('.pc-wctl-right{left:auto;right:-24px}');
-    // First in a row uses the left gutter, last in a row the right gutter.
-    expect(preview).toContain('class="pc-wctl"');
-    expect(preview).toContain('class="pc-wctl pc-wctl-right"');
-    // The width slider is the vertical variant; Break and Options keep their labels as names.
-    expect(preview).toContain('class="pc-wbar vertical"');
+    expect(preview.indexOf('data-pc-break', ctl)).toBeLessThan(preview.indexOf('class="pc-wbar"', ctl));
+    // The width slider is horizontal; Break and Options keep their labels as names.
+    expect(preview).not.toContain('pc-wbar vertical');
     expect(preview).toContain('aria-label="Add break before"');
     expect(preview).toContain('aria-label="Options"');
     expect(preview).not.toContain('>Add break before</button>');
     expect(preview).not.toContain('>Options</button>');
-    // On a phone preview the gutter is too narrow, so the toolbar is hidden there.
-    expect(preview).toContain('@media (max-width:575.98px){.pc-wctl{display:none}}');
+    // The toolbar is visible at every preview width, so there is no phone media query.
+    expect(preview).not.toContain('@media (max-width:575.98px){.pc-wctl{display:none}}');
     // The built site has no toolbar and no width slider.
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('pc-wctl');
@@ -433,7 +443,7 @@ describe('block controls are a vertical strip in the side gutter', () => {
 });
 
 describe('unedited-page instructions', () => {
-  const INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write this page. Or add a block below to edit it directly.';
+  const INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
   it('shows the instructions while the page has no sections, and never once it has content', () => {
     const p = filledExample();
     const blank = blankPage('caseStudy', [], 'New case study');

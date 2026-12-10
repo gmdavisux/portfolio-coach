@@ -6,11 +6,11 @@ import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { addFact, blankPage, insertImage, insertSection, isLedeSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
@@ -113,7 +113,7 @@ function ensureContent(d: PageDraft): PortfolioPageV1 {
 }
 
 /** Guidance shown in the preview while a page has no sections. Preview only, never built. */
-const UNEDITED_INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write this page. Or add a block below to edit it directly.';
+const UNEDITED_INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
 
 function status(d: PageDraft): { cls: string; text: string } {
   if (d.content && changedAnswers(d).length) return { cls: 'mid', text: 'Answers changed' };
@@ -545,9 +545,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const f = Number(el.dataset.pcFact);
     let res: EditResult;
     switch (el.dataset.pcField) {
-      case 'card-title': res = setPageField(c, 'title', v); break;
+      case 'card-title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
       case 'card-text': res = setPageField(c, 'metaDescription', v); break;
-      case 'title': res = setPageField(c, 'title', v); break;
+      case 'title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
       case 'subtitle': res = setPageField(c, 'subtitle', v); break;
       case 'heading': res = setSectionField(c, i, 'heading', v); break;
       case 'body': res = setSectionField(c, i, 'body', v); break;
@@ -636,6 +636,23 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (target.closest<HTMLElement>('[data-pc-add-fact]')) { addFactHere(); return; }
     const rmFact = target.closest<HTMLElement>('[data-pc-fact-remove]');
     if (rmFact) { removeFactHere(rmFact); return; }
+    // The × on a heading or body field hides that element (its words stay).
+    // It is not a field click and it does not open the panel.
+    const rmField = target.closest<HTMLElement>('[data-pc-remove-field]');
+    if (rmField) {
+      const blk = blockOf(rmField);
+      if (blk?.dataset.pcBlock === 'text') {
+        const idx = Number(blk.dataset.pcSection);
+        const which = rmField.dataset.pcRemoveField as 'heading' | 'body';
+        const res = which === 'heading' ? setHeadingLevel(content(), idx, 'none') : setBodyStyle(content(), idx, 'none');
+        if (!res.error) {
+          commitContent(res.page);
+          previewRefocus = blockSel(blk);
+          reloadPreview();
+        }
+      }
+      return;
+    }
     const brk = target.closest<HTMLElement>('[data-pc-break]');
     if (brk && blockOf(brk)) {
       const blk = blockOf(brk)!;
@@ -786,11 +803,11 @@ const panel = createPanel({
       const s = c.sections[t.index];
       if (!s) return null;
       const level = headingLevels(c.sections)[t.index];
-      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), width: sectionWidth(s), text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
+      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', width: imageWidth(im), image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
   },
   setField(index, field, value) {
     const d = current();
@@ -803,17 +820,6 @@ const panel = createPanel({
     const d = current();
     if (!d?.content) return undefined;
     const res = field === 'headingLevel' ? setHeadingLevel(d.content, index, value as HeadingLevel) : setBodyStyle(d.content, index, value as BodyStyle);
-    if (res.error) return res.error;
-    commitContent(res.page);
-    reloadPreview();
-    return undefined;
-  },
-  setWidth(t, cols) {
-    if (t.kind === 'card') return 'Cards do not have a width.';
-    const d = current();
-    if (!d?.content) return undefined;
-    const ref: BlockRef = t.kind === 'text' ? { kind: 'text', sectionIndex: t.index } : { kind: 'image', imageIndex: t.index };
-    const res = setBlockWidth(d.content, ref, cols);
     if (res.error) return res.error;
     commitContent(res.page);
     reloadPreview();
@@ -882,6 +888,23 @@ const panel = createPanel({
     saveEdited(d);
     reloadPreview();
     return undefined;
+  },
+  move(t, direction) {
+    if (t.kind !== 'text') return 'Only text blocks move.';
+    const d = current();
+    const c = d?.content;
+    if (!d || !c) return 'Nothing to move.';
+    // A move shifts positional paths, so it sets the content directly and
+    // remaps the hand-edit paths, like insert and remove do.
+    const res = moveSection(c, t.index, direction);
+    if (res.error) return res.error;
+    d.content = res.page;
+    d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+    d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+    saveEdited(d);
+    previewRefocus = `[data-pc-block="text"][data-pc-section="${res.index}"]`;
+    reloadPreview();
+    return res.index;
   },
   restoreFocus(t) {
     const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;

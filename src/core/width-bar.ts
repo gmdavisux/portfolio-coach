@@ -20,18 +20,6 @@ export const WIDTH_BAR_CSS = `
 .pc-wtip::after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#212529}
 .pc-wseg:hover .pc-wtip,.pc-wbar:focus .pc-wseg.is-on:not(:has(~ .pc-wseg.is-on)) .pc-wtip{opacity:1;visibility:visible}
 .pc-wbar:focus:hover .pc-wseg.is-on:not(:hover) .pc-wtip{opacity:0;visibility:hidden}
-/* Vertical variant: the same slider stacked, for the narrow side-gutter toolbar.
-   The tooltip is hidden here (the label and the filled segments show the width); a tooltip
-   beside the bar would be clipped by the preview edge on one side or the other. */
-.pc-wbar.vertical{flex-direction:column;width:100%;height:auto;padding:.3rem 0;gap:.2rem}
-.pc-wbar.vertical .pc-wbar-label{min-width:0;text-align:center;font-size:10px;line-height:1.2}
-.pc-wbar.vertical .pc-wbar-track{flex-direction:column;width:100%;height:auto;gap:2px}
-.pc-wbar.vertical .pc-wseg{flex:0 0 8px;width:100%;min-width:0;height:8px}
-.pc-wbar.vertical .pc-wseg::before{left:3px;right:3px;top:50%;bottom:auto;width:auto;height:2px;transform:translateY(-50%)}
-.pc-wbar.vertical .pc-wseg.is-on::before{inset:0;width:auto;height:auto;transform:none;border-radius:2px;background:#495057}
-.pc-wbar.vertical:hover .pc-wseg::before{left:3px;right:3px;top:50%;bottom:auto;width:auto;height:2px;transform:translateY(-50%)}
-.pc-wbar.vertical:hover .pc-wseg:hover::before,.pc-wbar.vertical:hover .pc-wseg:has(~ .pc-wseg:hover)::before,.pc-wbar.vertical.is-previewing .pc-wseg.is-preview::before{inset:0;width:auto;height:auto;transform:none;border-radius:2px;background:#495057}
-.pc-wbar.vertical .pc-wtip{display:none}
 `;
 
 export type WidthBarOpts = {
@@ -40,8 +28,6 @@ export type WidthBarOpts = {
   valueAttrValue?: string;
   testId?: string;
   ariaLabel: string;
-  /** Stack the 12 segments vertically (the narrow side-gutter toolbar). Same slider, same keys. */
-  vertical?: boolean;
 };
 
 /** Next width for Left, Right, Home or End. Other keys return undefined. */
@@ -63,7 +49,7 @@ export function widthBarHtml(opts: WidthBarOpts): string {
     const on = n <= cols ? ' is-on' : '';
     return `<span class="pc-wseg${on}" data-cols="${n}" aria-hidden="true"><span class="pc-wtip">${esc(widthPhrase(n))}</span></span>`;
   }).join('');
-  return `<div class="pc-wbar${opts.vertical ? ' vertical' : ''}" role="slider" tabindex="0" ${attr}${testId} aria-label="${esc(opts.ariaLabel)}" aria-valuemin="${MIN_COLS}" aria-valuemax="${MAX_COLS}" aria-valuenow="${cols}" aria-valuetext="${esc(widthPhrase(cols))}"><span class="pc-wbar-label" aria-hidden="true">${esc(widthLabel(cols))}</span><span class="pc-wbar-track">${segs}</span></div>`;
+  return `<div class="pc-wbar" role="slider" tabindex="0" ${attr}${testId} aria-label="${esc(opts.ariaLabel)}" aria-valuemin="${MIN_COLS}" aria-valuemax="${MAX_COLS}" aria-valuenow="${cols}" aria-valuetext="${esc(widthPhrase(cols))}"><span class="pc-wbar-label" aria-hidden="true">${esc(widthLabel(cols))}</span><span class="pc-wbar-track">${segs}</span></div>`;
 }
 
 export function barOf(t: EventTarget | null): HTMLElement | null {
