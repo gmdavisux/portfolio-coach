@@ -6,13 +6,13 @@ import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, imageWidth, maxHeadingLevel, sectionWidth, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { isLedeSection, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { addFact, blankPage, insertImage, insertSection, isLedeSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
-import { bindWidthBars } from '../core/width-bar.ts';
+import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
 import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
@@ -65,6 +65,15 @@ const cardDraft = (slug: string): PageDraft | undefined =>
   project.pages.find((p) => p.pageType === 'caseStudy' && p.content?.slug === slug);
 const app = document.getElementById('app')!;
 
+// The Options panel lives in this document (not the preview iframe), so its width slider
+// needs the width-bar styles here too. Once, at startup.
+if (!document.querySelector('style[data-pc-wbar]')) {
+  const style = document.createElement('style');
+  style.dataset.pcWbar = '';
+  style.textContent = WIDTH_BAR_CSS;
+  document.head.appendChild(style);
+}
+
 /** Images keyed the way the renderer wants them: "<slug>/<imageId>". */
 function imagesBySlug(): ImageStore {
   const out: ImageStore = {};
@@ -85,6 +94,26 @@ function pageName(d: PageDraft): string {
   if (d.pageType === 'caseStudy') return d.content?.navLabel || d.answers.projectName?.trim() || 'New case study';
   return PAGE_TYPE_LABEL[d.pageType];
 }
+
+/** Slugs already in use, so a new blank page gets a unique one. */
+const takenSlugs = (): string[] => project.pages.filter((p) => p.content).map((p) => p.content!.slug);
+
+/**
+ * The page to preview for a draft: its real content, or a transient blank page (not saved)
+ * with the draft's name, so an unedited page still shows the site header and footer.
+ */
+function previewPage(d: PageDraft): PortfolioPageV1 {
+  return d.content ?? blankPage(d.pageType, takenSlugs(), pageName(d));
+}
+
+/** Give a draft real content (a blank page under its name) the first time it is edited by hand. */
+function ensureContent(d: PageDraft): PortfolioPageV1 {
+  if (!d.content) d.content = blankPage(d.pageType, takenSlugs(), pageName(d));
+  return d.content;
+}
+
+/** Guidance shown in the preview while a page has no sections. Preview only, never built. */
+const UNEDITED_INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write this page. Or add a block below to edit it directly.';
 
 function status(d: PageDraft): { cls: string; text: string } {
   if (d.content && changedAnswers(d).length) return { cls: 'mid', text: 'Answers changed' };
@@ -135,7 +164,7 @@ function render(): void {
             }).join('')}
           </ol>
         </div>
-        <div class="pages-foot"><button data-act="add-case" class="ghost small">+ Add a case study</button></div>
+        <div class="pages-foot"><button data-act="add-case" class="ghost small" data-testid="add-case">+ Add a case study</button></div>
       </nav>
       <section class="ctl-pane" aria-label="Controls for this page">${controlsHtml(d)}</section>
     </aside>
@@ -220,6 +249,9 @@ function openDrawerTo(t: Target): void {
   if (t.kind === 'card') return; // cards open only the panel, never the drawer
   const d = current();
   if (!d?.content) return;
+  // A headed text block has nothing in Page settings any more (its heading edits on the
+  // page, its style and removal live in the panel), so Options opens only the panel.
+  if (t.kind === 'text' && d.content.sections[t.index]?.heading) return;
   const sec: SettingsSection = t.kind === 'image' ? 'photos' : 'headings';
   openSections.add(sec);
   mode = 'settings';
@@ -235,21 +267,15 @@ function openDrawerTo(t: Target): void {
 function stageBar(d: PageDraft | undefined): string {
   const dl = `<button type="button" class="${view === 'publish' ? '' : 'ghost '}small" data-go="${view === 'publish' ? lastPage : 'publish'}" data-testid="nav-publish" aria-pressed="${view === 'publish'}">Download or publish</button>`;
   if (!d) return `<span class="stage-title">Download or publish</span><span class="spacer"></span>${styleButton()}${dl}`;
-  const modes = d.content ? `<span class="btn-group" role="group" aria-label="Preview size">
+  const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
-      <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>` : '';
+      <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
   return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="spacer"></span>${modes}${styleButton()}${dl}`;
 }
 
 function stageHtml(d: PageDraft): string {
-  if (!d.content) {
-    return `<div class="stage-empty" data-testid="no-preview">
-      <h1>${esc(pageName(d))} <small>${PAGE_TYPE_LABEL[d.pageType]}</small></h1>
-      <p class="lead">${BUILD_INTRO[d.pageType]}</p>
-      <p>There is no preview yet. In <strong>Pages &amp; controls</strong>, under <strong>Build with AI</strong>: answer the questions, copy the prompt into any AI, and paste its reply back. The page shows up here.</p>
-      <button type="button" data-act="open-build" data-testid="open-build">Open Pages &amp; controls</button>
-    </div>`;
-  }
+  // Even a page with no content yet shows its shell in the preview (header, footer, and
+  // the instructions for getting it written), so the user can start editing it directly.
   return previewPanel(d);
 }
 
@@ -389,10 +415,14 @@ function aiNotes(d: PageDraft): string {
 
 // ---------- the preview ----------
 function previewPanel(d: PageDraft): string {
-  const hasPlaceholders = d.content!.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
+  const page = previewPage(d);
+  const hasPlaceholders = page.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
+  const hint = page.sections.length
+    ? `<p class="stage-hint">Click any text to edit it. Click an image${hasPlaceholders ? ' or a striped "Image needed" box' : ''} to change it. Hover a block (or Tab to it) for its width, a <strong>break</strong>, and <strong>Options</strong>. Hover between blocks to add a text or image block. Changes save as you go.</p>`
+    : '';
   return `
   ${changedAnswers(d).length ? reviseBar(d) : ''}
-  <p class="stage-hint">Click any text to edit it. Click an image${hasPlaceholders ? ' or a striped "Image needed" box' : ''} to change it. Hover a block (or Tab to it) for its width, a <strong>break</strong>, and <strong>Options</strong>. Changes save as you go.</p>
+  ${hint}
   <div class="preview-wrap ${previewMode}">
     <iframe class="preview" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>
   </div>`;
@@ -409,7 +439,8 @@ function previewHtml(d: PageDraft): string {
       byDraft[`${p.content.slug}/card`] = objectUrl(`${p.id}/card`);
     }
   }
-  return renderPage(project, d.content!, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k] });
+  const page = previewPage(d);
+  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], instructions: page.sections.length ? undefined : UNEDITED_INSTRUCTIONS });
 }
 
 function fitPreview(): void {
@@ -434,7 +465,7 @@ window.addEventListener('resize', fitPreview);
 function reloadPreview(): void {
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   const d = current();
-  if (!frame || !d?.content) return;
+  if (!frame || !d) return;
   // A page still loading reports scroll 0, so only trust the one the user has been scrolling.
   if (frame.contentDocument === wiredPreview) previewScroll = frame.contentWindow?.scrollY ?? previewScroll;
   frame.srcdoc = previewHtml(d);
@@ -455,7 +486,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const d = current();
   const doc = frame.contentDocument;
   const win = frame.contentWindow;
-  if (!d?.content || !doc || !win) return;
+  if (!d || !doc || !win) return;
+  // An unedited page still has editable header fields (title, subtitle) on its transient
+  // page, and its insert zone; only a missing draft or document stops the wiring.
   // about:blank has no fields yet. External CSS can leave readyState "loading" after the fields exist.
   if (!doc.querySelector('[data-pc-field]')) return;
   const already = doc === wiredPreview;
@@ -472,7 +505,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
 
   const field = (t: EventTarget | null) => (t as Element | null)?.closest?.('[data-pc-field]') as HTMLElement | null;
   const content = () => current()!.content!;
-  /** The page (and its draft) a preview field edits. A card's fields belong to its case study; the rest belong to the page in view. */
+  /** The page (and its draft) a preview field edits. A card's fields belong to its case study; the rest belong to the page in view. On an unedited page the transient page stands in for reading; a real edit creates the content first (see apply). */
   const pageOfField = (el: HTMLElement): { page: PortfolioPageV1; draft: PageDraft } | null => {
     const slug = el.closest('[data-pc-card]')?.getAttribute('data-pc-card');
     if (slug) {
@@ -480,7 +513,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       return target?.content ? { page: target.content, draft: target } : null;
     }
     const d = current();
-    return d?.content ? { page: d.content, draft: d } : null;
+    return d ? { page: previewPage(d), draft: d } : null;
   };
   const readText = (el: HTMLElement) => {
     const v = (el.innerText ?? el.textContent ?? '').replace(/\r\n?/g, '\n');
@@ -506,7 +539,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const apply = (el: HTMLElement, v: string): void => {
     const target = pageOfField(el);
     if (!target) return;
-    const c = target.page;
+    // Typing in the header of an unedited page creates the page first, under its name.
+    const c = target.draft.content ?? ensureContent(target.draft);
     const i = Number(el.dataset.pcSection);
     const f = Number(el.dataset.pcFact);
     let res: EditResult;
@@ -597,6 +631,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
+    const add = target.closest<HTMLElement>('[data-pc-add]');
+    if (add) { insertAt(add, add.dataset.pcAdd === 'image' ? 'image' : 'text'); return; }
+    if (target.closest<HTMLElement>('[data-pc-add-fact]')) { addFactHere(); return; }
+    const rmFact = target.closest<HTMLElement>('[data-pc-fact-remove]');
+    if (rmFact) { removeFactHere(rmFact); return; }
     const brk = target.closest<HTMLElement>('[data-pc-break]');
     if (brk && blockOf(brk)) {
       const blk = blockOf(brk)!;
@@ -647,6 +686,64 @@ function refreshTitles(d: PageDraft): void {
   if (t) t.textContent = `${pageName(d)} · ${PAGE_TYPE_LABEL[d.pageType]}`;
 }
 
+/** Add a text or image block at an insert zone, and keep the page saved. On a page with no
+    content yet, this creates the page first, so a block can be added straight from the
+    instructions state. */
+function insertAt(el: Element, kind: 'text' | 'image'): void {
+  const d = current();
+  if (!d) return;
+  const c = ensureContent(d);
+  const k = Number(el.closest<HTMLElement>('[data-pc-insert]')?.dataset.pcInsert ?? 0);
+  if (kind === 'text') {
+    const res = insertSection(c, k);
+    if (res.error) return;
+    d.content = res.page;
+    d.editedFields = addEdited((d.editedFields ?? []).map((x) => res.mapPath(x) ?? x), [`sections.${res.index}.heading`, `sections.${res.index}.body`]);
+    d.conflicts = d.conflicts?.map((x) => ({ ...x, path: res.mapPath(x.path) ?? x.path }));
+    saveEdited(d);
+    previewRefocus = `[data-pc-field="body"][data-pc-section="${res.index}"]`;
+    reloadPreview();
+    return;
+  }
+  const res = insertImage(c, k);
+  if (res.error) return;
+  d.content = res.page;
+  const added = [`images.${res.imageId}.alt`, `images.${res.imageId}.suggestedShot`];
+  if (res.createdSection) added.push(`sections.${res.sectionIndex}.heading`, `sections.${res.sectionIndex}.body`);
+  d.editedFields = addEdited((d.editedFields ?? []).map((x) => res.mapPath(x) ?? x), added);
+  d.conflicts = d.conflicts?.map((x) => ({ ...x, path: res.mapPath(x.path) ?? x.path }));
+  saveEdited(d);
+  reloadPreview();
+  panel.open({ kind: 'image', index: res.imageIndex });
+}
+
+/** Add a fact to the header, and put the cursor in its label. On a page with no content yet, this creates the page first. */
+function addFactHere(): void {
+  const d = current();
+  if (!d) return;
+  const c = ensureContent(d);
+  const res = addFact(c);
+  d.content = res.page;
+  d.editedFields = addEdited(d.editedFields ?? [], [`facts.${res.index}.label`, `facts.${res.index}.value`]);
+  saveEdited(d);
+  previewRefocus = `[data-pc-field="fact-label"][data-pc-fact="${res.index}"]`;
+  reloadPreview();
+}
+
+/** Remove one hand-added fact from the header. */
+function removeFactHere(el: Element): void {
+  const d = current();
+  const c = d?.content;
+  if (!d || !c) return;
+  const res = removeFact(c, Number((el as HTMLElement).dataset.pcFactRemove));
+  if (res.error) return;
+  d.content = res.page;
+  d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+  d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+  saveEdited(d);
+  reloadPreview();
+}
+
 /** Mark the page as hand-edited, save, and refresh its sidebar pill. */
 function saveEdited(d: PageDraft): void {
   d.manualEdits = true;
@@ -689,11 +786,11 @@ const panel = createPanel({
       const s = c.sections[t.index];
       if (!s) return null;
       const level = headingLevels(c.sections)[t.index];
-      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
+      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), width: sectionWidth(s), text: { hasHeading: level !== null, headingLevel: level ?? 2, maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal' } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', width: imageWidth(im), image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
   },
   setField(index, field, value) {
     const d = current();
@@ -706,6 +803,17 @@ const panel = createPanel({
     const d = current();
     if (!d?.content) return undefined;
     const res = field === 'headingLevel' ? setHeadingLevel(d.content, index, value as HeadingLevel) : setBodyStyle(d.content, index, value as BodyStyle);
+    if (res.error) return res.error;
+    commitContent(res.page);
+    reloadPreview();
+    return undefined;
+  },
+  setWidth(t, cols) {
+    if (t.kind === 'card') return 'Cards do not have a width.';
+    const d = current();
+    if (!d?.content) return undefined;
+    const ref: BlockRef = t.kind === 'text' ? { kind: 'text', sectionIndex: t.index } : { kind: 'image', imageIndex: t.index };
+    const res = setBlockWidth(d.content, ref, cols);
     if (res.error) return res.error;
     commitContent(res.page);
     reloadPreview();
@@ -1029,6 +1137,9 @@ app.addEventListener('input', (e) => {
     d.answers[el.name] = el.value;
     persist();
     refreshPromptAndNav(d);
+    // The unedited page's header comes from the answers (projectName), so
+    // refresh the preview as the name is typed while there is no content yet.
+    if (!d.content) reloadPreviewSoon();
   } else if (el.dataset.reply && d) {
     d.rawReply = el.value;
     persist();
@@ -1156,13 +1267,6 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (el.dataset.act === 'toggle-drawer') { setDrawer(!drawerOpen, true); return; }
-  if (el.dataset.act === 'open-build') {
-    mode = 'build';
-    setDrawer(true);
-    renderControls();
-    app.querySelector<HTMLElement>('.ctl-scroll input, .ctl-scroll textarea')?.focus();
-    return;
-  }
   if (el.dataset.pmode) { previewMode = el.dataset.pmode as 'desktop' | 'phone'; render(); return; }
   if (el.dataset.rmimg) {
     discardImageFile(el.dataset.rmimg); // the photo goes; its spot (and placeholder) stays

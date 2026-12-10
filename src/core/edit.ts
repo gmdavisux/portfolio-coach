@@ -2,7 +2,7 @@
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
 import { hasLede, maxHeadingLevel } from './blocks.ts';
 import type { BlockRef } from './blocks.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PortfolioPageV1, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type PortfolioPageV1, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -145,3 +145,164 @@ export function setPageField(
 
 /** True when the first section is shown as the intro in the hero band (so it has no width). */
 export const isLedeSection = (p: PortfolioPageV1, index: number): boolean => index === 0 && hasLede(p);
+
+// ---------- adding blocks by hand (the preview's insert zones) ----------
+
+export interface InsertResult {
+  page: PortfolioPageV1;
+  /** Section index the new block was inserted at. */
+  index: number;
+  /** Where a hand-edit path (or conflict path) points after the insert; never null, insertion removes nothing. */
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+const clampIndex = (at: number, len: number): number => Math.max(0, Math.min(at, len));
+
+/**
+ * Insert a blank text block at this section index. The heading is '' (empty,
+ * not null) so a first block never becomes the intro; the body is empty and
+ * shows a placeholder until the user types. Images on the inserted section
+ * or after it move down one, and hand-edit paths renumber with them.
+ * The new section is marked handAdded so a revised AI reply cannot drop it.
+ */
+export function insertSection(page: PortfolioPageV1, at: number): InsertResult {
+  const p = clone(page);
+  const index = clampIndex(at, p.sections.length);
+  p.sections.splice(index, 0, { heading: '', body: '', handAdded: true });
+  for (const im of p.images) if (im.sectionIndex >= index) im.sectionIndex += 1;
+  return {
+    page: p,
+    index,
+    mapPath: (path) => {
+      const m = /^sections\.(\d+)\.(.+)$/.exec(path);
+      if (!m) return path;
+      const n = Number(m[1]);
+      return n >= index ? `sections.${n + 1}.${m[2]}` : path;
+    },
+  };
+}
+
+export interface InsertImageResult {
+  page: PortfolioPageV1;
+  /** Index of the new image in page.images. */
+  imageIndex: number;
+  /** Id of the new image (unique on the page, never an AI id). */
+  imageId: string;
+  /** Section the image attached to. */
+  sectionIndex: number;
+  /** True when the page had no sections, so a blank one was made for the image to sit on. */
+  createdSection: boolean;
+  /** Where a hand-edit path points after the insert; never null, insertion removes nothing. */
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+/** An id the AI would never write: "added-" plus a short random tag, unused on this page. */
+function nextImageId(page: PortfolioPageV1): string {
+  const used = new Set(page.images.map((im) => im.id));
+  let id = '';
+  do { id = `added-${Math.random().toString(36).slice(2, 8)}`; } while (used.has(id));
+  return id;
+}
+
+/**
+ * Add an image spot to the section above the insert point (the one just
+ * before it, or the first section when the zone is at the very top). No new
+ * section is made, unless the page has none at all: then a blank text block
+ * is made first, so the image has a section to sit on. The spot is not
+ * optional, so the preview shows the "Image needed" placeholder until a
+ * photo is uploaded. Marked handAdded so a revised AI reply cannot drop it.
+ */
+export function insertImage(page: PortfolioPageV1, at: number): InsertImageResult {
+  const p = clone(page);
+  let createdSection = false;
+  if (p.sections.length === 0) {
+    p.sections.push({ heading: '', body: '', handAdded: true });
+    createdSection = true;
+  }
+  const sectionIndex = createdSection ? 0 : clampIndex(at - 1, p.sections.length - 1);
+  const imageId = nextImageId(p);
+  p.images.push({
+    id: imageId,
+    suggestedShot: 'Add a photo',
+    purpose: 'inline',
+    width: 12,
+    alt: 'Photo',
+    sectionIndex,
+    optional: false,
+    handAdded: true,
+  });
+  return {
+    page: p,
+    imageIndex: p.images.length - 1,
+    imageId,
+    sectionIndex,
+    createdSection,
+    mapPath: (path) => path,
+  };
+}
+
+/** Add a fact at the end, empty so the user fills it in on the page. Marked handAdded. */
+export function addFact(page: PortfolioPageV1): { page: PortfolioPageV1; index: number } {
+  const p = clone(page);
+  p.facts.push({ label: '', value: '', handAdded: true });
+  return { page: p, index: p.facts.length - 1 };
+}
+
+export interface RemoveFactResult {
+  page: PortfolioPageV1;
+  /** Where a hand-edit path (or conflict path) points after the removal; null when its field is gone. */
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+/** Remove one fact. Facts after it renumber, and their hand-edit paths move with them. */
+export function removeFact(page: PortfolioPageV1, index: number): RemoveFactResult {
+  if (!page.facts[index]) return { page, error: 'No such fact.', mapPath: (path) => path };
+  const p = clone(page);
+  p.facts.splice(index, 1);
+  return {
+    page: p,
+    mapPath: (path) => {
+      const m = /^facts\.(\d+)\.(.+)$/.exec(path);
+      if (!m) return path;
+      const n = Number(m[1]);
+      if (n === index) return null;
+      return n > index ? `facts.${n - 1}.${m[2]}` : path;
+    },
+  };
+}
+
+/**
+ * A page with no copy yet, built by hand instead of by the AI. The preview
+ * shows its header and one insert zone, so the user adds blocks directly.
+ * The slug is made unique among the slugs already in use.
+ */
+/**
+ * An empty page to start from by hand. The title defaults to "Untitled"; pass one (for
+ * example the project name from the answers, or "New case study") when the page is being
+ * created for a draft that already has a name, so the preview header stays the same
+ * before and after the first block is added.
+ */
+export function blankPage(pageType: PageType, takenSlugs: string[] = [], title?: string): PortfolioPageV1 {
+  const taken = new Set(takenSlugs);
+  let slug = 'untitled';
+  let suffix = 0;
+  while (taken.has(slug)) { suffix += 1; slug = `untitled-${suffix + 1}`; }
+  const name = title?.trim() || (suffix === 0 ? 'Untitled' : `Untitled ${suffix + 1}`);
+  return {
+    schemaVersion: 1,
+    pageType,
+    slug,
+    title: name,
+    metaDescription: '',
+    navLabel: name,
+    includeInNav: true,
+    sections: [],
+    images: [],
+    openQuestions: [],
+    assumptions: [],
+    facts: [],
+  };
+}

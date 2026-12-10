@@ -43,26 +43,25 @@ function migrateDraft(d: PageDraft): void {
 
 /**
  * A case study's title is its project name. Older AI replies wrote a
- * verbose headline ("Pocket Loop: a retractable test-lead organizer"),
- * which showed up verbatim in the menu, the cards, the page title and
- * the browser tab. Shorten it to the project name from the answers; the
- * descriptive part already lives in the body and search description.
- * Recorded as a hand edit so a later AI revise keeps the short title.
- * Titles that do not start with the project name are left alone.
+ * verbose headline ("Pocket Loop: a retractable test-lead organizer",
+ * "Turning Cloud Monitoring Into Flexible Billing"), which showed up
+ * verbatim in the menu, the cards, the page title and the browser tab.
+ * Any title the AI wrote becomes the project name from the answers,
+ * whether or not it starts with that name; the descriptive part already
+ * lives in the body and search description. Recorded as a hand edit so
+ * a later AI revise keeps the short title. A title the person edited by
+ * hand stays as they left it.
  */
 function syncCaseStudyTitle(d: PageDraft): void {
   if (d.pageType !== 'caseStudy' || !d.content) return;
   // A title the person edited by hand stays as they left it, even when
-  // it starts with the project name ("Pocket Loop: edited in place" is
+  // it differs from the project name ("Pocket Loop: edited in place" is
   // their wording, not a verbose AI headline).
   if ((d.editedFields ?? []).includes('title')) return;
   const name = (d.answers.projectName ?? '').trim();
   if (!name) return;
   const title = d.content.title.trim();
-  if (title === name || !title.startsWith(name)) return;
-  // The title must continue with a separator, not a longer word
-  // ("Pocket Loop2" is a different name, not "Pocket Loop" plus a tail).
-  if (!/^[\s:–—|-]/.test(title.slice(name.length))) return;
+  if (title === name) return;
   d.content.title = name;
   d.editedFields = addEdited(d.editedFields, ['title']);
 }

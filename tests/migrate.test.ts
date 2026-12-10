@@ -28,17 +28,18 @@ describe('migrateProject syncs a case-study title to its project name', () => {
     expect(caseStudy(m).content!.title).toBe('Pocket Loop');
     expect(caseStudy(m).editedFields ?? []).not.toContain('title');
   });
-  it('leaves a title that does not start with the project name', () => {
+  it('replaces a title that does not start with the project name', () => {
     const p = filledExample();
-    caseStudy(p).content!.title = 'A retractable test-lead organizer';
+    caseStudy(p).content!.title = 'Turning Cloud Monitoring Into Flexible Billing';
     const m = migrateProject(p);
-    expect(caseStudy(m).content!.title).toBe('A retractable test-lead organizer');
+    expect(caseStudy(m).content!.title).toBe('Pocket Loop');
+    expect(caseStudy(m).editedFields).toContain('title');
   });
-  it('does not mistake a longer word for the project name plus a tail', () => {
+  it('replaces a title that merely resembles the project name', () => {
     const p = filledExample();
     caseStudy(p).content!.title = 'Pocket Loop2: a sequel';
     const m = migrateProject(p);
-    expect(caseStudy(m).content!.title).toBe('Pocket Loop2: a sequel');
+    expect(caseStudy(m).content!.title).toBe('Pocket Loop');
   });
   it('leaves the title alone when there is no project name answer', () => {
     const p = filledExample();

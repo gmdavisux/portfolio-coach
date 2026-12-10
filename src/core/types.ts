@@ -26,6 +26,12 @@ export interface Section {
   bodyStyle?: BodyStyle;
   /** Optional. True starts a new row at this block even when it would fit beside the one before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the block
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
@@ -52,6 +58,12 @@ export interface ImageSlot {
   alt: string;
   sectionIndex: number;
   optional: boolean;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the image
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 /** Something the user removed from a page by hand. Kept so a revised AI reply cannot bring it back. */
@@ -62,6 +74,12 @@ export type Removal =
 export interface Fact {
   label: string;
   value: string;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the fact
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 /** The hand-back block the AI returns (```portfolio-page). */

@@ -156,7 +156,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
-const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'breakBefore', 'outline', 'caption', 'alt', 'sectionIndex', 'optional'];
+const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'breakBefore', 'outline', 'caption', 'alt', 'sectionIndex', 'optional', 'handAdded'];
 const OPTIONAL_TOP = ['subtitle'];
 
 /** An optional "breakBefore": true is kept (it is not in the prompt, but a saved or hand-made reply may carry it). Anything else is dropped; unreadable values get a warning. */
@@ -306,6 +306,7 @@ export function validatePage(
         if (style === null) warnings.push(`${n}'s bodyStyle was ${JSON.stringify(s.bodyStyle)}; it should be "normal", "lead" or "small". Used normal.`);
         if (style) s.bodyStyle = style; else delete s.bodyStyle;
         delete s.newRow; // dropped; still a known key, so an old reply does not warn
+        delete s.handAdded; // hand-added is this app's marker, never the AI's; normalize would drop it anyway
         keepBreak(s, n, i === 0 && s.heading === null, warnings);
         if (!nonEmpty(s.body)) errors.push(`${n} has no body text.`);
         else {
@@ -339,6 +340,7 @@ export function validatePage(
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it should be 1 to 12 columns. Used the default.`);
         im.width = purpose.value === 'hero' ? 12 : (w.value ?? defaultWidth(purpose.value));
         delete im.newRow; // dropped; still a known key, so an old reply does not warn
+        delete im.handAdded; // hand-added is this app's marker, never the AI's; normalize would drop it anyway
         keepBreak(im, n, purpose.value === 'hero', warnings);
         const ol = parseBool(im.outline);
         if (im.outline !== undefined && ol === null) warnings.push(`${n}'s outline was ${JSON.stringify(im.outline)}; it should be true or false. Left the outline on.`);
@@ -364,6 +366,7 @@ export function validatePage(
     if (!Array.isArray(data.facts)) errors.push('facts must be a list (use [] for none).');
     else data.facts.forEach((f, i) => {
       if (!isObj(f) || !nonEmpty(f.label) || !nonEmpty(f.value)) errors.push(`Fact ${i + 1} needs both a label and a value.`);
+      else delete f.handAdded; // hand-added is this app's marker, never the AI's; normalize would drop it anyway
     });
   }
 

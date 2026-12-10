@@ -8,7 +8,7 @@ import { siteCss } from './style.ts';
 import { widthClass, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
-import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
+import type { Fact, ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
 export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
@@ -25,6 +25,9 @@ export interface RenderOptions {
   imageUrl?: (key: string) => string | undefined;
   /** In-app preview only: adds data attributes, width bar and editing styles. Never used for the built site. */
   editable?: boolean;
+  /** Preview only: short guidance shown above the blocks while the page has no sections.
+      Never rendered in the built site (which never passes it, and is not editable). */
+  instructions?: string;
 }
 
 interface Ctx {
@@ -169,46 +172,93 @@ function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
 
 const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
 
-function widthControls(ctx: Ctx, b: Block): string {
+/**
+ * The block toolbar, a narrow vertical strip in the side gutter beside the block (never in
+ * the flow, never above the block). `side` is which gutter it hangs in: first in a row uses
+ * the left gutter, last in a row the right gutter, so it never covers a neighbouring block.
+ * The width slider is the vertical variant; Break and Options are icon buttons with their
+ * full label as the accessible name (the strip is too narrow for the words).
+ */
+function widthControls(ctx: Ctx, b: Block, side: 'left' | 'right'): string {
   if (!ctx.opts.editable) return '';
-  return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
-    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) +
-    `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" title="${b.breakBefore ? 'Stop forcing this block onto a new row' : 'Start a new row at this block, even if it would fit beside the one before'}">${b.breakBefore ? 'Remove break' : 'Add break before'}</button>` +
-    `<button type="button" data-pc-open title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">Options</button></div>`;
+  const sideCls = side === 'right' ? ' pc-wctl-right' : '';
+  const breakLabel = b.breakBefore ? 'Remove break' : 'Add break before';
+  const breakTitle = b.breakBefore
+    ? 'Stop forcing this block onto a new row'
+    : 'Start a new row at this block, even if it would fit beside the one before';
+  return `<div class="pc-wctl${sideCls}" role="group" aria-label="Block layout" contenteditable="false">` +
+    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">⋯</button>` +
+    `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" aria-pressed="${b.breakBefore}" aria-label="${breakLabel}" title="${breakTitle}">⏎</button>` +
+    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop', vertical: true }) + `</div>`;
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
 const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"' };
 
-function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
+function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>, side: 'left' | 'right'): string {
   const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
     const level = levels[i] ?? 2;
     const bodyCls = s.bodyStyle === 'lead' || s.bodyStyle === 'small' ? ` ${s.bodyStyle}` : '';
-    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
+    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b, side)}
         <div class="pc-text">
           ${s.heading ? `<h${level}${HEADING_CLASS[level]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}"`)}>${esc(s.heading)}</h${level}>` : ''}
-          <div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}"`)}>${markdownToHtml(s.body)}</div>
+          <div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>
         </div>
       </div>`;
   }
-  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
+  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b, side)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
+}
+
+/** Preview only: a hover target between rows that adds a block here. Never exported.
+    Absolutely positioned over the row gap, so it adds no height to the page. Keyboard
+    focusable; the two buttons inside are real buttons. `atEnd` puts it over the gap
+    below the last row instead of above its row. */
+function insertZone(ctx: Ctx, k: number, atEnd = false): string {
+  if (!ctx.opts.editable) return '';
+  return `    <div class="pc-insert${atEnd ? ' pc-insert-end' : ''}" data-pc-insert="${k}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block here">` +
+    `<div class="pc-insert-btns" role="group" aria-label="Add a block"><button type="button" data-pc-add="text">+ text</button><button type="button" data-pc-add="image">+ image</button></div></div>`;
 }
 
 /**
  * Text and image blocks in order, packed into Bootstrap rows (12 columns). Full = col-lg-12,
  * half = col-lg-6, third = col-lg-4; every column is col-12 on phones.
+ * In the editable preview, each row sits in a wrapper that carries the row's margin, and an
+ * insert zone sits inside that wrapper over the gap above the row (the last wrapper also
+ * holds the zone for after the last row), carrying the section index a new block would go
+ * before. A page with no blocks gets one zone in an empty area. The zones are absolutely
+ * positioned, so the preview rows sit exactly where the built site puts them.
  */
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
   const levels = headingLevels(p.sections);
   const blocks = pageBlocks(p, visible);
   const idle = ctx.opts.editable ? idleBreaks(blocks) : new Set<Block>();
-  return packRows(blocks)
-    .map((row) => `${row[0].breakBefore ? breakMarker(ctx, p, row[0], idle.has(row[0])) : ''}    <div class="row g-4 pc-row">\n${row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n')}\n    </div>`)
-    .join('\n');
+  const rows = packRows(blocks);
+  const rowHtml = (row: Block[]) => {
+    const inner = row.map((b, i) => {
+      // The toolbar hangs in a side gutter: first in the row uses the left gutter, last
+      // in the row the right gutter. A block in the middle has no gutter of its own, so
+      // it uses the left one (it can cover the previous block's right padding by a hair).
+      const side: 'left' | 'right' = i === row.length - 1 && i > 0 ? 'right' : 'left';
+      return blockHtml(ctx, p, b, prefix, levels, side);
+    }).join('\n');
+    return `${row[0].breakBefore ? breakMarker(ctx, p, row[0], idle.has(row[0])) : ''}    <div class="row g-4 pc-row">\n${inner}\n    </div>`;
+  };
+  if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
+  if (!rows.length) return `    <div class="pc-insert-empty">${insertZone(ctx, 0)}</div>`;
+  const parts: string[] = [];
+  rows.forEach((row, ri) => {
+    const first = row[0];
+    // A new block goes before the section this row starts with: the text
+    // block's own index, or the section the first image sits on.
+    const k = first.kind === 'text' ? first.sectionIndex : p.images[first.imageIndex].sectionIndex;
+    const trailing = ri === rows.length - 1 ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
+    parts.push(`    <div class="pc-rowwrap">\n${insertZone(ctx, k)}\n${rowHtml(row)}${trailing}\n    </div>`);
+  });
+  return parts.join('\n');
 }
 
 /** Preview only: a visible line between two rows where a break was added, with a button to remove it. Never exported. */
@@ -223,6 +273,12 @@ function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block, idle: boolean): str
 
 function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   return p.images.flatMap((im, i) => im.purpose === 'hero' ? [figure(ctx, p, i, prefix, 'pc-hero-figure', true)] : []).join('');
+}
+
+/** Preview only: a small remove button on a fact the user added by hand. Never exported. */
+function factRemove(ctx: Ctx, f: Fact, i: number): string {
+  if (!ctx.opts.editable || !f.handAdded) return '';
+  return `<button type="button" class="pc-fact-remove" data-pc-fact-remove="${i}" aria-label="Remove this fact" contenteditable="false">×</button>`;
 }
 
 /**
@@ -240,13 +296,17 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     : '';
   const facts = p.facts.length
     ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}"`)}>${esc(f.value)}</dd></div>`).join('')}</dl>`
+        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}</dl>`
+    : '';
+  // No facts yet: offer one, so the header can be filled in on a blank page.
+  const addFact = ctx.opts.editable && !p.facts.length
+    ? `<button type="button" class="pc-add-fact" data-pc-add-fact contenteditable="false">Add fact</button>`
     : '';
   const inner = `${badge}
             <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, 'data-pc-field="title"')}>${esc(headline)}</h1>
             ${sub}
             ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
-            ${facts}`;
+            ${facts}${addFact}`;
   const top = dark
     ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
       <div class="container">
@@ -330,7 +390,11 @@ function contactDetails(draft: PageDraft | undefined): string {
 export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
   const ctx = ctxFor(project, images, opts);
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
-  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
+  // Preview only, and only while the page has no sections: guidance for an unedited page.
+  // It never reaches the built site (which is not editable and never passes instructions).
+  const instructions = ctx.opts.editable && opts.instructions && page.sections.length === 0
+    ? `    <div class="pc-instructions" contenteditable="false"><p>${esc(opts.instructions)}</p></div>\n` : '';
+  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${instructions}${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';

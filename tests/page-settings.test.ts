@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { filledExample } from './helpers.ts';
 import { pageSettingsHtml, SETTINGS_SECTIONS, type SettingsContext } from '../src/app/page-settings.ts';
 import { cardImageIndex } from '../src/core/render.ts';
-import { escapeHtml } from '../src/core/markdown.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import type { PageType, SiteProject } from '../src/core/types.ts';
 
@@ -35,15 +34,16 @@ describe('Page settings', () => {
     expect(slot(html(filledExample(), 'caseStudy', ['example-caseStudy/cad-render']), 'cad-render')).not.toContain('hidden in Preview until');
   });
 
-  it('gap 2: search text is editable, and on a case study it says it is also the home card text', () => {
+  it('gap 2: search text is editable on Home and About, but a case study has no Search section (its card text on the home page is the editor)', () => {
     const p = filledExample();
-    const cs = html(p, 'caseStudy');
-    expect(cs).toContain('data-testid="edit-page-metaDescription"');
-    expect(cs).toContain('Search and home-card text');
     const about = html(p, 'about');
     expect(about).toContain('data-testid="edit-page-metaDescription"');
-    expect(about).not.toContain('home-card');
-    expect(cs).toContain(escapeHtml(p.pages.find((d) => d.pageType === 'caseStudy')!.content!.metaDescription));
+    expect(about).toContain('data-testid="settings-search"');
+    expect(html(p, 'home')).toContain('data-testid="edit-page-metaDescription"');
+    const cs = html(p, 'caseStudy');
+    expect(cs).not.toContain('data-testid="edit-page-metaDescription"');
+    expect(cs).not.toContain('data-testid="settings-search"');
+    expect(cs).not.toContain('Search and home-card text');
   });
 
   it('gap 3: the menu label and "show in the site menu" are editable', () => {
@@ -60,26 +60,12 @@ describe('Page settings', () => {
     expect(html(p, 'home')).not.toContain('data-testid="edit-page-slug"');
   });
 
-  it('gap 5: Home lists each case study card, and says to click it in the preview', () => {
+  it('gap 5: there is no Cards section any more; the Home preview shows the cards', () => {
     const p = filledExample();
-    const h = html(p, 'home');
-    const slug = p.pages.find((d) => d.pageType === 'caseStudy')!.content!.slug;
-    expect(h).toContain('data-testid="settings-cards"');
-    expect(h).toContain(`data-testid="card-${slug}"`);
-    expect(h).toContain('Click the card in the preview to change its photo and crop.');
+    expect(SETTINGS_SECTIONS).not.toContain('cards');
+    expect(html(p, 'home')).not.toContain('data-testid="settings-cards"');
+    expect(html(p, 'home')).not.toContain('card-pocket-loop');
     expect(html(p, 'caseStudy')).not.toContain('data-testid="settings-cards"');
-  });
-
-  it('gap 5b: the card photo and crop live in the preview panel, not in Page settings', () => {
-    const p = filledExample();
-    const h = html(p, 'home');
-    const slug = p.pages.find((d) => d.pageType === 'caseStudy')!.content!.slug;
-    expect(h).not.toContain(`data-testid="card-fit-${slug}"`);
-    expect(h).not.toContain(`data-testid="card-img-${slug}"`);
-    expect(h).toContain('card photo (its hero image)');
-    // With a separate card photo stored, the card says so.
-    const withCard = html(p, 'home', ['example-caseStudy/card']);
-    expect(withCard).toContain('card photo (a separate photo for the card)');
   });
 
   it('gap 6: "Remove photo, keep the spot" shows only when a photo is stored', () => {
@@ -97,15 +83,44 @@ describe('Page settings', () => {
     cs.images.forEach((_, i) => expect(h).toContain(`data-testid="edit-image-${i}-suggestedShot"`));
   });
 
-  it('gap 8: a block without a heading can be given one (the intro is left out)', () => {
+  it('gap 8: only a block without a heading gets a field (the intro is left out, and headed blocks edit on the page)', () => {
     const p = filledExample();
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
     cs.sections[2].heading = null;
     const h = html(p, 'caseStudy');
     expect(h).toContain('data-testid="edit-section-2-heading"');
     expect(h).toContain('no heading yet');
-    expect(h).toContain('data-testid="edit-section-1-heading"');
+    expect(h).not.toContain('data-testid="edit-section-1-heading"');
     expect(h).not.toContain('data-testid="edit-section-0-heading"');
+    expect(h).toContain('data-testid="settings-headings"');
+  });
+
+  it('gap 8b: when every block has a heading, the Headings section is omitted rather than empty', () => {
+    const p = filledExample();
+    const h = html(p, 'caseStudy');
+    expect(h).not.toContain('data-testid="settings-headings"');
+    expect(h).not.toContain('edit-section-1-heading');
+  });
+
+  it('photos: a photo the preview shows keeps only its suggested shot and add/replace/remove here; a hidden photo keeps the full fields', () => {
+    const p = filledExample();
+    // The hero has a file, so the preview shows it: no caption, alt, notes or outline here.
+    const withHero = html(p, 'caseStudy', ['example-caseStudy/hero']);
+    const hero = slot(withHero, 'hero');
+    expect(hero).toContain('data-testid="edit-image-0-suggestedShot"');
+    expect(hero).toContain('data-testid="rmimg-hero"');
+    expect(hero).not.toContain('data-testid="edit-image-0-caption"');
+    expect(hero).not.toContain('data-testid="edit-image-0-alt"');
+    expect(hero).not.toContain('data-testid="edit-image-0-description"');
+    expect(hero).not.toContain('data-testid="outline-hero"');
+    expect(hero).toContain('in the image panel');
+    // The optional cad-render has no file, so it is hidden in Preview and keeps everything.
+    const hidden = slot(withHero, 'cad-render');
+    expect(hidden).toContain('data-testid="edit-image-3-caption"');
+    expect(hidden).toContain('data-testid="edit-image-3-alt"');
+    expect(hidden).toContain('data-testid="edit-image-3-description"');
+    expect(hidden).toContain('data-testid="outline-cad-render"');
+    expect(hidden).toContain('data-testid="edit-image-3-suggestedShot"');
   });
 
   it('marks fields you edited by hand', () => {

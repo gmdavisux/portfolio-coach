@@ -107,23 +107,57 @@ export interface MergeResult {
 }
 
 /**
+ * Put the blocks the user added by hand back into a revised AI page. The AI
+ * reply never has them (its extract strips the handAdded marker), so without
+ * this a revise would drop them. Each one goes back at its original index,
+ * clamped to the merged page, so the positional paths below still line up
+ * with the current page. Images stay attached to their section; a section
+ * the AI dropped leaves its image on the nearest section that survived.
+ */
+function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1): PortfolioPageV1 {
+  const p = structuredClone(incoming);
+  // Sections, in their original order: each insert lands after the ones
+  // already put back, so an original index still points at the right place.
+  current.sections.forEach((s, i) => {
+    if (!s.handAdded) return;
+    p.sections.splice(Math.min(i, p.sections.length), 0, structuredClone(s));
+  });
+  const lastSection = Math.max(0, p.sections.length - 1);
+  for (const im of current.images) {
+    if (!im.handAdded) continue;
+    if (p.sections.length === 0) continue; // nowhere to attach it
+    if (p.images.some((x) => x.id === im.id)) continue; // the AI used this id after all
+    const copy = structuredClone(im);
+    copy.sectionIndex = Math.max(0, Math.min(copy.sectionIndex, lastSection));
+    p.images.push(copy);
+  }
+  current.facts.forEach((f, i) => {
+    if (!f.handAdded) return;
+    p.facts.splice(Math.min(i, p.facts.length), 0, structuredClone(f));
+  });
+  return p;
+}
+
+/**
  * Merge a revised AI page into the current one, field by field.
  * Fields the user did not edit take the AI's new values. Hand-edited fields keep the user's value;
  * where the AI wanted something different, that is reported as a conflict so the user can choose.
+ * Blocks the user added by hand are put back first, so their paths line up with the current page.
  */
 export function mergeRevision(current: PortfolioPageV1, incoming: PortfolioPageV1, edited: string[] = []): MergeResult {
-  let page = structuredClone(incoming);
+  const base = reinsertHandAdded(current, incoming);
+  let page = structuredClone(base);
   const conflicts: Conflict[] = [];
   const dropped: Conflict[] = [];
   const kept: string[] = [];
   for (const path of [...new Set(edited)].sort()) {
     const mine = getPath(current, path);
     if (!hasPath(current, path)) continue;
-    if (!hasPath(incoming, path)) {
+    if (!hasPath(base, path)) {
       dropped.push({ path, label: fieldLabel(current, path), mine, ai: undefined });
       continue;
     }
-    const ai = getPath(incoming, path);
+    const ai = getPath(base, path);
     page = setPath(page, path, mine);
     kept.push(path);
     if (!same(mine, ai)) conflicts.push({ path, label: fieldLabel(current, path), mine, ai });

@@ -38,7 +38,7 @@ describe('heading level and body style', () => {
     const c = setBodyStyle(setHeadingLevel(base(), 2, 3).page, 2, 'lead').page;
     const strip = (h: string) => h.replace(/ (data-pc-[a-z]+="[^"]*"|tabindex="0")/g, '');
     expect(preview(c)).toContain('<h3 class="h5 fw-bold" data-pc-field="heading" data-pc-section="2">Approach</h3>');
-    expect(preview(c)).toContain('<div class="pc-body lead" data-pc-field="body" data-pc-section="2">');
+    expect(preview(c)).toContain('<div class="pc-body lead" data-pc-field="body" data-pc-section="2" data-placeholder="Write your text here">');
     expect(exported(c)).not.toMatch(/data-pc-|contenteditable/);
     expect(strip(preview(c))).toContain('<h3 class="h5 fw-bold">Approach</h3>');
   });

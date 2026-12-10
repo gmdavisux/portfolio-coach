@@ -73,8 +73,8 @@ try {
     await page.getByTestId('mode-build').click();
   }
   type Stored = { title: string; metaDescription: string; navLabel?: string; includeInNav?: boolean; slug: string;
-    sections: { heading?: string; body: string; width?: number; headingLevel?: number; bodyStyle?: string; breakBefore?: boolean }[];
-    images: { id: string; alt: string; suggestedShot?: string; outline?: boolean }[] };
+    sections: { heading?: string | null; body: string; width?: number; headingLevel?: number; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
+    images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
   /** The saved case study, read from the browser's storage. */
   const saved = (type: PageType = 'caseStudy') => page.evaluate((t) =>
     JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === t).content, type) as Promise<Stored>;
@@ -114,7 +114,13 @@ try {
   assert(await drawerOpen(), 'the drawer starts open');
   assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build with AI is shown first');
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings is off before a preview exists');
-  assert(await page.getByTestId('no-preview').isVisible(), 'the preview area says there is no preview yet');
+  // An unedited page shows its shell in the preview (header, instructions, one insert zone).
+  const preview0 = page.frameLocator('[data-testid=preview]');
+  await preview0.getByText('Answer the questions in the sidebar and the AI will write this page.').waitFor();
+  // The header follows the project name, which refreshes on a debounce after typing.
+  await preview0.getByRole('heading', { level: 1, name: 'Pocket Loop' }).waitFor();
+  assert((await preview0.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'the unedited page header shows the project name');
+  assert((await preview0.locator('[data-pc-insert]').count()) === 1, 'the unedited page has one insert zone');
   step('no tabs; Page settings waits for a valid reply');
 
   // Bad reply -> friendly errors, tabs still disabled
@@ -186,9 +192,15 @@ try {
   await page.waitForFunction((old) => document.querySelector('[data-testid=slot-hero] .thumb img')?.getAttribute('src') !== old, src1);
   assert((await heroThumb.count()) === 1, 'one image for the hero slot (replaced in place)');
   await settings();
-  await page.getByTestId('edit-image-0-alt').fill('Pocket Loop on a bag, edited alt');
-  await page.getByTestId('edit-image-0-description').fill('Notes for me');
-  step('Page settings replaces an image in place and keeps alt text/notes editable');
+  // Alt text and notes for a visible photo live in the image panel now, not Page settings.
+  const frame0 = page.frameLocator('[data-testid=preview]');
+  await frame0.locator('[data-pc-figure="0"]').click();
+  await page.getByTestId('image-panel').waitFor();
+  await page.getByTestId('panel-alt').fill('Pocket Loop on a bag, edited alt');
+  await page.getByTestId('panel-description').fill('Notes for me');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  step('Page settings replaces an image in place; its alt text and notes are edited in the image panel');
 
   // Preview: placeholders + attached image; edit text in place
   const frame = page.frameLocator('[data-testid=preview]');
@@ -237,6 +249,7 @@ try {
   // Widths: Preview bar sets "Made to be molded" (section 4) to 1/3...
   const previewWidth4 = frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width]');
   assert((await previewWidth4.getAttribute('role')) === 'slider', 'Preview width control is a slider');
+  await frame.locator('[data-pc-block="text"][data-pc-section="4"]').hover(); // the toolbar only takes clicks once its block is hovered
   await setWidth(previewWidth4, 4);
   await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
@@ -245,6 +258,7 @@ try {
   await page.screenshot({ path: join(ART, '2-preview.png'), fullPage: true });
 
   // ...and "Outcome" (section 5) to 2/3; the edits are saved and Page settings shows them
+  await frame.locator('[data-pc-block="text"][data-pc-section="5"]').hover();
   await setWidth(frame.locator('[data-pc-block="text"][data-pc-section="5"] [data-pc-width]'), 8);
   await frame.locator('.col-lg-8[data-pc-section="5"]').waitFor();
   const prototyping = frame.locator('[data-pc-field="body"][data-pc-section="3"]');
@@ -257,15 +271,19 @@ try {
   assert(cs.title === 'Pocket Loop: edited in place', 'the title edit is saved');
   assert(cs.sections[4].width === 4 && cs.sections[5].width === 8, 'both widths set in the preview are saved');
   await settings();
-  assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'Page settings shows the in-preview heading edit');
+  assert((await page.getByTestId('edit-section-1-heading').count()) === 0, 'a headed block has no heading field in Page settings; it edits on the page');
+  assert((await saved()).sections[1].heading === 'Why it mattered', 'the in-preview heading edit is saved');
   assert(await page.getByTestId('site-style').isVisible(), 'Site style button is in the bar with Page settings open');
   assert(!(await page.getByText('Start a new row').count()), 'nothing mentions Start a new row');
-  assert((await page.locator('.edited-tag').count()) >= 1, 'hand-edited fields are tagged "Edited by you"');
-  assert(await page.getByTestId('outline-hero').isChecked(), 'outline defaults on for each image');
-  assert(await page.getByTestId('outline-van-research').isChecked(), 'outline defaults on for the other images too');
-  await page.getByTestId('outline-van-research').focus();
+  // The outline for a visible photo lives in the image panel now, not Page settings.
+  await frame.locator('[data-pc-figure="1"]').click();
+  await page.getByTestId('image-panel').waitFor();
+  assert(await page.getByTestId('panel-outline').isChecked(), 'outline defaults on for the image');
+  await page.getByTestId('panel-outline').focus();
   await page.keyboard.press('Space');
-  assert(!(await page.getByTestId('outline-van-research').isChecked()), 'Outline can be turned off from the keyboard');
+  assert(!(await page.getByTestId('panel-outline').isChecked()), 'Outline can be turned off from the keyboard');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
   const van = frame.locator('.pc-placeholder', { hasText: 'A research photo of how an electrician packs a van' });
   await van.waitFor();
   assert(!((await van.getAttribute('class')) ?? '').includes('pc-img-outline'), 'the image turned off has no outline in the preview');
@@ -295,8 +313,6 @@ try {
   await settings();
   assert((await page.getByTestId('slot-cad-render').count()) === 1 && (await page.getByTestId('rmimg-cad-render').count()) === 0, 'gap 6: Remove photo keeps the spot and offers to add one again');
   step('gap 6: "Remove photo, keep the spot" takes the photo off and keeps the slot');
-  await page.getByTestId('edit-page-metaDescription').fill('A search line I wrote myself.');
-  assert((await page.getByTestId('settings-search').innerText()).includes('home'), 'gap 2: the case study search text says it is also the home-card text');
   await page.getByTestId('edit-page-navLabel').fill('Pocket Loop caddy');
   await page.getByTestId('nav-caseStudy').getByText('Pocket Loop caddy').waitFor();
   const shot = page.getByTestId('edit-image-1-suggestedShot');
@@ -305,23 +321,32 @@ try {
   await frame.getByText('Van shelves from the back door').waitFor();
   await page.getByTestId('edit-page-includeInNav').uncheck();
   cs = await saved();
-  assert(cs.metaDescription === 'A search line I wrote myself.', 'gap 2: search text is saved');
   assert(cs.navLabel === 'Pocket Loop caddy' && cs.includeInNav === false, 'gap 3: menu label and "show in menu" are saved');
   assert(cs.images[1].suggestedShot === 'Van shelves from the back door', 'gap 7: suggested shot is saved');
+  await settings(); // re-render the drawer so the tag shows on the edited fields
+  assert((await page.locator('.edited-tag').count()) >= 1, 'hand-edited fields are tagged "Edited by you"');
   await page.getByTestId('edit-page-includeInNav').check();
   await shot.fill(oldShot);
   await page.getByTestId('edit-page-navLabel').fill('Pocket Loop');
   await page.getByTestId('edit-page-slug').fill('pocket-loop-2');
   assert((await saved()).slug === 'pocket-loop-2', 'gap 4: a valid web address is saved');
   await page.getByTestId('edit-page-slug').fill('pocket-loop');
-  await page.getByTestId('edit-section-2-heading').fill('');
-  await page.getByTestId('edit-section-2-heading').blur();
+  // Gap 8: a headed block has no heading field in Page settings; clearing its heading on
+  // the page makes it heading-less, and then the drawer offers a field to add one back.
+  assert((await page.getByTestId('edit-section-2-heading').count()) === 0, 'a headed block has no heading field in Page settings');
+  const heading2 = frame.locator('[data-pc-field="heading"][data-pc-section="2"]');
+  await heading2.click();
+  await heading2.press('ControlOrMeta+a');
+  await heading2.press('Backspace');
+  await heading2.blur();
   await settings();
   assert((await page.locator('[data-heading-card="2"]').innerText()).includes('no heading yet'), 'a block can lose its heading');
   await page.getByTestId('edit-section-2-heading').fill('Approach');
   await frame.locator('[data-pc-field="heading"][data-pc-section="2"]', { hasText: 'Approach' }).waitFor();
   assert((await saved()).sections[2].heading === 'Approach', 'gap 8: a heading typed into an empty one is saved and shows in Preview');
-  step('gaps 2, 3, 4, 7, 8: search text, menu label and visibility, web address, suggested shot and a missing heading, all from Page settings');
+  await settings();
+  assert((await page.getByTestId('edit-section-2-heading').count()) === 0, 'once it has a heading again, the field is gone');
+  step('gaps 3, 4, 7, 8: menu label and visibility, web address, suggested shot and a missing heading, all from Page settings');
 
   // Home page too, so the site has a real home
   await page.getByTestId('nav-home').click();
@@ -332,9 +357,11 @@ try {
   assert(await frame.locator('.pc-card .pc-img-outline').count() === 1, 'the home-grid image is outlined');
   step('home page lists the case study (with its edited title)');
   await settings();
-  assert(await page.getByTestId('card-pocket-loop').count() === 1, 'gap 5: Home lists the case study card');
-  assert((await page.getByTestId('settings-cards').innerText()).includes('Click the card in the preview'), 'gap 5: Home says the card photo is set from the preview');
   assert(!(await page.getByTestId('edit-page-slug').count()), 'Home has no web address field');
+  // Gap 2: the search description lives in Page settings on Home (a case study has none).
+  await page.getByTestId('edit-page-metaDescription').fill('A search line I wrote myself.');
+  assert((await saved('home')).metaDescription === 'A search line I wrote myself.', 'gap 2: Home search text is saved');
+  await page.getByTestId('edit-page-metaDescription').fill('Independent industrial designer for small and mid-size hardware companies: research, concepts, CAD, prototypes, and design for manufacturing.');
   if (await drawerOpen()) await page.getByTestId('drawer-toggle').click();
   // Clicking the card opens its panel, like any other image in the preview.
   await frame.locator('.pc-card').first().click();
@@ -350,15 +377,24 @@ try {
   await frame.locator('.pc-card img[style*="object-fit:contain"]').first().waitFor();
   assert(await frame.locator('.pc-card img').first().getAttribute('style') === 'object-fit:contain;object-position:center', 'the card crop follows the panel');
   await page.getByTestId('panel-close').click();
-  step('gap 5: the home-card photo and crop are set from the card panel');
+  step('the home-card photo and crop are set from the card panel');
   // The card's title and text edit in place, like any other text in the preview.
   // The title is changed and put back, so later steps still see the edited title.
   const cardTitle = frame.locator('.pc-card .card-title').first();
   await cardTitle.click();
+  // The preview rewires its editable fields on load; wait until the title is editable.
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+    const el = f?.contentDocument?.querySelector('.pc-card .card-title') as HTMLElement | null;
+    return !!el && el.isContentEditable;
+  });
   await cardTitle.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop 2');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop 2');
-  await cardTitle.press('ControlOrMeta+a');
+  // The title change reloads the preview, so re-resolve the card title before editing again.
+  const cardTitle2 = frame.locator('.pc-card .card-title').first();
+  await cardTitle2.click();
+  await cardTitle2.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop: edited in place');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop: edited in place');
   const cardText = frame.locator('.pc-card .card-text').first();
@@ -492,10 +528,10 @@ try {
   await page.getByTestId('nav-caseStudy').getByText('Page ready (edited)').waitFor();
   await page.getByTestId('nav-caseStudy').click();
   await settings();
-  assert((await page.getByTestId('edit-section-1-heading').inputValue()) === 'Why it mattered', 'edit persisted');
+  assert((await saved()).sections[1].heading === 'Why it mattered', 'edit persisted');
   assert((await widthValue(frame.locator('[data-pc-block="text"][data-pc-section="5"] [data-pc-width]'))) === '8', 'width persisted');
-  assert(!(await page.getByTestId('outline-van-research').isChecked()), 'outline choice persisted');
-  assert(await page.getByTestId('outline-hero').isChecked(), 'the other outlines stayed on after reload');
+  assert((await saved()).images[1].outline === false, 'outline choice persisted');
+  assert((await saved()).images[0].outline !== false, 'the other outlines stayed on after reload');
   step('edits and widths are saved in the browser across reloads');
 
   // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
@@ -541,11 +577,8 @@ try {
   assert(cs.sections[1].heading === 'Why it mattered', 'keep mine: the hand-edited heading survived');
   assert(cs.sections[5].body.includes('**Shipped** in 2024.'), 'the hand-edited outcome survived');
   assert(cs.sections[2].body === 'AI revised the approach.', 'an untouched field took the AI\'s new text');
-  assert(cs.metaDescription === 'A search line I wrote myself.', 'the hand-edited search text survived (keep all)');
   assert(cs.sections[4].width === 4, 'hand-set width survived');
   assert(cs.images[1].outline === false, 'hand-set outline survived the revise');
-  await settings();
-  assert((await page.getByTestId('edit-page-metaDescription').inputValue()) === 'A search line I wrote myself.', 'Page settings shows the kept search text');
   step('revised reply merged: hand edits kept, untouched fields updated, conflicts resolved one by one and all at once');
 
 
@@ -575,14 +608,17 @@ try {
   assert((await panelBox.innerText()).includes('Replace the photo'), 'after an upload the panel offers Replace');
   step('uploading from the panel turns the placeholder into the photo');
 
-  assert(!(await drawerOpen()) || !(await page.getByTestId('slot-van-research').evaluate((el) => el.classList.contains('is-target'))), 'clicking an image does not jump the drawer');
+  const vanSlot = page.getByTestId('slot-van-research');
+  if ((await vanSlot.count()) > 0) assert(!(await vanSlot.evaluate((el) => el.classList.contains('is-target'))), 'clicking an image does not jump the drawer');
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   await settings();
-  assert((await page.getByTestId('edit-image-1-caption').inputValue()) === 'A van, packed', 'Page settings shows the caption set in Preview');
-  assert((await page.getByTestId('edit-image-1-alt').inputValue()) === 'Van shelves, edited in Preview', 'Page settings shows the alt text set in Preview');
-  assert(await page.getByTestId('outline-van-research').isChecked(), 'Page settings shows the outline set in Preview');
-  step('Page settings shows what was set in Preview');
+  cs = await saved();
+  assert(cs.images[1].caption === 'A van, packed', 'the caption set in Preview is saved');
+  assert(cs.images[1].alt === 'Van shelves, edited in Preview', 'the alt text set in Preview is saved');
+  assert(cs.images[1].outline !== false, 'the outline set in Preview is saved');
+  assert((await page.getByTestId('edit-image-1-caption').count()) === 0, 'a visible photo has no caption field in Page settings; it lives in the panel');
+  step('the caption, alt text and outline set in Preview are saved; Page settings keeps only the suggested shot for a visible photo');
 
   // Opening and closing: Escape, click outside, keyboard
   await imgFigure(1).click();
@@ -629,10 +665,10 @@ try {
 
   const approach = frame.locator('[data-pc-field="heading"]', { hasText: 'Approach' });
   await approach.waitFor();
-  const sectionHeadings = () => page.locator('[data-testid^="edit-section-"][data-testid$="-heading"]').count();
+  const sectionsBeforeRemoval = (await saved()).sections.length;
   await settings();
-  assert((await page.getByTestId('outline-van-research').count()) === 0, 'Page settings no longer lists the removed image');
-  const headingsBefore = await sectionHeadings();
+  assert((await page.getByTestId('slot-van-research').count()) === 0, 'Page settings no longer lists the removed image');
+  await frame.locator('[data-pc-block="text"][data-pc-section="2"]').hover(); // the toolbar only takes clicks once its block is hovered
   await frame.locator('[data-pc-block="text"][data-pc-section="2"] [data-pc-open]').click();
   await page.getByTestId('panel-remove').click();
   await page.getByTestId('confirm-ok').waitFor();
@@ -647,7 +683,7 @@ try {
   await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? 0) >= n, 3);
   assert((await frame.locator('[data-pc-figure]').count()) >= 3, 'images that sat on the removed text block stay on the page');
   await settings();
-  assert((await sectionHeadings()) === headingsBefore - 1, 'Page settings has one text block fewer');
+  assert((await saved()).sections.length === sectionsBeforeRemoval - 1, 'Page settings has one text block fewer');
   cs = await saved();
   assert(cs.sections[2].body === 'Edited in the **Edit** tab.', 'a hand edit after the removed block stayed on its block');
   assert(cs.sections[4].body.includes('**Shipped** in 2024.'), 'the hand-edited outcome moved up with its block');
@@ -668,8 +704,8 @@ try {
   await page.getByTestId('ok').waitFor();
   assert((await page.locator('.warnings').innerText()).includes('brought back something you removed'), 'the revise says the removed parts were left out again');
   await settings();
-  assert((await sectionHeadings()) === headingsBefore - 1, 'a revised reply does not bring the removed text block back');
-  assert((await page.getByTestId('outline-van-research').count()) === 0, 'a revised reply does not bring the removed image back');
+  assert((await saved()).sections.length === sectionsBeforeRemoval - 1, 'a revised reply does not bring the removed text block back');
+  assert((await page.getByTestId('slot-van-research').count()) === 0, 'a revised reply does not bring the removed image back');
   cs = await saved();
   assert(cs.sections[4].body.includes('**Shipped** in 2024.'), 'hand edits still sit on the right block after the revise');
   assert(cs.sections[2].body === 'Edited in the **Edit** tab.', 'the earlier text edit still sits on its own block after the revise');
@@ -678,6 +714,7 @@ try {
   // Style picker: change a heading to H3 and its body to Lead in Preview; Preview, the saved page and the built page agree
   const textBlock = (i: number) => frame.locator(`[data-pc-block="text"][data-pc-section="${i}"]`);
   await textBlock(1).waitFor();
+  await textBlock(1).hover();
   await textBlock(1).locator('[data-pc-open]').click();
   await panelBox.waitFor();
   assert(await page.getByTestId('panel-headingLevel-2').isChecked(), 'the style picker starts at H2');
@@ -685,6 +722,7 @@ try {
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   assert((await textBlock(2).locator('h2').count()) === 1, 'the second block starts with an H2');
+  await textBlock(2).hover();
   await textBlock(2).locator('[data-pc-open]').click();
   await panelBox.waitFor();
   assert((await panelBox.innerText()).includes('Style'), 'a text block panel has a Style section');
@@ -734,14 +772,14 @@ try {
   const marker = frame.locator('.pc-break');
   assert((await marker.count()) === 0 && (await frame.getByRole('button', { name: 'Remove break' }).count()) === 0, 'no break marker before one is added');
   await target.hover();
-  assert((await target.locator('[data-pc-break="add"]').innerText()) === 'Add break before', 'the hover toolbar has a plainly labelled Add break before button');
+  assert((await target.locator('[data-pc-break="add"]').getAttribute('aria-label')) === 'Add break before', 'the hover toolbar has an Add break before button (an icon; the label is its accessible name)');
   await target.locator('[data-pc-break]').click();
   await marker.waitFor();
   assert((await rowCount()) === rowsBefore + 1, 'adding a break splits the row in two');
   assert(await marker.isVisible() && ((await marker.boundingBox())?.height ?? 0) > 10, 'the break marker is visible in Preview');
   assert((await marker.innerText()).includes('Row break'), 'the marker says Row break');
   assert(await marker.evaluate((el, sec) => el.nextElementSibling?.matches('.pc-row') && !!el.nextElementSibling.querySelector(`[data-pc-section="${sec}"]`), shared), 'the marker sits just above the row the broken block now starts');
-  assert(((await target.locator('[data-pc-break]').innerText()) === 'Remove break') && (await target.locator('[data-pc-break]').getAttribute('data-pc-break')) === 'remove', 'the toolbar button now offers Remove break');
+  assert(((await target.locator('[data-pc-break]').getAttribute('aria-label')) === 'Remove break') && (await target.locator('[data-pc-break]').getAttribute('data-pc-break')) === 'remove' && (await target.locator('[data-pc-break]').getAttribute('aria-pressed')) === 'true', 'the toolbar button now offers Remove break');
   await marker.scrollIntoViewIfNeeded();
   await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140)); // leave room above the marker
   await target.hover();
@@ -765,6 +803,10 @@ try {
   assert((await marker.getByRole('button').getAttribute('aria-label'))!.startsWith('Remove break before '), 'Remove break has an aria-label naming the block');
   await page.keyboard.press('Enter');
   await marker.waitFor({ state: 'detached' });
+  // The marker detaches when the old preview document is discarded, before the new
+  // one has parsed, so wait for the reloaded preview to show the merged row instead
+  // of counting mid-reload (same race as the figure count at line 683).
+  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('.pc-row').length ?? 0) === n, rowsBefore);
   assert((await rowCount()) === rowsBefore, 'removing the break puts the block back in its row');
   assert(await frame.locator('body').evaluate((b, sec) => b.ownerDocument.activeElement?.getAttribute('data-pc-section') === sec, shared), 'keyboard focus lands on the block after Remove break');
   await target.locator('[data-pc-break="add"]').waitFor({ state: 'attached' });
@@ -795,12 +837,26 @@ try {
   await marker.waitFor({ state: 'detached' });
   step('Break: saved, and it survives a reload');
 
-  // Options on a block opens the drawer at that block's extra settings; a plain text click does not
+  // Options on a headed block opens only the panel (its heading edits on the page, its style
+  // and removal live in the panel); a plain text click does not open the drawer. On a block
+  // with no heading, Options opens the drawer at that block's heading field.
   await page.getByTestId('drawer-toggle').click();
   await page.getByTestId('drawer').waitFor({ state: 'hidden' });
   await textBlock(2).locator('[data-pc-field="heading"]').click();
   assert(!(await drawerOpen()), 'clicking text in the preview leaves the drawer closed');
   await textBlock(2).locator('[data-pc-field="heading"]').blur();
+  await textBlock(2).hover();
+  await textBlock(2).locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  assert(!(await drawerOpen()), 'Options on a headed block opens the panel but not the drawer');
+  await page.keyboard.press('Escape');
+  await panelBox.waitFor({ state: 'detached' });
+  const optHeading = textBlock(2).locator('[data-pc-field="heading"]');
+  const optHeadingText = await optHeading.innerText();
+  await optHeading.click();
+  await optHeading.press('ControlOrMeta+a');
+  await optHeading.press('Backspace');
+  await optHeading.blur();
   await textBlock(2).hover();
   await textBlock(2).locator('[data-pc-open]').click();
   await panelBox.waitFor();
@@ -815,7 +871,9 @@ try {
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   assert(await drawerOpen(), 'the first Escape closes only the Options panel');
-  step('Options opens the drawer at that block\'s settings; a text click does not open it');
+  await page.getByTestId('edit-section-2-heading').fill(optHeadingText);
+  await frame.locator('[data-pc-field="heading"][data-pc-section="2"]', { hasText: optHeadingText }).waitFor();
+  step('Options opens the drawer at a heading-less block\'s settings; a headed block opens only the panel');
 
   await page.getByTestId('nav-publish').click();
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
@@ -828,6 +886,122 @@ try {
   assert(/<div class="pc-body small">/.test(styled), 'built page has the Small body set in Preview');
   assert((styled.match(/<h1[ >]/g) ?? []).length === 1 && !/data-pc-|contenteditable/.test(styled), 'built page keeps one H1 and no editing markup');
   step('the built zip page matches the Preview: H3 with a Lead body');
+
+  // Insert a text block from the preview, and an image block, then a blank page
+  await page.getByTestId('back-to-preview').click();
+  await frame.locator('[data-pc-insert]').first().waitFor();
+  const sectionsBefore = (await saved()).sections.length;
+  const zonesBefore = await frame.locator('[data-pc-insert]').count();
+  const lastZone = frame.locator('[data-pc-insert]').last();
+  await lastZone.hover();
+  await lastZone.locator('[data-pc-add="text"]').click();
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.sections.length === n, sectionsBefore + 1);
+  const addedBody = frame.locator(`[data-pc-field="body"][data-pc-section="${sectionsBefore}"]`);
+  await addedBody.waitFor();
+  // The preview rewires its editable fields on the iframe load event, which
+  // can lag the localStorage update, so wait until the field is editable.
+  await page.waitForFunction((sel) => {
+    const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+    const el = f?.contentDocument?.querySelector(sel) as HTMLElement | null;
+    return !!el && el.isContentEditable;
+  }, `[data-pc-field="body"][data-pc-section="${sectionsBefore}"]`);
+  await addedBody.fill('A block I added by hand.');
+  await addedBody.blur();
+  cs = await saved();
+  assert(cs.sections.length === sectionsBefore + 1, 'inserting a text block adds a section');
+  assert(cs.sections[sectionsBefore].body === 'A block I added by hand.', 'the inserted block keeps the typed text');
+  assert(cs.sections[sectionsBefore].handAdded === true, 'the inserted block is marked hand-added');
+  assert((await frame.locator('[data-pc-insert]').count()) === zonesBefore + 1, 'one more insert zone after the insert');
+  step('insert a text block from the preview and type in it');
+
+  const imagesBefore = (await saved()).images.length;
+  const lastZone2 = frame.locator('[data-pc-insert]').last();
+  await lastZone2.hover();
+  await lastZone2.locator('[data-pc-add="image"]').click();
+  await page.getByTestId('image-panel').waitFor();
+  assert((await page.getByTestId('image-panel').innerText()).includes('added-'), 'inserting an image opens its panel for the new image');
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.images.length === n, imagesBefore + 1);
+  await frame.locator('.pc-placeholder', { hasText: 'Add a photo' }).waitFor();
+  cs = await saved();
+  assert(cs.images.length === imagesBefore + 1, 'inserting an image adds a spot');
+  assert(cs.images.at(-1)!.handAdded === true && cs.images.at(-1)!.purpose === 'inline', 'the inserted image is a hand-added inline spot');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  step('insert an image block from the preview; its placeholder shows and the panel opens');
+
+  // WYSIWYG: the edit chrome adds no height. The gap between two rows in the editable
+  // preview is the row margin alone (2.5rem = 40px), the same as the built site, and the
+  // insert zones are absolutely positioned over that gap. The block toolbar sits beside
+  // the block in the gutter, not above it.
+  const gap = await frame.locator('body').evaluate(() => {
+    const rows = [...document.querySelectorAll('.pc-row')];
+    if (rows.length < 2) return null;
+    const a = rows[0].getBoundingClientRect();
+    const b = rows[1].getBoundingClientRect();
+    const zone = document.querySelector('.pc-insert')!;
+    return { gap: b.top - a.bottom, zonePosition: getComputedStyle(zone).position, zoneHeight: zone.getBoundingClientRect().height };
+  });
+  assert(gap !== null, 'the preview has at least two rows to measure');
+  assert(Math.abs(gap.gap - 40) < 1.5, `the gap between rows in the editable preview is the 40px row margin, not extra zone height (got ${gap.gap})`);
+  assert(gap.zonePosition === 'absolute', 'the insert zone is absolutely positioned');
+  assert(Math.abs(gap.zoneHeight - 40) < 1.5, 'the insert zone spans the 40px gap');
+  const firstBlock = frame.locator('[data-pc-block]').first();
+  await firstBlock.hover();
+  // The toolbar fades in over 0.1s; wait until it is fully shown.
+  await frame.locator('[data-pc-block]').first().locator('.pc-wctl').evaluate((el) => new Promise((res) => {
+    const done = () => { if (getComputedStyle(el).opacity === '1') res(true); else requestAnimationFrame(done); };
+    done();
+  }));
+  const ctl = await firstBlock.evaluate((blk) => {
+    const c = blk.querySelector('.pc-wctl')!;
+    const cs = getComputedStyle(c);
+    const cr = c.getBoundingClientRect();
+    const b = blk.getBoundingClientRect();
+    return { opacity: cs.opacity, ctlRight: cr.right, ctlWidth: cr.width, blockLeft: b.left, blockTop: b.top, ctlTop: cr.top };
+  });
+  assert(ctl.opacity === '1', 'hovering a block reveals its toolbar');
+  assert(Math.abs(ctl.ctlWidth - 24) < 1.5, `the toolbar is a 24px strip (got ${ctl.ctlWidth})`);
+  assert(ctl.ctlRight <= ctl.blockLeft + 1, 'the toolbar sits left of the block, in the gutter');
+  assert(Math.abs(ctl.ctlTop - ctl.blockTop) < 1.5, 'the toolbar starts at the block top, not above it');
+  step('WYSIWYG: the row gap in the editable preview is the 40px row margin, and the block toolbar sits in the side gutter');
+
+  // A new case study shows its shell with instructions, and a block added there creates it
+  await openDrawer();
+  await page.getByTestId('add-case').click();
+  await frame.locator('[data-pc-insert]').first().waitFor();
+  assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'New case study', 'a new case study starts with its name in the header');
+  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write this page.').count()) === 1, 'the unedited page shows the instructions');
+  assert((await frame.locator('[data-pc-insert]').count()) === 1, 'an unedited page has one insert zone');
+  assert((await frame.getByRole('button', { name: 'Add fact' }).count()) === 1, 'an unedited page offers Add fact in the header');
+  const newDraft = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);
+  }) as { pageType: string; content?: unknown } | undefined;
+  assert(newDraft !== undefined, 'the new case study has no content yet');
+  const blankZone = frame.locator('[data-pc-insert]').first();
+  await blankZone.hover();
+  await blankZone.locator('[data-pc-add="text"]').click();
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled')?.content?.sections?.length === 1;
+  });
+  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write this page.').count()) === 0, 'the instructions are gone once the page has content');
+  const blankBody = frame.locator('[data-pc-field="body"][data-pc-section="0"]');
+  await blankBody.waitFor();
+  await page.waitForFunction((sel) => {
+    const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+    const el = f?.contentDocument?.querySelector(sel) as HTMLElement | null;
+    return !!el && el.isContentEditable;
+  }, '[data-pc-field="body"][data-pc-section="0"]');
+  await blankBody.fill('My first block, written by hand.');
+  await blankBody.blur();
+  const blankSaved = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled').content;
+  }) as Stored;
+  assert(blankSaved.sections[0].body === 'My first block, written by hand.', 'the new page keeps the typed block');
+  assert(blankSaved.title === 'New case study', 'the new page keeps its name as the title');
+  step('a new case study starts with instructions, and a block added by hand creates and saves it');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);
