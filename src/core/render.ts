@@ -290,7 +290,7 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     // A new block goes before the section this row starts with: the text
     // block's own index, or the section the first image sits on.
     const k = first.kind === 'text' ? first.sectionIndex : p.images[first.imageIndex].sectionIndex;
-    const trailing = ri === rows.length - 1 ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
+    const trailing = ri === rows.length - 1 && p.sections.length !== k ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
     // Only render the row's insert zone if k differs from the previous row's k.
     // The trailing end zone (k = sections.length) is rendered only when it differs
     // from the last row's k.
