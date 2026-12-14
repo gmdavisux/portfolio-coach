@@ -262,6 +262,10 @@ function insertZone(ctx: Ctx, k: number, atEnd = false): string {
  * holds the zone for after the last row), carrying the section index a new block would go
  * before. A page with no blocks gets one zone in an empty area. The zones are absolutely
  * positioned, so the preview rows sit exactly where the built site puts them.
+ * 
+ * In the preview, each row gets only one insert zone per insertion point (not one for each row).
+ * Consecutive rows that map to the same section index share the first zone, and the end zone
+ * appears only when it is a new insertion point.
  */
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
@@ -280,13 +284,20 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
   if (!rows.length) return `    <div class="pc-insert-empty">${insertZone(ctx, 0)}</div>`;
   const parts: string[] = [];
+  let prevK = -1;
   rows.forEach((row, ri) => {
     const first = row[0];
     // A new block goes before the section this row starts with: the text
     // block's own index, or the section the first image sits on.
     const k = first.kind === 'text' ? first.sectionIndex : p.images[first.imageIndex].sectionIndex;
     const trailing = ri === rows.length - 1 ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
-    parts.push(`    <div class="pc-rowwrap">\n${insertZone(ctx, k)}\n${rowHtml(row)}${trailing}\n    </div>`);
+    // Only render the row's insert zone if k differs from the previous row's k.
+    // The trailing end zone (k = sections.length) is rendered only when it differs
+    // from the last row's k.
+    const shouldRenderZone = k !== prevK;
+    const zoneHtml = shouldRenderZone ? insertZone(ctx, k) : '';
+    parts.push(`    <div class="pc-rowwrap">\n${zoneHtml}\n${rowHtml(row)}${trailing}\n    </div>`);
+    prevK = k;
   });
   return parts.join('\n');
 }
