@@ -289,10 +289,15 @@ const clampIndex = (at: number, len: number): number => Math.max(0, Math.min(at,
  * shows a placeholder until the user types. Images on the inserted section
  * or after it move down one, and hand-edit paths renumber with them.
  * The new section is marked handAdded so a revised AI reply cannot drop it.
+ * If inserting at index 0 and the page has an intro, the block is inserted
+ * after the intro (at index 1) instead.
  */
 export function insertSection(page: PortfolioPageV1, at: number): InsertResult {
   const p = clone(page);
-  const index = clampIndex(at, p.sections.length);
+  let index = clampIndex(at, p.sections.length);
+  if (index === 0 && isLedeSection(p, 0)) {
+    index = 1;
+  }
   p.sections.splice(index, 0, { id: nextSectionId(p), heading: '', body: '', handAdded: true });
   for (const im of p.images) if (im.sectionIndex >= index) im.sectionIndex += 1;
   return {

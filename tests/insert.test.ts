@@ -44,17 +44,25 @@ describe('insertSection', () => {
   it('clamps the index to the page', () => {
     const p = cs();
     expect(insertSection(p, 99).index).toBe(p.sections.length);
-    expect(insertSection(p, -3).index).toBe(0);
+    expect(insertSection(p, -3).index).toBe(1);
   });
 
-  it('inserting at the top of a page with an intro moves the intro into the body', () => {
-    // The new block has heading '' (not null), so it is not an intro; the
-    // old intro, now second, is a plain text block with no heading.
+  it('inserting at the top keeps the intro pinned and puts the new block after it', () => {
     const p = cs();
     const res = insertSection(p, 0);
-    expect(res.page.sections[0].heading).toBe('');
-    expect(res.page.sections[1].heading).toBeNull();
-    expect(res.page.sections[1].body).toContain('Helion Tools asked');
+    expect(res.error).toBeUndefined();
+    expect(res.index).toBe(1);
+    expect(res.page.sections[0].heading).toBeNull();
+    expect(res.page.sections[0].body).toContain('Helion Tools asked');
+    expect(res.page.sections[1].heading).toBe('');
+    expect(res.page.sections[1].body).toBe('');
+    expect(res.page.sections[1].handAdded).toBe(true);
+    expect(res.page.sections).toHaveLength(p.sections.length + 1);
+    expect(res.page.images.find((im) => im.id === 'hero')!.sectionIndex).toBe(0);
+    expect(res.page.images.find((im) => im.id === 'van-research')!.sectionIndex).toBe(3);
+    expect(res.page.images.find((im) => im.id === 'prototype')!.sectionIndex).toBe(4);
+    expect(res.mapPath('sections.0.body')).toBe('sections.0.body');
+    expect(res.mapPath('sections.1.body')).toBe('sections.2.body');
   });
 });
 
