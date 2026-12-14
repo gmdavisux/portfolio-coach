@@ -250,7 +250,8 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
 function insertZone(ctx: Ctx, k: number, atEnd = false): string {
   if (!ctx.opts.editable) return '';
   return `    <div class="pc-insert${atEnd ? ' pc-insert-end' : ''}" data-pc-insert="${k}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block here">` +
-    `<div class="pc-insert-btns" role="group" aria-label="Add a block"><button type="button" data-pc-add="text">+ text</button><button type="button" data-pc-add="image">+ image</button></div></div>`;
+    `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block" aria-haspopup="menu" aria-expanded="false">+</button>` +
+    `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button></div></div>`;
 }
 
 /**

@@ -29,13 +29,12 @@ function newDraft(t: PageType): PageDraft {
   return { id: `${t}-${Math.random().toString(36).slice(2, 8)}`, pageType: t, answers: {} };
 }
 
-/** The drawer's two views of a page: the AI steps, or the settings Preview cannot reach. */
-type Mode = 'build' | 'settings';
+/** The drawer's views: the AI steps, the settings Preview cannot reach, or Publish Site. */
+type Mode = 'build' | 'settings' | 'publish';
 
 let project: SiteProject = migrateProject(loadProject() ?? blank());
 let images: Record<string, ImageFile> = {}; // key: draftId/imageId
-let view: string = project.pages[0].id; // a draft id, or "publish"
-let lastPage: string = view; // the page to go back to from Download or publish
+let view: string = project.pages[0].id; // a draft id; the stage always previews this page
 let mode: Mode = 'build';
 let drawerOpen = drawerStore.get();
 const openSections = new Set<SettingsSection>(['menu', 'photos']);
@@ -127,9 +126,10 @@ let drawnKey = '';
 function render(): void {
   panel.close(false);
   const d = current();
-  // Page settings needs a built page; a page without one always shows Build with AI,
-  // so checking its first reply lands on the result rather than jumping to settings.
-  if (d && !d.content) mode = 'build';
+  // Page settings needs a built page, so on a page without one it falls back to
+  // Build with AI (checking its first reply lands on the result, not settings).
+  // Publish Site is site-wide and is never forced away.
+  if (d && !d.content && mode === 'settings') mode = 'build';
   const key = `${view}|${mode}`;
   const keep = key === drawnKey;
   const ctlTop = keep ? app.querySelector('.ctl-scroll')?.scrollTop ?? 0 : 0;
@@ -168,7 +168,7 @@ function render(): void {
       </nav>
       <section class="ctl-pane" aria-label="Controls for this page">${controlsHtml(d)}</section>
     </aside>
-    <main class="stage" data-testid="stage">${d ? stageHtml(d) : publishView()}</main>
+    <main class="stage" data-testid="stage">${d ? stageHtml(d) : ''}</main>
   </div>
   ${styleDrawer()}`;
   app.classList.toggle('drawer-open', drawerOpen);
@@ -220,23 +220,25 @@ function renderControls(): void {
   const pane = app.querySelector('.ctl-pane');
   if (!pane) return;
   const d = current();
-  if (d && !d.content) mode = 'build';
+  if (d && !d.content && mode === 'settings') mode = 'build';
   drawnKey = `${view}|${mode}`;
   pane.innerHTML = controlsHtml(d);
 }
 
 function controlsHtml(d: PageDraft | undefined): string {
   if (!d) return `<div class="ctl-head"><div class="zone-label">Controls</div></div>
-    <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings. Download or publish is open on the right.</p></div>`;
-  const m: Mode = d.content ? mode : 'build';
+    <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings.</p></div>`;
+  // Page settings needs a built page, so it falls back to Build with AI; Publish Site
+  // is site-wide and always available, built page or not.
+  const m: Mode = mode === 'settings' && !d.content ? 'build' : mode;
   const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !d.content ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
   return `
   <div class="ctl-head">
     <div class="zone-label">Controls for this page</div>
     <div class="who"><strong>${esc(pageName(d))}</strong><small>${PAGE_TYPE_LABEL[d.pageType]}</small></div>
-    <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}</div>
+    <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
   </div>
-  <div class="ctl-scroll" data-testid="controls">${m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
+  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
 }
 
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
@@ -263,14 +265,13 @@ function openDrawerTo(t: Target): void {
   card.classList.add('is-target');
 }
 
-// ---------- the right side: always the preview (or Download or publish) ----------
+// ---------- the right side: always the preview ----------
 function stageBar(d: PageDraft | undefined): string {
-  const dl = `<button type="button" class="${view === 'publish' ? '' : 'ghost '}small" data-go="${view === 'publish' ? lastPage : 'publish'}" data-testid="nav-publish" aria-pressed="${view === 'publish'}">Download or publish</button>`;
-  if (!d) return `<span class="stage-title">Download or publish</span><span class="spacer"></span>${styleButton()}${dl}`;
+  if (!d) return `<span class="stage-title">Preview</span><span class="spacer"></span>${styleButton()}`;
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="spacer"></span>${modes}${styleButton()}${dl}`;
+  return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
@@ -380,7 +381,7 @@ function conflictsBlock(d: PageDraft): string {
         <button type="button" class="ghost small" data-conflict-take="${i}">Use AI's</button></div></li>`).join('')}</ol></div>`;
 }
 
-/** Small banner above the preview and in Page settings. */
+/** Compact prompt in the subbar when changed answers leave the page out of date. */
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d).length > 0;
   return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
@@ -415,17 +416,7 @@ function aiNotes(d: PageDraft): string {
 
 // ---------- the preview ----------
 function previewPanel(d: PageDraft): string {
-  const page = previewPage(d);
-  const hasPlaceholders = page.images.some((im) => !im.optional && !images[`${d.id}/${im.id}`]);
-  const hint = page.sections.length
-    ? `<p class="stage-hint">Click any text to edit it. Click an image${hasPlaceholders ? ' or a striped "Image needed" box' : ''} to change it. Hover a block (or Tab to it) for its width, a <strong>break</strong>, and <strong>Options</strong>. Hover between blocks to add a text or image block. Changes save as you go.</p>`
-    : '';
-  return `
-  ${changedAnswers(d).length ? reviseBar(d) : ''}
-  ${hint}
-  <div class="preview-wrap ${previewMode}">
-    <iframe class="preview" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>
-  </div>`;
+  return `<iframe class="preview ${previewMode}" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>`;
 }
 
 function previewHtml(d: PageDraft): string {
@@ -444,20 +435,23 @@ function previewHtml(d: PageDraft): string {
 }
 
 function fitPreview(): void {
-  const wrap = app.querySelector<HTMLElement>('.preview-wrap');
-  const frame = wrap?.querySelector<HTMLIFrameElement>('iframe');
-  if (!wrap || !frame) return;
-  // Fill the space under the bar; the stage scrolls if the window is very short.
-  const room = Math.max(MIN_PREVIEW_H, window.innerHeight - wrap.getBoundingClientRect().top - 12);
-  wrap.style.height = `${room}px`;
+  const stage = app.querySelector<HTMLElement>('.stage');
+  const frame = stage?.querySelector<HTMLIFrameElement>('iframe.preview');
+  if (!stage || !frame) return;
+  // Fill the stage below the subbar; the stage scrolls if the window is very short.
+  const room = Math.max(MIN_PREVIEW_H, stage.clientHeight);
   if (previewMode === 'phone') {
-    frame.style.cssText = `width:${PHONE_W}px;height:${room}px;transform:none`;
+    frame.style.cssText = `width:${PHONE_W}px;height:${room}px;margin:0 auto;transform:none`;
     return;
   }
   // At least desktop width (scaled down to fit); wider when the drawer is closed on a big screen.
-  const w = Math.max(DESKTOP_W, wrap.clientWidth);
-  const s = wrap.clientWidth / w;
-  frame.style.cssText = `width:${w}px;height:${room / s}px;transform:scale(${s});transform-origin:top left`;
+  // The stage padding is only the drawer offset, so subtract it from the usable width.
+  const available = Math.max(0, stage.clientWidth - parseFloat(getComputedStyle(stage).paddingLeft));
+  const w = Math.max(DESKTOP_W, available);
+  const s = available / w;
+  // Negative margins collapse the unscaled layout box to the scaled visual size,
+  // so the stage does not gain blank scroll space around the preview.
+  frame.style.cssText = `width:${w}px;height:${room / s}px;margin:0 ${available - w}px ${room - room / s}px 0;transform:scale(${s});transform-origin:top left`;
 }
 window.addEventListener('resize', fitPreview);
 
@@ -585,6 +579,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     } else el.textContent = stored(el);
   });
   doc.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && closeInsertMenus(doc)) { e.preventDefault(); return; }
     if (e.key === 'Escape' && panel.onEscape()) return;
     // Escape in the preview (outside a text being edited) closes the drawer too.
     if (e.key === 'Escape' && drawerOpen && !field(e.target)) { e.preventDefault(); setDrawer(false, true); return; }
@@ -631,8 +626,22 @@ function wirePreview(frame: HTMLIFrameElement): void {
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
+    // Clicking outside an insert zone closes any open insert menu.
+    if (!target.closest('.pc-insert')) closeInsertMenus(doc);
+    // The insert button opens (or closes) its zone's menu; only one menu is open at a time.
+    const insertBtn = target.closest<HTMLElement>('[data-pc-insert-btn]');
+    if (insertBtn) {
+      const zone = insertBtn.closest('.pc-insert')!;
+      const wasOpen = zone.classList.contains('pc-insert-open');
+      closeInsertMenus(doc);
+      if (!wasOpen) {
+        zone.classList.add('pc-insert-open');
+        insertBtn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
     const add = target.closest<HTMLElement>('[data-pc-add]');
-    if (add) { insertAt(add, add.dataset.pcAdd === 'image' ? 'image' : 'text'); return; }
+    if (add) { insertAt(add, add.dataset.pcAdd === 'image' ? 'image' : 'text'); closeInsertMenus(doc); return; }
     if (target.closest<HTMLElement>('[data-pc-add-fact]')) { addFactHere(); return; }
     const rmFact = target.closest<HTMLElement>('[data-pc-fact-remove]');
     if (rmFact) { removeFactHere(rmFact); return; }
@@ -706,6 +715,22 @@ function refreshTitles(d: PageDraft): void {
 /** Add a text or image block at an insert zone, and keep the page saved. On a page with no
     content yet, this creates the page first, so a block can be added straight from the
     instructions state. */
+/** The preview iframe's document, when it is present. */
+function previewDoc(): Document | null {
+  return app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument ?? null;
+}
+/** Close any open insert menu in the preview. Returns true when one was open. */
+function closeInsertMenus(doc: Document | null = previewDoc()): boolean {
+  if (!doc) return false;
+  let closed = false;
+  doc.querySelectorAll('.pc-insert-open').forEach((z) => {
+    z.classList.remove('pc-insert-open');
+    z.querySelector('[data-pc-insert-btn]')?.setAttribute('aria-expanded', 'false');
+    closed = true;
+  });
+  return closed;
+}
+
 function insertAt(el: Element, kind: 'text' | 'image'): void {
   const d = current();
   if (!d) return;
@@ -963,16 +988,15 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
   return undefined;
 }
 
-function publishView(): string {
+/** Publish Site: the whole-site download and GitHub publish form, in the drawer. */
+function publishPanel(): string {
   const { warnings } = buildSite(project, imagesBySlug());
   const ready = project.pages.filter((p) => p.content).length;
   const t = publishTargetStore.get();
   const token = tokenStore.get();
-  const back = project.pages.find((p) => p.id === lastPage) ?? project.pages[0];
   return `
   <div class="publish-view">
-  <p><button type="button" class="ghost small" data-go="${back.id}" data-testid="back-to-preview">&larr; Back to ${esc(pageName(back))}</button></p>
-  <h1>Download or publish</h1>
+  <h1>Publish Site</h1>
   <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
   <section class="step">
     <h2>Site address</h2>
@@ -1220,6 +1244,11 @@ function savePublishFields(): void {
 function refreshPromptAndNav(d: PageDraft): void {
   const stale = app.querySelector('[data-slot=stale]');
   if (stale) stale.innerHTML = staleNotice(d);
+  const revise = app.querySelector('[data-slot=revise-bar]');
+  if (revise) {
+    revise.innerHTML = changedAnswers(d).length ? reviseBar(d) : '';
+    fitPreview();
+  }
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
   const slot = app.querySelector('[data-slot=prompt]');
@@ -1240,6 +1269,7 @@ function refreshPromptAndNav(d: PageDraft): void {
 }
 
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
   if (styleOpen) {
     if (e.key === 'Escape') { e.preventDefault(); closeStyle(); return; }
     if (e.key === 'Tab') trapStyleFocus(e);
@@ -1253,6 +1283,8 @@ app.addEventListener('keydown', (e) => {
 });
 
 app.addEventListener('click', async (e) => {
+  // Clicking in the app chrome (outside the preview) closes any open insert menu.
+  closeInsertMenus();
   const el = (e.target as HTMLElement).closest('button');
   if (!el) return;
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
@@ -1274,10 +1306,9 @@ app.addEventListener('click', async (e) => {
   if (el.dataset.act === 'style-reset') { setStyle(null); return; }
   if (el.dataset.go) {
     styleOpen = false;
-    if (el.dataset.go === 'publish') { if (view !== 'publish') lastPage = view; }
-    else lastPage = el.dataset.go;
-    view = el.dataset.go === 'publish' || project.pages.some((p) => p.id === el.dataset.go) ? el.dataset.go : project.pages[0].id;
-    if (el.dataset.goMode) mode = el.dataset.goMode as Mode;
+    // Pages list only. The mode is left alone, so switching pages on Publish Site
+    // stays on Publish Site while the preview follows the clicked page.
+    view = project.pages.some((p) => p.id === el.dataset.go) ? el.dataset.go : project.pages[0].id;
     render();
     app.querySelector<HTMLElement>(`[data-go="${el.dataset.go}"]`)?.focus();
     return;

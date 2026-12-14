@@ -2,7 +2,7 @@
 // Flow: fill answers -> copy prompt -> Page settings is off before a reply -> bad reply (friendly errors)
 // -> good reply -> the "Pages & controls" drawer opens and closes (button, Escape, reload) -> replace an
 // image in Page settings -> edit text and set widths in the Preview -> Page settings shows the same
-// edits -> each Page settings control works -> download zip with the drawer closed and check the built
+// edits -> each Page settings control works -> download zip from Publish Site in the drawer and check the built
 // HTML -> reload keeps the edits -> revise with AI merges -> Options panel opens the drawer at its block.
 // Uses an installed Chrome via playwright-core. Set CHROME_PATH to override.
 // It never touches GitHub: the publish button is only clicked with empty fields.
@@ -72,6 +72,12 @@ try {
     await openDrawer();
     await page.getByTestId('mode-build').click();
   }
+  /** Show Publish Site in the left panel; the preview stays on the right. */
+  async function publishMode() {
+    await openDrawer();
+    await page.getByTestId('mode-publish').click();
+    await page.getByTestId('zip').waitFor();
+  }
   type Stored = { title: string; metaDescription: string; navLabel?: string; includeInNav?: boolean; slug: string;
     sections: { id?: string; heading?: string | null; body: string; width?: number; headingLevel?: number | 'none'; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
     images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
@@ -114,6 +120,17 @@ try {
   assert(await drawerOpen(), 'the drawer starts open');
   assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build with AI is shown first');
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings is off before a preview exists');
+  assert(!(await page.getByTestId('mode-publish').isDisabled()), 'Publish Site is on before a preview exists');
+  await publishMode();
+  assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
+  assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
+  assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview');
+  assert((await page.getByTestId('nav-publish').count()) === 0 && (await page.getByTestId('back-to-preview').count()) === 0, 'no Download or publish button or Back button remains');
+  await page.getByTestId('nav-home').click();
+  assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
+  assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
+  await page.getByTestId('nav-caseStudy').click();
+  await buildMode();
   // An unedited page shows its shell in the preview (header, instructions, one insert zone).
   const preview0 = page.frameLocator('[data-testid=preview]');
   await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
@@ -121,7 +138,7 @@ try {
   await preview0.getByRole('heading', { level: 1, name: 'Pocket Loop' }).waitFor();
   assert((await preview0.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'the unedited page header shows the project name');
   assert((await preview0.locator('[data-pc-insert]').count()) === 1, 'the unedited page has one insert zone');
-  step('no tabs; Page settings waits for a valid reply');
+  step('no tabs; Page settings waits for a valid reply; Publish Site is always available');
 
   // Bad reply -> friendly errors, tabs still disabled
   const bad = EXAMPLE_REPLIES.caseStudy.replace(/\s*"title": "[^"]*",/, '');
@@ -158,7 +175,7 @@ try {
   assert(await toggle.getAttribute('aria-expanded') === 'false', 'closed: aria-expanded is false');
   assert(await label() === 'Pages & controls »', `closed, the button reads Pages & controls » (${await label()})`);
   assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'drawer-toggle', 'focus stays on the button');
-  assert(await page.getByTestId('nav-publish').isVisible() && await page.getByTestId('site-style').isVisible(), 'Download and Site style stay in the bar with the drawer closed');
+  assert((await page.getByTestId('nav-publish').count()) === 0 && await page.getByTestId('site-style').isVisible(), 'Site style stays in the bar with the drawer closed; Publish Site lives in the drawer');
   const tb = (await toggle.boundingBox())!;
   assert(tb.x < 40, `closed, the button sits at the left of the bar under the top bar (x=${tb.x})`);
   assert((await page.getByTestId('preview').boundingBox())!.x < stageLeftOpen - 200, 'the preview moves left into the room the drawer left');
@@ -178,7 +195,7 @@ try {
   await page.reload();
   assert(await drawerOpen(), 'open is remembered');
   await page.getByTestId('nav-caseStudy').click();
-  step('drawer: button by keyboard, « » label, Escape, Download reachable when closed, remembered across reloads');
+  step('drawer: button by keyboard, « » label, Escape, Site style reachable when closed, remembered across reloads');
 
   // Page settings: replace an image (twice: second pick replaces the first in place)
   await settings();
@@ -466,11 +483,11 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   step('drawer fits a narrow screen and closes when you click outside');
 
-  // Download zip with the drawer closed, and check the built output
-  await page.getByTestId('drawer-toggle').click();
-  await page.getByTestId('drawer').waitFor({ state: 'hidden' });
-  await page.getByTestId('nav-publish').click();
-  await page.getByTestId('back-to-preview').waitFor();
+  // Download zip from Publish Site in the left panel, and check the built output.
+  // The preview never leaves the stage.
+  await publishMode();
+  assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
+  assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview while publishing');
   await page.locator('[data-setting=siteUrl]').fill('https://dana-example.github.io');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zipPath = join(ART, 'portfolio-site.zip');
@@ -502,12 +519,14 @@ try {
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
   const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
   assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
-  step('download zip (drawer closed): edited text, edited alt, 1/3 + 2/3 row and clean h1 are in the built site');
+  step('download zip from Publish Site: edited text, edited alt, 1/3 + 2/3 row and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub
   await page.getByTestId('publish').click();
   await page.getByText('Fill in your GitHub username').waitFor();
   step('publish refuses to run without credentials (no network call made)');
+  await page.getByTestId('drawer-toggle').click();
+  await page.getByTestId('drawer').waitFor({ state: 'hidden' });
 
   // Open the downloaded site from disk and follow the nav
   const site = await ctx.newPage();
@@ -588,6 +607,12 @@ try {
   await outcomeField.fill(oldOutcome + ' It now ships in two colors.');
   await page.getByTestId('stale').waitFor();
   assert((await page.getByTestId('stale').innerText()).includes('may be out of date'), 'changing an answer shows a gentle out-of-date notice');
+  assert(await page.locator('.subbar-right [data-testid=goto-revise]').isVisible(), 'the revise prompt is in the subbar, visible with the drawer closed');
+  assert(await page.evaluate(() => {
+    const stage = document.querySelector('[data-testid=stage]')!;
+    return stage.children.length === 1 && stage.firstElementChild?.matches('iframe.preview')
+      && !stage.querySelector('.preview-wrap, .stage-hint, .revise-bar');
+  }), 'the stage contains only the preview iframe, with no frame, hint, or revise bar around it');
   await page.getByTestId('revise-notes').fill('Mention the two colors in the outcome.');
   const revise = await page.getByTestId('revise-prompt').inputValue();
   assert(revise.includes('"title": "Pocket Loop: edited in place"'), 'revise prompt carries the hand-edited page');
@@ -697,7 +722,7 @@ try {
   await panelBox.waitFor({ state: 'detached' });
   await imgFigure(1).click();
   await panelBox.waitFor();
-  await page.locator('.stage-hint').click();
+  await page.locator('.stage-title').click();
   await panelBox.waitFor({ state: 'detached' });
   await imgFigure(1).click();
   await panelBox.waitFor();
@@ -842,7 +867,7 @@ try {
   assert(cs.sections[2].headingLevel === 'none' && cs.sections[2].heading === headingText2, 'the removed heading keeps its words in the saved page');
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
-  await page.getByTestId('nav-publish').click();
+  await publishMode();
   const [dlH] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zipH = join(ART, 'portfolio-site-no-heading.zip');
   await dlH.saveAs(zipH);
@@ -850,7 +875,7 @@ try {
   const noHeading = readFileSync(join(ART, 'no-heading/site/work/pocket-loop/index.html'), 'utf8');
   assert(!noHeading.includes(`>${headingText2}</h`), 'the built page has no heading for that block');
   assert(!/data-pc-|contenteditable|pc-field-remove/.test(noHeading), 'the built page has no editing markup');
-  await page.getByTestId('back-to-preview').click();
+  await buildMode();
   await textBlock(2).hover();
   await textBlock(2).locator('[data-pc-open]').click();
   await panelBox.waitFor();
@@ -912,7 +937,7 @@ try {
   await page.screenshot({ path: join(ART, 'break-added.png') });
   step('Break: Add break before splits a shared row and shows a visible marker');
 
-  await page.getByTestId('nav-publish').click();
+  await publishMode();
   const [dlb] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zipB = join(ART, 'portfolio-site-break.zip');
   await dlb.saveAs(zipB);
@@ -922,7 +947,7 @@ try {
   assert(!/pc-break|data-pc-|contenteditable|Remove break/.test(broken), 'the built page has no break marker or editing markup');
   assert(!/break/i.test(readFileSync(join(ART, 'break/site/assets/site.css'), 'utf8')), 'the built stylesheet has no break CSS');
   step('Break: the zip page has the extra row and none of the editing markup');
-  await page.getByTestId('back-to-preview').click();
+  await buildMode();
   await marker.waitFor();
 
   await marker.getByRole('button', { name: /^Remove break before/ }).focus(); // keyboard
@@ -1010,7 +1035,7 @@ try {
   await frame.locator('[data-pc-field="heading"][data-pc-section="2"]', { hasText: optHeadingText }).waitFor();
   step('Options opens the drawer at a heading-less block\'s settings; a headed block opens only the panel');
 
-  await page.getByTestId('nav-publish').click();
+  await publishMode();
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zip2 = join(ART, 'portfolio-site-style.zip');
   await dl2.saveAs(zip2);
@@ -1023,12 +1048,14 @@ try {
   step('the built zip page matches the Preview: H3 with a Lead body');
 
   // Insert a text block from the preview, and an image block, then a blank page
-  await page.getByTestId('back-to-preview').click();
+  await buildMode();
   await frame.locator('[data-pc-insert]').first().waitFor();
   const sectionsBefore = (await saved()).sections.length;
   const zonesBefore = await frame.locator('[data-pc-insert]').count();
   const lastZone = frame.locator('[data-pc-insert]').last();
   await lastZone.hover();
+  await lastZone.locator('[data-pc-insert-btn]').click();
+  assert(await lastZone.locator('[data-pc-add="text"]').isVisible(), 'clicking the insert button opens the menu');
   await lastZone.locator('[data-pc-add="text"]').click();
   await page.waitForFunction((n) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.sections.length === n, sectionsBefore + 1);
   const addedBody = frame.locator(`[data-pc-field="body"][data-pc-section="${sectionsBefore}"]`);
@@ -1052,6 +1079,7 @@ try {
   const imagesBefore = (await saved()).images.length;
   const lastZone2 = frame.locator('[data-pc-insert]').last();
   await lastZone2.hover();
+  await lastZone2.locator('[data-pc-insert-btn]').click();
   await lastZone2.locator('[data-pc-add="image"]').click();
   await page.getByTestId('image-panel').waitFor();
   assert((await page.getByTestId('image-panel').innerText()).includes('added-'), 'inserting an image opens its panel for the new image');
@@ -1115,6 +1143,7 @@ try {
   assert(newDraft !== undefined, 'the new case study has no content yet');
   const blankZone = frame.locator('[data-pc-insert]').first();
   await blankZone.hover();
+  await blankZone.locator('[data-pc-insert-btn]').click();
   await blankZone.locator('[data-pc-add="text"]').click();
   await page.waitForFunction(() => {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);

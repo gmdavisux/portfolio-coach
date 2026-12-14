@@ -314,8 +314,13 @@ describe('insert zones in the editable preview', () => {
       const k = first.kind === 'text' ? first.sectionIndex : c.images[first.imageIndex].sectionIndex;
       expect(zones[i]).toBe(k);
     });
-    expect(preview).toContain('data-pc-add="text">+ text</button>');
-    expect(preview).toContain('data-pc-add="image">+ image</button>');
+    // Each zone has one "+" button (a dotted rectangle, like the Add Fact button) that opens a menu.
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toContain('data-pc-add="text">Add text block</button>');
+    expect(preview).toContain('data-pc-add="image">Add image</button>');
+    // The menu is hidden until its button is clicked (shown only by the open state).
+    expect(preview).toContain('.pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;');
+    expect(preview).toContain('.pc-insert-open .pc-insert-menu{display:block}');
     // A page with facts still shows the "+" to add another one, in the next grid space after the last fact.
     expect(preview).toContain('data-pc-add-fact');
     expect(preview).toMatch(/<button[^>]*data-pc-add-fact[^>]*aria-label="Add Fact"[^>]*>\+<\/button>/);
@@ -326,6 +331,8 @@ describe('insert zones in the editable preview', () => {
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('data-pc-insert');
     expect(built).not.toContain('data-pc-add');
+    expect(built).not.toContain('data-pc-insert-btn');
+    expect(built).not.toContain('pc-insert-menu');
     expect(built).not.toContain('pc-insert');
   });
 
@@ -380,10 +387,11 @@ describe('insert zones add no flow height', () => {
     // Every zone sits inside a row wrapper, and the trailing zone is the end one.
     expect(preview).toMatch(/<div class="pc-rowwrap">\s*<div class="pc-insert" data-pc-insert="\d+"/);
     expect(preview).toContain('pc-insert pc-insert-end');
-    // The zone itself is keyboard-focusable; the buttons inside are real buttons.
+    // The zone itself is keyboard-focusable; the "+" button and menu inside are real buttons.
     expect(preview).toContain('tabindex="0" role="group" aria-label="Add a block here"');
-    expect(preview).toContain('data-pc-add="text">+ text</button>');
-    expect(preview).toContain('data-pc-add="image">+ image</button>');
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toContain('data-pc-add="text">Add text block</button>');
+    expect(preview).toContain('data-pc-add="image">Add image</button>');
     // The built site has no wrapper, no zone, and keeps the row margin on the row (in site.css).
     const files = buildSite(p).files;
     const built = text(files, 'work/pocket-loop/index.html');

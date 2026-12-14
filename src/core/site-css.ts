@@ -95,8 +95,10 @@ const EDIT_PREVIEW_CSS = `
 /* Insert zones add no height: each row sits in a wrapper that carries the row's 2.5rem
    margin (the built site keeps that margin on the row, so the spacing is identical), and the
    zone is absolutely positioned over the margin gap above its row, or below the last row.
-   Hovering the gap shows the dotted outline across the full content width and the two
-   buttons, centered. A page with no blocks gets one zone in an empty area instead. */
+   Hovering the gap shows the dotted outline across the full content width and one dotted
+   rectangle with a centered +, like the Add Fact button, filling the gap strip. Clicking
+   it opens a small menu with "Add text block" and "Add image". A page with no blocks gets
+   one zone in an empty area instead. */
 .pc-rowwrap{position:relative;margin:2.5rem 0}
 .pc-rowwrap .pc-row{margin:0}
 .pc-insert{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;border-radius:6px}
@@ -105,10 +107,13 @@ const EDIT_PREVIEW_CSS = `
 .pc-insert-empty{position:relative;min-height:5rem}
 .pc-insert-empty .pc-insert{top:0;bottom:0;height:auto;outline:2px dotted #ced4da;outline-offset:3px}
 .pc-insert-empty .pc-insert:hover,.pc-insert-empty .pc-insert:focus-within{outline:2px dotted var(--bs-primary);outline-offset:3px}
-.pc-insert-btns{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px;background:#fff;border:1px solid #ced4da;border-radius:6px;padding:2px;font:12px system-ui;white-space:nowrap;opacity:0;pointer-events:none;z-index:6}
-.pc-insert:hover .pc-insert-btns,.pc-insert:focus-within .pc-insert-btns{opacity:1;pointer-events:auto}
-.pc-insert-btns button{border:0;background:transparent;color:#343a40;padding:.15rem .5rem;border-radius:4px;font:inherit;cursor:pointer}
-.pc-insert-btns button:hover,.pc-insert-btns button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-insert-btn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
+.pc-insert:hover .pc-insert-btn,.pc-insert:focus-within .pc-insert-btn,.pc-insert-open .pc-insert-btn{opacity:1;pointer-events:auto}
+.pc-insert-btn:hover,.pc-insert-btn:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;background:#fff;border:1px solid #ced4da;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);padding:2px;z-index:10}
+.pc-insert-open .pc-insert-menu{display:block}
+.pc-insert-menu button{display:block;width:100%;border:0;background:transparent;color:#343a40;padding:.4rem .6rem;border-radius:4px;font:13px system-ui;text-align:left;cursor:pointer}
+.pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:none}
 .pc-add-fact{display:flex;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
 .pc-instructions{max-width:60ch;margin:0 0 1rem;padding:1rem 1.25rem;border:1px dashed #adb5bd;border-radius:6px;background:#f8f9fa;color:#495057;font:15px/1.6 system-ui}
 .pc-instructions p{margin:0}
