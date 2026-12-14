@@ -304,15 +304,15 @@ function buildPanel(d: PageDraft): string {
     <label class="q">
       <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
       <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
-      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? DEFAULT_WORK_TYPE)}">
+      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}">
     </label>
     <form class="questions${locked(d) ? ' locked' : ''}" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
           <span class="qtext">${esc(q.text)} <span class="${q.required ? 'req' : 'opt'}">${q.required ? 'Required' : 'Optional'}</span></span>
           ${q.multiline
-            ? `<textarea name="${q.id}" rows="3"${locked(d) ? ' readonly' : ''}>${esc(d.answers[q.id] ?? '')}</textarea>`
-            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${locked(d) ? ' readonly' : ''}>`}
+            ? `<textarea name="${q.id}" rows="3"${locked(d) ? ' readonly' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
+            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${locked(d) ? ' readonly' : ''} placeholder="${esc(q.placeholder)}">`}
         </label>`).join('')}
     </form>
   </section>
@@ -1017,7 +1017,7 @@ function publishPanel(): string {
       <li>Paste it below and press Publish. The app makes one commit with your whole site.</li>
     </ol>
     <div class="grid2">
-      <label class="q"><span class="qtext">GitHub username</span><input data-pub="owner" value="${esc(t.owner)}"></label>
+      <label class="q"><span class="qtext">GitHub username</span><input data-pub="owner" value="${esc(t.owner)}" placeholder="yourname"></label>
       <label class="q"><span class="qtext">Repository</span><input data-pub="repo" value="${esc(t.repo)}" placeholder="yourname.github.io"></label>
       <label class="q"><span class="qtext">Branch (blank = default)</span><input data-pub="branch" value="${esc(t.branch)}" placeholder="main"></label>
       <label class="q"><span class="qtext">Token</span><input type="password" data-token value="${esc(token)}" autocomplete="off" placeholder="github_pat_…"></label>

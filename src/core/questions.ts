@@ -7,7 +7,8 @@ export const DEFAULT_WORK_TYPE = 'Industrial design consulting';
 export const WORK_TYPE_QUESTION = {
   id: 'workType',
   text: 'What kind of work do you do?',
-  help: 'Leave this as is if that is you, or change it to a few words such as wedding photography. This helps the AI write in the right voice.',
+  help: 'UX design, graphic design, photography... This helps the AI write in the right voice.',
+  placeholder: 'Product Design',
 } as const;
 
 /** The kind of work for the prompt: the saved answer, or the default if blank or missing. */
@@ -21,24 +22,26 @@ export interface Question {
   label: string;
   /** Full question shown to the user. */
   text: string;
+  /** Example or hint shown inside the empty field. */
+  placeholder: string;
   required: boolean;
   multiline?: boolean;
 }
 
-const q = (id: string, label: string, required: boolean, text: string, multiline = false): Question => ({
-  id, label, text, required, multiline,
+const q = (id: string, label: string, required: boolean, text: string, multiline = false, placeholder = ''): Question => ({
+  id, label, text, placeholder, required, multiline,
 });
 
 export const QUESTIONS: Record<PageType, Question[]> = {
   home: [
-    q('name', 'Name', true, 'Your name, as it should appear on the site.'),
+    q('name', 'Name', true, 'Your name, as it should appear on the site.', false, 'As it should appear on the site'),
     q('whatWho', 'What you do and for whom', true,
       'In one sentence, what do you do, and for whom? (Example: "I help medical-device companies get early hardware ready for users and for manufacturing.")', true),
-    q('siteName', 'Site name', true, 'A short name for the site or browser tab (a few words).'),
-    q('subhead', 'Second line', false, 'A second line under the headline, if the first sentence needs a little help.'),
-    q('wantedClients', 'Clients wanted', false, 'Industries or kinds of clients you want more of.'),
+    q('siteName', 'Site name', true, 'A short name for the site or browser tab (a few words).', false, 'A few words, for the browser tab'),
+    q('subhead', 'Second line', false, 'A second line under the headline, if the first sentence needs a little help.', true, 'Under the headline, if it needs help'),
+    q('wantedClients', 'Clients wanted', false, 'Industries or kinds of clients you want more of.', true, 'Industries or kinds of clients'),
     q('heroImage', 'Hero image', false,
-      'Do you have a photo or image for the top of the home page? If yes, describe it in a few words (for example, "photo of me at the bench"). If no, leave this blank.'),
+      'Do you have a photo or image for the top of the home page? If yes, describe it in a few words (for example, "photo of me at the bench"). If no, leave this blank.', true, 'Photo of me at the bench (blank if none)'),
   ],
   about: [
     q('whoYou', 'Who you are', true,
@@ -47,13 +50,13 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('services', 'Services', false,
       'What services do you offer? A short list in everyday words is enough (for example, "early concept sketches, CAD, vendor-ready files").', true),
     q('background', 'Background', false, 'How long have you been doing this, or what is a short version of your background?', true),
-    q('namedCredential', 'Nameable employer, school, or client', false, 'A past employer, school, or notable client you are allowed to name.'),
-    q('photo', 'Photo of you', false, 'A photo of you. Describe it if you have one.'),
-    q('tools', 'Tools', false, 'Tools you use, only if you want them visible.'),
-    q('personalLine', 'Personal line', false, 'One personal, true line that makes you easier to remember.'),
+    q('namedCredential', 'Nameable employer, school, or client', false, 'A past employer, school, or notable client you are allowed to name.', false, 'One you are allowed to name'),
+    q('photo', 'Photo of you', false, 'A photo of you. Describe it if you have one.', false, 'Describe it if you have one'),
+    q('tools', 'Tools', false, 'Tools you use, only if you want them visible.', false, 'Only if you want them visible'),
+    q('personalLine', 'Personal line', false, 'One personal, true line that makes you easier to remember.', false, 'One true line people remember'),
   ],
   caseStudy: [
-    q('projectName', 'Project name', true, 'Project name, as you want it to appear.'),
+    q('projectName', 'Project name', true, 'Project name, as you want it to appear.', false, 'As you want it to appear'),
     q('client', 'Client and industry', true,
       'Client and industry. A real name if you can use it; otherwise a description such as "a mid-size appliance brand."'),
     q('problem', 'Problem', true, 'The problem, in plain language. What was wrong or missing, and who felt it?', true),
@@ -61,7 +64,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('outcome', 'Outcome', true, 'The outcome, in plain language. What shipped, was built, or changed?', true),
     q('imagesHave', 'Images available', true,
       'Which images do you already have? List them in everyday words (for example, "three pages of sketches, a CAD screenshot, a photo of the foam model"). It is fine if the list is short.', true),
-    q('yearDuration', 'Year and duration', false, 'Year, and roughly how long the work took.'),
+    q('yearDuration', 'Year and duration', false, 'Year, and roughly how long the work took.', false, '2024, about three months'),
     q('constraints', 'Constraints', false, 'Constraints: budget, timeline, materials, regulations, brand, or manufacturing limits.', true),
     q('research', 'Research', false, 'Research. What did you learn from users, teardowns, or competitors?', true),
     q('concepts', 'Concepts and sketches', false, 'Concepts and sketches. How many directions did you try, and why did the chosen one win?', true),
@@ -74,11 +77,11 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('private', 'Must stay private', false, 'Anything that must stay private (NDA, a name you cannot use, a photo you cannot show).', true),
   ],
   contact: [
-    q('email', 'Email', true, 'The best email for new work.'),
-    q('location', 'City or region', false, 'City or region.'),
-    q('links', 'Professional links', false, 'LinkedIn or other professional links.'),
+    q('email', 'Email', true, 'The best email for new work.', false, 'Best email for new work'),
+    q('location', 'City or region', false, 'City or region.', false, 'Rochester, NY'),
+    q('links', 'Professional links', false, 'LinkedIn or other professional links.', false, 'LinkedIn or other links'),
     q('resume', 'Resume or capability sheet', false,
-      'A resume or capability-sheet file you want people to download (paste its web link for now).'),
+      'A resume or capability-sheet file you want people to download (paste its web link for now).', false, 'Paste its web link'),
     q('howStart', 'How projects start', false,
       'A short note on how a new project usually starts, or whether you are taking work now.', true),
   ],
