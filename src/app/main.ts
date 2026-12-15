@@ -169,7 +169,7 @@ function render(): void {
   <div class="workspace">
     <aside id="pc-drawer" class="drawer" aria-label="Pages and controls" data-testid="drawer"${drawerOpen ? '' : ' hidden'}>
       <nav class="pages-pane" aria-label="Pages">
-        <h2>Your site</h2>
+        <h2 class="zone-label">Your site</h2>
         <div class="pages-scroll">
           <ol class="pages">
             ${project.pages.map((p) => {
