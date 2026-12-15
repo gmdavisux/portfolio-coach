@@ -19,14 +19,38 @@ describe('site style', () => {
   const project = filledExample();
   const home = project.pages.find((p) => p.pageType === 'home')!.content!;
 
-  it('defaults produce today’s CSS and HTML', () => {
-    expect(siteCss()).toBe(SITE_CSS);
-    expect(siteCss(null)).toBe(SITE_CSS);
-    expect(siteCss(DEFAULT_SITE_STYLE)).toBe(SITE_CSS);
-    expect(siteCss(STYLE_PRESETS.find((p) => p.id === 'classic')!.style)).toBe(SITE_CSS);
+  it('defaults use the primary color everywhere, with no leftover blue', () => {
+    const css = siteCss();
+    expect(css).toContain('--bs-primary:#e8590c');
+    expect(css).toContain('--bs-primary-rgb:232, 89, 12');
+    expect(css).toContain('--bs-link-color:#e8590c');
+    expect(css).toContain('--bs-link-hover-color:#ba470a');
+    // Link color must not override button text: the Contact Email button is an
+    // <a class="btn btn-primary"> inside .pc-content, and .pc-content a beat .btn.
+    // Hero images keep their proportions; card images are cropped square.
+    expect(css).toContain('.pc-hero-figure img{width:100%;height:auto;display:block}');
+    expect(css).toContain('.pc-card img{aspect-ratio:1/1;object-fit:cover}');
+    expect(css).toContain('.pc-card-ph{aspect-ratio:1/1;');
+    expect(css).toContain('.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}');
+    expect(css).toContain('.pc-body a:not(.btn):hover,.pc-content a:not(.btn):hover{color:var(--bs-link-hover-color)}');
+    expect(css).toContain('--bs-btn-bg:var(--bs-primary)');
+    expect(css).toContain('--bs-btn-hover-bg:#c54c0a');
+    expect(css).toContain('--bs-btn-active-bg:#ba470a');
+    expect(css).toContain('--bs-focus-ring-color:rgba(232, 89, 12,.25)');
+    expect(css).toContain('--bs-primary-text-emphasis:#5d2405');
+    expect(css).toContain('--bs-primary-bg-subtle:#fadece');
+    expect(css).toContain('--bs-primary-border-subtle:#f6bd9e');
+    expect(css).toContain('--bs-dark:#16181b');
+    expect(css).not.toContain('--pc-accent');
+    expect(css).not.toContain('--pc-dark');
+    expect(css).not.toContain('#0d6efd');
+    expect(css).not.toContain('#1971c2');
+    expect(siteCss(null)).toBe(css);
+    expect(siteCss(DEFAULT_SITE_STYLE)).toBe(css);
+    expect(siteCss(STYLE_PRESETS.find((p) => p.id === 'classic')!.style)).toBe(css);
 
     const built = buildSite(project);
-    expect(text(built.files, 'assets/site.css')).toBe(SITE_CSS);
+    expect(text(built.files, 'assets/site.css')).toBe(css);
     expect(JSON.parse(text(built.files, MANIFEST_PATH)).project.style).toBeUndefined();
 
     const withDefault = buildSite({ ...project, style: { ...DEFAULT_SITE_STYLE } });
@@ -43,7 +67,7 @@ describe('site style', () => {
 
   it('changing each field changes the generated CSS', () => {
     const css = (patch: Partial<SiteStyle>) => siteCss({ ...DEFAULT_SITE_STYLE, ...patch });
-    const accent = css({ accent: '#123456' });
+    const primary = css({ primary: '#123456' });
     const background = css({ background: '#f4f1ea' });
     const textColor = css({ text: '#102030' });
     const header = css({ header: '#203040' });
@@ -53,13 +77,17 @@ describe('site style', () => {
     const square = css({ radius: 'square' });
     const round = css({ radius: 'round' });
 
-    for (const out of [accent, background, textColor, header, heading, body, google, square, round]) {
+    for (const out of [primary, background, textColor, header, heading, body, google, square, round]) {
       expect(out).not.toBe(SITE_CSS);
     }
-    expect(accent).toContain('--pc-accent:#123456');
+    expect(primary).toContain('--bs-primary:#123456');
+    expect(primary).toContain('--bs-primary-rgb:18, 52, 86');
+    expect(primary).toContain('--bs-link-color:#123456');
+    expect(primary).toContain('--bs-btn-bg:var(--bs-primary)');
+    expect(primary).not.toContain('#0d6efd');
     expect(background).toContain('background:#f4f1ea');
     expect(textColor).toContain('color:#102030');
-    expect(header).toContain('--pc-dark:#203040');
+    expect(header).toContain('--bs-dark:#203040');
     expect(heading).toContain('Georgia,"Times New Roman",serif');
     expect(body).toContain('font-family:Georgia,"Times New Roman",serif');
     expect(body).not.toContain('fonts.googleapis.com');
@@ -80,12 +108,12 @@ describe('site style', () => {
   });
 
   it('uses one stylesheet for the preview and the built site', () => {
-    const styled: typeof project = { ...project, style: { ...DEFAULT_SITE_STYLE, accent: '#123456' } };
+    const styled: typeof project = { ...project, style: { ...DEFAULT_SITE_STYLE, primary: '#123456' } };
     const css = siteCss(styled.style);
     expect(text(buildSite(styled).files, 'assets/site.css')).toBe(css);
     expect(renderPage(styled, home, {}, { inlineCss: true, editable: true })).toContain(`<style>${css}`);
     const manifest = JSON.parse(text(buildSite(styled).files, MANIFEST_PATH));
-    expect(manifest.project.style.accent).toBe('#123456');
+    expect(manifest.project.style.primary).toBe('#123456');
   });
 
   it('flags a low-contrast pair and passes a good one', () => {
@@ -118,18 +146,18 @@ describe('site style', () => {
     });
     try {
       const saved = filledExample();
-      saved.style = { ...DEFAULT_SITE_STYLE, accent: '#0b6e4f', radius: 'round' };
+      saved.style = { ...DEFAULT_SITE_STYLE, primary: '#0b6e4f', radius: 'round' };
       saveProject(saved);
       const loaded = migrateProject(loadProject()!);
-      expect(loaded.style?.accent).toBe('#0b6e4f');
+      expect(loaded.style?.primary).toBe('#0b6e4f');
       expect(loaded.style?.radius).toBe('round');
       expect(siteCss(loaded.style)).toContain('#0b6e4f');
       expect(siteCss(loaded.style)).toContain('--bs-border-radius:1rem');
 
       const partial = filledExample();
-      partial.style = { accent: '#abcdef' } as SiteStyle;
+      partial.style = { primary: '#abcdef' } as SiteStyle;
       const migrated = migrateProject(partial);
-      expect(migrated.style?.accent).toBe('#abcdef');
+      expect(migrated.style?.primary).toBe('#abcdef');
       expect(migrated.style?.header).toBe(DEFAULT_SITE_STYLE.header);
       expect(migrated.style?.bodyFont).toBe('system');
 
@@ -138,5 +166,15 @@ describe('site style', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('reads an older save that stored the color as accent', () => {
+    const old = filledExample();
+    old.style = { accent: '#0b6e4f' } as unknown as SiteStyle;
+    const migrated = migrateProject(old);
+    expect(migrated.style?.primary).toBe('#0b6e4f');
+    expect(migrated.style).not.toHaveProperty('accent');
+    expect(siteCss(migrated.style)).toContain('--bs-primary:#0b6e4f');
+    expect(siteCss(migrated.style)).not.toContain('--pc-accent');
   });
 });

@@ -10,13 +10,14 @@ without writing code, and without any AI built into the app.
 3. **Paste the AI's reply back.** The app finds the ```` ```portfolio-page ```` block
    (chatter around it is fine), checks it against a strict schema, and lists anything
    missing in plain words. It never guesses.
-4. **Preview** the page on its own tab (disabled until a reply has been checked). Click any
+4. **Preview** the page, always on the right once a reply has been checked. Click any
    text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
    and hover a block to choose its **width** on a 12-segment bar
    (1/12, 1/6, 1/4, 1/3 … Full) or add a **break** so a block starts a new row.
-5. **Edit** tab: change any text, **replace images** (attach a photo for each suggested shot,
-   or leave a visible placeholder), and set widths and row breaks.
-6. **Site style** (on the Preview and Edit tabs): open a drawer to pick a preset or set colors,
+5. **Page settings** (in the Pages & controls drawer): the menu label, web address, search text,
+   photos the preview hides, home-page card photos, suggested shots, and headings for blocks
+   that have none.
+6. **Site style** (in the bar above the preview): open a panel to pick a preset or set colors,
    fonts, and corners. The same look is used in the preview, the zip, and GitHub publish.
 7. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
    is now (your hand edits included), what changed in your answers, and your instructions. When
@@ -29,14 +30,36 @@ home-page grid update on every page, and a `sitemap.xml` is written for you.
 
 The spec lives in the Notion plan, section "v0: Prompt hand-off version (Dec 4)".
 
-## Tabs, editing and layout
+## Layout and editing
 
-Each page has three tabs (arrow keys, Home and End move between them):
+Under the black top bar is one row: on the left the **Pages & controls** button, on the right the
+preview's bar (**Desktop** / **Phone**, **Site style**, **Download or publish**). Below it the
+preview always fills the right side. There are no tabs.
 
-1. **Build page**: an opening question, "What kind of work do you do?", the questions for that
-   page, the prompt, and the paste-the-reply box. Warnings and the AI's
-   assumptions are shown here.
-2. **Preview** (enabled once a reply is valid): the real page, at desktop width (or "Phone").
+**Pages & controls** is a drawer over the left of the preview. Open, the button reads
+"« Pages & controls"; closed, "Pages & controls »". It has `aria-expanded`, works with Enter and
+Space, and Escape closes it (an open Options panel closes first). The app remembers open or
+closed in this browser. Only a block's **Options** button opens it on its own (to that block's
+settings); clicking text never opens or closes it. The drawer has two parts that scroll on their own:
+
+- **Your site** (top, up to a third of the height): the page list and **+ Add a case study**.
+- **Controls for this page**, with a switch between:
+  1. **Build with AI**: an opening question, "What kind of work do you do?", the questions for
+     that page, the prompt, and the paste-the-reply box. Warnings and the AI's assumptions are
+     shown here.
+  2. **Page settings** (once a reply is valid), in fold-out sections: **Menu and web address**
+     (menu label, "Show in the site menu", the web address name; Home's address is fixed),
+     **Search description** (on a case study, "Search and home-card text": it is also the paragraph on its home-page card),
+     **Photos** (every image, including optional ones the preview hides until they have a photo:
+     pick a file, **Remove photo, keep the spot**, the suggested shot, and under "More" the
+     caption, alt text, notes and **Outline**), **Home-page cards** (on Home: each case study's
+     card photo), and **Headings** (each block after the intro; type one into a block that has none).
+     Fields you changed by hand are tagged **Edited by you**.
+
+**Download or publish** sits in the preview's bar, so it works with the drawer closed. It shows
+the download and publish page on the right; **← Back** (or the same button) returns to the page.
+
+The **preview** shows the real page, at desktop width (or "Phone").
    - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
      Markdown source while you type (`**bold**`, `*italic*`, `- list`, `[link](url)`) and renders
      again when you click away. Pasting is plain text only, so nothing unsafe gets in.
@@ -44,25 +67,21 @@ Each page has three tabs (arrow keys, Home and End move between them):
      the photo, add a **caption**, edit the **alt text**, turn the **outline** on or off, add notes,
      or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
      closes it. Changes show in the preview straight away and are the same hand edits you can
-     make on the Edit tab.
+     make in Page settings.
    - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
      For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
+     Options also opens the drawer to that block's card in Page settings.
      Options has a **Break before this** checkbox for text blocks and images too.
    - A **break** makes that block start a new row. Where one exists, a dashed orange line with
      **Row break** and a **Remove break** button sits between the rows. It is there only while you edit, and
      is never in the zip or the published site. Removing a break never asks first; add it again if you change your mind.
    - The subtitle line under the headline is editable too (an empty one shows a hint).
-3. **Edit** (enabled once a reply is valid): every text field as a form (page title, menu label,
-   description, slug, key facts, each section's heading and text, each image's suggested shot,
-   alt text, caption and notes), a **heading level** and **body text** style and a **width** bar for every text
-   block, a **width** bar for every image, an **Outline** checkbox on each image, a **Break before this** checkbox on every text block and image except the intro and hero images, and a file picker per image. Picking
-   another file replaces that image in place. Fields you changed by hand are tagged **Edited by you**.
 
-Edits save as you type, show up in all three places, and are used by the zip and by GitHub
-publishing.
+Edits save as you type, show up in the preview and Page settings, and are used by the zip and by
+GitHub publishing. Picking another file for an image replaces it in place.
 
 **Text style.** Each text block can have a heading level and a body style, set in its Options
-panel in Preview or in its Edit tab section. **Heading level** is H2 (the default), H3 or H4, and
+panel in Preview. **Heading level** is H2 (the default), H3 or H4, and
 is only offered when the block has a heading. The page headline is always the one H1, and a heading
 can only go one level deeper than the heading before it, so the first heading is always H2 (a stored
 level that would skip one is shown one level shallower). H3 and H4 use stock Bootstrap heading sizes
@@ -72,7 +91,7 @@ the headline has its own style and has no picker. These are hand edits like the 
 survive Revise with AI, stay on the same block when an earlier block is removed, and export with the same markup.
 
 **Removing things.** An image or a text block removed in Preview is gone from the preview, the
-Edit tab, the zip and GitHub publish. Removals are saved with the page and count as hand edits:
+Page settings, the zip and GitHub publish. Removals are saved with the page and count as hand edits:
 if a later "Revise with AI" reply brings a removed block back, it is left out again (text blocks
 are matched by heading or text), and the revise prompt tells the AI what you removed. Removing a
 text block renumbers the blocks after it, and your hand edits move with their blocks. Images that
@@ -83,12 +102,12 @@ deletes its uploaded file.
 **Image outline.** Every image is drawn with a thin medium-gray border (1px, `#8a8a8a`, the CSS
 variable `--pc-image-outline`). The border sits on the image itself, not on the card or column,
 and it follows the corner setting from Site style (square, soft, or round). The **Outline**
-checkbox on the Edit tab turns it off for that one image. It is on by default, including for
+checkbox (in an image's Options panel, or under "More" in Page settings) turns it off for that one image. It is on by default, including for
 pages saved before this existed and for a new AI reply that leaves the field out. The same
 border is used in the preview, the downloaded zip, and GitHub publish.
 
-**Site style.** On Preview or Edit, **Site style** slides in from the right. Presets: Classic
-dark band (the original look), Light, Warm, and Bold. You can also set the accent color, page
+**Site style.** **Site style**, in the bar above the preview, slides in from the right. Presets: Classic
+dark band (the original look), Light, Warm, and Bold. You can also set the primary color, page
 background, text color, header band (top bar, home band, and footer), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.
 Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
@@ -97,8 +116,8 @@ page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Clo
 drawer with ×, Escape, or a click outside it.
 
 **Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
-(`col-12 col-lg-N`; always full width on phones). The Preview and Edit tabs share a 12-segment
-bar: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
+(`col-12 col-lg-N`; always full width on phones). The preview shows a 12-segment
+bar on each block: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
 2/3, 3/4, 5/6, 11/12, or Full), and each segment is a hotspot. Hovering a segment previews
 that fill and shows a tooltip ("1/2 width", or "Full width" for 12); clicking it, or using
 Left, Right, Home and End on the focused bar, sets the width. Blocks flow left
@@ -128,7 +147,7 @@ Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops t
 - Once a page's reply is accepted, its **answers lock** (read-only, with a note). **Unlock
   answers** to change them. If answers differ from the ones the page was written from, a notice
   says the page may be out of date and offers **Revise with AI**.
-- Step 2 on the Build tab becomes **Revise with AI**: an optional "What should change?" box and
+- Step 2 in Build with AI becomes **Revise with AI**: an optional "What should change?" box and
   a revise prompt to copy. The prompt holds the current page JSON (with your hand edits), the
   list of fields you edited, the changed answers (was / now), your instructions, a rule to keep
   hand-edited fields unless your instructions say otherwise, and a request for the full page in

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { packRows, pageBlocks } from '../src/core/blocks.ts';
+import { addFact, blankPage } from '../src/core/edit.ts';
 import { buildSite, renderPage, renderSitemap, MANIFEST_PATH } from '../src/core/render.ts';
 import { filledExample } from './helpers.ts';
-import type { OutFile } from '../src/core/types.ts';
+import type { OutFile, PortfolioPageV1 } from '../src/core/types.ts';
 
 const text = (files: OutFile[], path: string) => {
   const f = files.find((x) => x.path === path);
@@ -106,6 +108,40 @@ describe('buildSite', () => {
     expect(out.find((f) => f.path === 'images/pocket-loop/hero.jpg')?.content).toEqual(img.data);
   });
 
+  it('home cards crop square, and a separate card photo with fit and position wins over the hero', () => {
+    const img = { ext: 'jpg', data: new Uint8Array([1, 2, 3]) };
+    const p = filledExample();
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
+    // Default: the hero photo, cropped square from the center.
+    const home = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'index.html');
+    expect(home).toContain('src="images/pocket-loop/hero.jpg"');
+    expect(home).toContain('style="object-fit:cover;object-position:center"');
+    // A separate card photo wins, with its own crop and alt text, and is written to the site.
+    cs.card = { fit: 'contain', position: 'top', alt: 'Square card shot of the caddy' };
+    const cardImg = { ext: 'png', data: new Uint8Array([4, 5, 6]) };
+    const out = buildSite(p, { 'pocket-loop/hero': img, 'pocket-loop/card': cardImg }).files;
+    const cardHome = text(out, 'index.html');
+    expect(cardHome).toContain('src="images/pocket-loop/card.png"');
+    expect(cardHome).toContain('alt="Square card shot of the caddy"');
+    expect(cardHome).toContain('style="object-fit:contain;object-position:top"');
+    expect(out.find((f) => f.path === 'images/pocket-loop/card.png')?.content).toEqual(cardImg.data);
+    // The case study page itself still uses the hero photo.
+    expect(text(out, 'work/pocket-loop/index.html')).toContain('src="../../images/pocket-loop/hero.jpg"');
+  });
+
+  it('marks home cards for the preview panel, but not in the built site', () => {
+    const p = filledExample();
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const preview = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(preview).toContain('data-pc-card="pocket-loop"');
+    expect(preview).toContain('data-pc-field="card-title"');
+    expect(preview).toContain('data-pc-field="card-text"');
+    const built = text(buildSite(p).files, 'index.html');
+    expect(built).not.toContain('data-pc-card');
+    expect(built).not.toContain('data-pc-field="card-title"');
+    expect(built).not.toContain('data-pc-field="card-text"');
+  });
+
   it('adds contact details from the answers', () => {
     const c = text(files, 'contact/index.html');
     expect(c).toContain('href="mailto:hello@example.com"');
@@ -119,7 +155,9 @@ describe('buildSite', () => {
   });
 
   it('is deterministic', () => {
-    expect(buildSite(filledExample()).files).toEqual(files);
+    // Build the same project again: a fresh example would carry new random
+    // section ids, which is a different input, not a different build.
+    expect(buildSite(project).files).toEqual(files);
   });
 
   it('adding a second case study updates nav, home grid and sitemap everywhere', () => {
@@ -259,6 +297,182 @@ describe('editable preview markup', () => {
     expect(html).toContain('data-pc-field="subtitle"');
     expect(html).toContain('.pc-wctl');
     expect(renderPage(p, c, {}, { inlineCss: true })).not.toContain('data-pc-');
+  });
+});
+
+describe('insert zones in the editable preview', () => {
+  it('puts a zone before each row and after the last, carrying the section to insert before', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
+    const zones = [...preview.matchAll(/data-pc-insert="(\d+)"/g)].map((m) => Number(m[1]));
+    const rows = packRows(pageBlocks(c));
+    expect(zones).toHaveLength(rows.length + 1);
+    expect(zones.at(-1)).toBe(c.sections.length);
+    rows.forEach((row, i) => {
+      const first = row[0];
+      const k = first.kind === 'text' ? first.sectionIndex : c.images[first.imageIndex].sectionIndex;
+      expect(zones[i]).toBe(k);
+    });
+    // Each zone has one "+" button (a dotted rectangle, like the Add Fact button) that opens a menu.
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toContain('data-pc-add="text">Add text block</button>');
+    expect(preview).toContain('data-pc-add="image">Add image</button>');
+    // The menu is hidden until its button is clicked (shown only by the open state).
+    expect(preview).toContain('.pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;');
+    expect(preview).toContain('.pc-insert-open .pc-insert-menu{display:block}');
+    // A page with facts still shows the "+" to add another one, in the next grid space after the last fact.
+    expect(preview).toContain('data-pc-add-fact');
+    expect(preview).toMatch(/<button[^>]*data-pc-add-fact[^>]*aria-label="Add Fact"[^>]*>\+<\/button>/);
+    expect(preview.indexOf('data-pc-add-fact')).toBeGreaterThan(preview.lastIndexOf('data-pc-field="fact-value"'));
+    // Empty bodies and facts carry a placeholder for the click-to-type text.
+    expect(preview).toContain('data-pc-field="body" data-pc-section="1" data-placeholder="Write your text here"');
+    expect(preview).toContain('data-pc-field="fact-label" data-pc-fact="0" data-placeholder="Label"');
+    const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('data-pc-insert');
+    expect(built).not.toContain('data-pc-add');
+    expect(built).not.toContain('data-pc-insert-btn');
+    expect(built).not.toContain('pc-insert-menu');
+    expect(built).not.toContain('pc-insert');
+  });
+
+  it('a hand-added fact gets a remove button in the preview, an AI fact does not', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    const withFact = addFact(c).page;
+    const preview = renderPage(p, withFact, {}, { inlineCss: true, editable: true });
+    expect(preview).toContain(`data-pc-fact-remove="${withFact.facts.length - 1}"`);
+    expect(preview).not.toContain('data-pc-fact-remove="0"');
+    const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('data-pc-fact-remove');
+  });
+
+  it('a blank page shows its header, a "+" Add Fact button, and a single insert zone', () => {
+    const p = filledExample();
+    const blank = blankPage('caseStudy', []);
+    p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
+    const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true });
+    expect(preview).toMatch(/<h1[^>]*data-pc-field="title"[^>]*>Untitled<\/h1>/);
+    expect(preview).toContain('data-pc-field="subtitle"');
+    expect(preview).toContain('data-pc-add-fact');
+    expect(preview.match(/data-pc-insert="/g)).toHaveLength(1);
+    expect(preview).toContain('data-pc-insert="0"');
+    expect(preview).not.toContain('data-pc-field="body"');
+    const built = renderPage(p, blank, {});
+    expect(built).toContain('>Untitled</h1>');
+    expect(built).not.toContain('data-pc-insert');
+    expect(built).not.toContain('data-pc-add-fact');
+    expect(built).not.toContain('pc-insert');
+    expect(built).not.toContain('pc-add-fact');
+  });
+
+  it('a blank page given a name keeps that name for its title and menu label', () => {
+    const blank = blankPage('caseStudy', [], 'Pocket Loop');
+    expect(blank.title).toBe('Pocket Loop');
+    expect(blank.navLabel).toBe('Pocket Loop');
+    expect(blank.slug).toBe('untitled');
+    expect(blankPage('caseStudy', [], '  ').title).toBe('Untitled');
+  });
+});
+
+describe('insert zones add no flow height', () => {
+  it('the zones are absolutely positioned over the row gaps, inside a wrapper that carries the row margin', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
+    // The zone rule is absolute with a fixed height over the 2.5rem gap; nothing in-flow.
+    expect(preview).toContain('.pc-insert{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;');
+    expect(preview).toContain('.pc-rowwrap{position:relative;margin:2.5rem 0}');
+    expect(preview).toContain('.pc-rowwrap .pc-row{margin:0}');
+    // Every zone sits inside a row wrapper, and the trailing zone is the end one.
+    expect(preview).toMatch(/<div class="pc-rowwrap">\s*<div class="pc-insert" data-pc-insert="\d+"/);
+    expect(preview).toContain('pc-insert pc-insert-end');
+    // The zone itself is keyboard-focusable; the "+" button and menu inside are real buttons.
+    expect(preview).toContain('tabindex="0" role="group" aria-label="Add a block here"');
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toContain('data-pc-add="text">Add text block</button>');
+    expect(preview).toContain('data-pc-add="image">Add image</button>');
+    // The built site has no wrapper, no zone, and keeps the row margin on the row (in site.css).
+    const files = buildSite(p).files;
+    const built = text(files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('pc-rowwrap');
+    expect(built).not.toContain('pc-insert');
+    expect(text(files, 'assets/site.css')).toContain('.pc-row{margin:2.5rem 0}');
+  });
+
+  it('a page with no blocks shows its single zone in an empty area, not in a row', () => {
+    const p = filledExample();
+    const blank = blankPage('caseStudy', []);
+    p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
+    const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true });
+    expect(preview).toContain('<div class="pc-insert-empty">');
+    expect(preview).toContain('.pc-insert-empty{position:relative;min-height:5rem}');
+    expect(preview.match(/data-pc-insert="/g)).toHaveLength(1);
+  });
+});
+
+describe('block controls are a horizontal strip above the block', () => {
+  it('the toolbar sits above the block, with a horizontal width slider and icon buttons', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
+    // The toolbar is a horizontal strip above the block, absolutely positioned so it
+    // adds no height. Options comes first, then the break toggle, then the width slider.
+    expect(preview).toContain('.pc-wctl{position:absolute;left:0;bottom:100%;');
+    expect(preview).toContain('flex-direction:row');
+    expect(preview).toContain('margin-bottom:0');
+    expect(preview).toContain('pointer-events:none');
+    // When shown, the whole strip takes pointer events, gaps and padding included,
+    // so the mouse can cross from the block to the width slider without the strip
+    // vanishing. When hidden, the strip is inert (pointer-events:none in its base
+    // rule), and no child overrides that.
+    expect(preview).toContain('.pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1;pointer-events:auto}');
+    expect(preview).toContain('.pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}');
+    expect(preview).not.toContain('.pc-block:hover>.pc-wctl .pc-wbar');
+    expect(preview).not.toContain('line-height:1.2;pointer-events:auto}');
+    expect(preview).not.toContain('pc-wctl-right');
+    expect(preview).not.toContain('max-height:100%');
+    const ctl = preview.indexOf('class="pc-wctl"');
+    expect(preview.indexOf('data-pc-open', ctl)).toBeLessThan(preview.indexOf('data-pc-break', ctl));
+    expect(preview.indexOf('data-pc-break', ctl)).toBeLessThan(preview.indexOf('class="pc-wbar"', ctl));
+    // The width slider is horizontal; Break and Options keep their labels as names.
+    expect(preview).not.toContain('pc-wbar vertical');
+    expect(preview).toContain('aria-label="Add break before"');
+    expect(preview).toContain('aria-label="Options"');
+    expect(preview).not.toContain('>Add break before</button>');
+    expect(preview).not.toContain('>Options</button>');
+    // The toolbar is visible at every preview width, so there is no phone media query.
+    expect(preview).not.toContain('@media (max-width:575.98px){.pc-wctl{display:none}}');
+    // The built site has no toolbar and no width slider.
+    const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('pc-wctl');
+    expect(built).not.toContain('pc-wbar');
+  });
+});
+
+describe('unedited-page instructions', () => {
+  const INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
+  it('shows the instructions while the page has no sections, and never once it has content', () => {
+    const p = filledExample();
+    const blank = blankPage('caseStudy', [], 'New case study');
+    p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
+    const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true, instructions: INSTRUCTIONS });
+    expect(preview).toContain('class="pc-instructions"');
+    expect(preview).toContain(INSTRUCTIONS);
+    expect(preview).toContain('>New case study</h1>');
+    expect(preview).toContain('data-pc-insert="0"');
+    // Once the page has a section, the same option renders no instructions block.
+    // (The class name still appears in the inlined preview CSS, so check for the block.)
+    const withSection: PortfolioPageV1 = { ...blank, sections: [{ heading: 'Approach', body: 'Hello', handAdded: true }] };
+    const preview2 = renderPage(p, withSection, {}, { inlineCss: true, editable: true, instructions: INSTRUCTIONS });
+    expect(preview2).not.toContain('class="pc-instructions"');
+    expect(preview2).not.toContain(INSTRUCTIONS);
+    // The built site never has the instructions, even for a blank page.
+    const built = renderPage(p, blank, {}, { instructions: INSTRUCTIONS });
+    expect(built).not.toContain('pc-instructions');
+    expect(built).not.toContain(INSTRUCTIONS);
+    const built2 = text(buildSite(p).files, 'work/untitled/index.html');
+    expect(built2).not.toContain('pc-instructions');
   });
 });
 

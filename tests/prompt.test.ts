@@ -24,6 +24,11 @@ describe('buildPrompt', () => {
   const project = exampleProject();
   const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
 
+  it('tells the AI a case-study title is exactly the project name', () => {
+    const p = buildPrompt(cs, project);
+    expect(p).toContain('"title" and "navLabel" must both be exactly the');
+    expect(p).toContain('project name from the answers, with nothing added');
+  });
   it('fills every placeholder', () => {
     const p = buildPrompt(cs, project);
     expect(p).not.toMatch(/\{\{\w+\}\}/);

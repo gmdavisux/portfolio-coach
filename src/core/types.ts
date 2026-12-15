@@ -11,21 +11,37 @@ export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'c
 export type Width = number;
 
 export const HEADING_LEVELS = [2, 3, 4] as const;
-export type HeadingLevel = (typeof HEADING_LEVELS)[number];
-export const BODY_STYLES = ['normal', 'lead', 'small'] as const;
+/** 'none' hides the heading (its words stay, so picking a level brings it back). */
+export type HeadingLevel = (typeof HEADING_LEVELS)[number] | 'none';
+export const BODY_STYLES = ['none', 'normal', 'lead', 'small'] as const;
+/** 'none' hides the body text (its words stay, so picking a style brings it back). */
 export type BodyStyle = (typeof BODY_STYLES)[number];
 
 export interface Section {
+  /**
+   * Stable id for this block, so a hand-made order survives an AI revise:
+   * the merge matches sections by id and keeps the person's order. Assigned
+   * when the page is first saved (migration), when the AI writes it
+   * (extract keeps an echoed id, or assigns a fresh one), and when a block
+   * is added by hand. Missing on older saves; migration fills it in.
+   */
+  id?: string;
   heading: string | null;
   body: string; // limited Markdown
   /** Optional. Missing means 12 (full). */
   width?: Width;
-  /** Optional. Missing means 2 (H2). The page headline is the only H1. */
+  /** Optional. Missing means 2 (H2). 'none' hides the heading; its words stay, so picking a level brings it back. */
   headingLevel?: HeadingLevel;
-  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. */
+  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. 'none' hides the body text; its words stay. */
   bodyStyle?: BodyStyle;
   /** Optional. True starts a new row at this block even when it would fit beside the one before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the block
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
@@ -52,6 +68,12 @@ export interface ImageSlot {
   alt: string;
   sectionIndex: number;
   optional: boolean;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the image
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 /** Something the user removed from a page by hand. Kept so a revised AI reply cannot bring it back. */
@@ -62,6 +84,12 @@ export type Removal =
 export interface Fact {
   label: string;
   value: string;
+  /**
+   * Added by hand in the preview, not written by the AI. A revised AI reply
+   * never carries it (extract strips it), so the merge can put the fact
+   * back after a revise. Stored only when true.
+   */
+  handAdded?: boolean;
 }
 
 /** The hand-back block the AI returns (```portfolio-page). */
@@ -98,6 +126,22 @@ export interface ImageFile {
   data: Uint8Array;
 }
 
+/** How a case study's photo is cropped on its home-page card. */
+export type CardImageFit = 'cover' | 'contain';
+
+/**
+ * Home-page card display for a case study, set by hand in Page settings.
+ * The AI never writes this, so a revised AI reply leaves it alone.
+ */
+export interface CardSettings {
+  /** Missing means 'cover' (crop to fill the square). 'contain' shows the whole image. */
+  fit?: CardImageFit;
+  /** CSS object-position, e.g. 'center' or 'top'. Missing means 'center'. */
+  position?: string;
+  /** Alt text for the card photo when it is a separate image. Missing means the hero image's alt. */
+  alt?: string;
+}
+
 /** One page as the app keeps it: answers + (optionally) the validated AI content. */
 export interface PageDraft {
   /** Stable id inside the app (not the slug). */
@@ -110,6 +154,8 @@ export interface PageDraft {
   rawReply?: string;
   /** True once the user has changed the AI's copy or layout by hand. */
   manualEdits?: boolean;
+  /** Home-page card display for case studies: a separate card photo plus its crop. Missing means the hero photo, cover, center. */
+  card?: CardSettings;
   /** Images and text blocks the user removed by hand. */
   removed?: Removal[];
   /** Field paths the user changed by hand, e.g. "title", "sections.2.body", "images.hero.alt". */
@@ -143,11 +189,11 @@ export type CornerRadius = (typeof CORNER_RADII)[number];
 
 /**
  * Look of the generated site. Missing on a project means the built-in default
- * (dark header band, orange accent), so older saves render unchanged.
+ * (dark header band, orange primary), so older saves render unchanged.
  */
 export interface SiteStyle {
-  /** Brand color for links, labels, and the accent. */
-  accent: string;
+  /** Brand color for links, buttons, and labels. This is Bootstrap's primary color. */
+  primary: string;
   /** Page background behind the copy. */
   background: string;
   /** Body text color. */

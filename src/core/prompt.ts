@@ -59,7 +59,11 @@ export const OUTPUT_RULES = `Final output rules:
   person's name, the client, or "Case study" in it, and do not use
   "|" in it. Put a short detail line (for example client, project type,
   year) in the optional "subtitle" field instead. The site name is added
-  to the browser tab automatically.`;
+  to the browser tab automatically.
+- For a case study, "title" and "navLabel" must both be exactly the
+  project name from the answers, with nothing added, and "slug" must be
+  that name in lowercase kebab-case. Do not add a descriptive phrase to
+  the title; the description belongs in the body and "metaDescription".`;
 
 export const SCHEMA_TEXT = `Schema reminder (your JSON must include these keys):
 schemaVersion (number, must be 1),
@@ -68,7 +72,8 @@ slug (lowercase kebab-case; use "index" for Home),
 title (the headline alone), metaDescription, navLabel,
 subtitle (optional: one short line shown smaller under the headline),
 includeInNav (boolean),
-sections (array of {heading, body, width}; heading may be null;
+sections (array of {id, heading, body, width}; heading may be null;
+  id is a short tag like "sec-a1b2c3" that identifies the block; keep it,
   width is optional, see "Layout" below),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
@@ -235,6 +240,8 @@ Rules for the revision:
   Keep everything else as it is.
 - Keep each image's "id" the same, so attached photos stay matched. Add
   new images with new ids; remove one only if it no longer fits.
+- Keep each section's "id" the same, so the person's block order stays matched.
+  Add new sections without an "id"; remove one only if it no longer fits.
 - Keep the section order unless the instructions ask otherwise.
 - Return the full page (every field, not just the changes) in the same
   format: exactly one \`\`\`portfolio-page block. Do not ask clarifying

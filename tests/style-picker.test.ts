@@ -4,7 +4,7 @@ import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { headingLevels, maxHeadingLevel } from '../src/core/blocks.ts';
 import { addEdited, changedPaths, displayValue, fieldLabel, mergeRevision } from '../src/core/merge.ts';
-import { setBodyStyle, setHeadingLevel } from '../src/core/edit.ts';
+import { insertSection, setBodyStyle, setHeadingLevel } from '../src/core/edit.ts';
 import { dropRemoved, removeSection } from '../src/core/remove.ts';
 import { buildPrompt, buildRevisePrompt } from '../src/core/prompt.ts';
 import { filledExample } from './helpers.ts';
@@ -36,9 +36,9 @@ describe('heading level and body style', () => {
 
   it('has the same markup in the preview plus editing hooks only, and nothing editable in the export', () => {
     const c = setBodyStyle(setHeadingLevel(base(), 2, 3).page, 2, 'lead').page;
-    const strip = (h: string) => h.replace(/ (data-pc-[a-z]+="[^"]*"|tabindex="0")/g, '');
-    expect(preview(c)).toContain('<h3 class="h5 fw-bold" data-pc-field="heading" data-pc-section="2">Approach</h3>');
-    expect(preview(c)).toContain('<div class="pc-body lead" data-pc-field="body" data-pc-section="2">');
+    const strip = (h: string) => h.replace(/ (data-pc-[a-z-]+="[^"]*"|data-placeholder="[^"]*"|tabindex="0")/g, '');
+    expect(preview(c)).toContain('<h3 class="h5 fw-bold" data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading">Approach</h3>');
+    expect(preview(c)).toContain('<div class="pc-body lead" data-pc-field="body" data-pc-section="2" data-placeholder="Write your text here">');
     expect(exported(c)).not.toMatch(/data-pc-|contenteditable/);
     expect(strip(preview(c))).toContain('<h3 class="h5 fw-bold">Approach</h3>');
   });
@@ -63,11 +63,17 @@ describe('heading level and body style', () => {
     expect(exported(stored)).not.toContain('<h4');
   });
 
-  it('refuses a heading level on a block with no heading, and any style on the intro', () => {
+  it('refuses a heading level or a style on the intro; a level can be set on a heading-less block', () => {
     const c = base();
     expect(setHeadingLevel(c, 0, 3).error).toMatch(/no heading/);
     expect(setBodyStyle(c, 0, 'lead').error).toMatch(/intro/);
     expect(setHeadingLevel(c, 99, 3).error).toMatch(/No such section/);
+    // A block added by hand has no heading words yet; giving it a level is how the
+    // heading is added back, and the empty field shows for typing.
+    const hand = insertSection(c, 2).page;
+    const leveled = setHeadingLevel(hand, 2, 3);
+    expect(leveled.error).toBeUndefined();
+    expect(leveled.page.sections[2]).toMatchObject({ heading: '', headingLevel: 3 });
   });
 
   it('omits the defaults from the saved page', () => {
@@ -100,9 +106,9 @@ describe('reading the optional reply fields', () => {
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.page.sections.some((s) => s.headingLevel || s.bodyStyle)).toBe(false);
     expect(r.warnings).toEqual(expect.arrayContaining([
-      expect.stringContaining('Section 2\'s headingLevel was 1; it should be 2, 3 or 4'),
+      expect.stringContaining('Section 2\'s headingLevel was 1; it should be 2, 3, 4 or "none"'),
       expect.stringContaining('Section 3\'s headingLevel was "huge"'),
-      expect.stringContaining('Section 4\'s bodyStyle was "giant"; it should be "normal", "lead" or "small". Used normal.'),
+      expect.stringContaining('Section 4\'s bodyStyle was "giant"; it should be "normal", "lead", "small" or "none". Used normal.'),
     ]));
   });
 

@@ -65,9 +65,12 @@ describe('break: layout and markup', () => {
     expect(out.indexOf('pc-break"')).toBeGreaterThan(out.indexOf('data-pc-section="1" tabindex'));
     expect(out).toContain('data-pc-break="remove"'); // the toolbar button flips to Remove
     expect(out).toContain('data-pc-break="add"'); // other blocks still offer Add
-    expect(out).toContain('>Add break before</button>');
+    expect(out).toContain('aria-label="Add break before"'); // the toolbar button is an icon; its label is the accessible name
     expect(preview(base())).not.toContain('class="pc-break"');
     expect(out).toContain('.pc-break{'); // the marker's CSS is inline in the Preview only
+    // The marker's bottom margin is the row gap, so the block toolbar hanging above
+    // the block fits between the marker and the row instead of covering Remove break.
+    expect(out).toContain('.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0 2.5rem;');
   });
   it('names an image marker by its id, and says when a break changes nothing', () => {
     const c = add(add(base(), { kind: 'image', imageIndex: 1 }), { kind: 'text', sectionIndex: 3 });
@@ -242,6 +245,8 @@ describe('break: replies and the old New row', () => {
     const p = structuredClone(project);
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
     (cs.content!.sections[2] as { newRow?: boolean }).newRow = true;
+    // Title already the project name, so the title sync (migrate.test.ts) stays out of this test.
+    cs.content!.title = 'Pocket Loop';
     cs.editedFields = ['sections.2.newRow', 'sections.2.body'];
     const m = migrateProject(p).pages.find((d) => d.pageType === 'caseStudy')!;
     expect(JSON.stringify(m.content)).not.toMatch(/newRow|breakBefore/);
