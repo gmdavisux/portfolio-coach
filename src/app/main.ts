@@ -242,7 +242,7 @@ function renderControls(): void {
 }
 
 function controlsHtml(d: PageDraft | undefined): string {
-  if (!d) return `<div class="ctl-head"><div class="ctl-heading"><div class="zone-label">PAGE</div><div class="ctl-name">No page selected</div></div></div>
+  if (!d) return `<div class="ctl-head"><div class="ctl-heading"><div class="ctl-name">No page selected</div></div></div>
     <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings.</p></div>`;
   // Page settings needs a built page, so it falls back to Build with AI; Publish Site
   // is site-wide and always available, built page or not.
@@ -253,7 +253,7 @@ function controlsHtml(d: PageDraft | undefined): string {
   return `
   <div class="ctl-head">
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
-    <div class="ctl-heading"><div class="zone-label">${publish ? 'SITE' : 'PAGE'}</div><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
+    <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
 }
