@@ -6,8 +6,7 @@ branch: fix/craft-floor-p1
 model: ollama/qwen3-coder:30b
 setup: npm ci
 test: npm test
-allowed_paths:
-  - src/app/app.css
+allowed_paths: [src/app/app.css]
 timeout_minutes: 20
 approved_by: gary
 ---
