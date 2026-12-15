@@ -45,6 +45,14 @@ let styleOpen = false;
 interface CheckResult { errors: string[]; warnings: string[]; kept?: boolean; merged?: number }
 const results: Record<string, CheckResult> = {};
 const objectUrls: Record<string, string> = {};
+/** Questions accordion open state per page, for this session only. Unset means
+ *  the default for when the page is first shown: open before it is built,
+ *  closed once it has copy. A successful check closes it; removing the copy
+ *  opens it again. */
+const questionsOpen = new Map<string, boolean>();
+/** The shared work-type setting as it was when a page's answers were unlocked,
+ *  so Cancel Edit can put it back. Keyed by draft id, session only. */
+const workTypeAtUnlock = new Map<string, string>();
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
@@ -53,6 +61,14 @@ const MIN_PREVIEW_H = 420;
 const persist = () => saveProject(project);
 /** Answers are read-only once the AI has written the page, until the user unlocks them. */
 const locked = (d: PageDraft) => !!d.content && !d.answersUnlocked;
+/** Whether the Questions section is expanded for a page. The first time a page
+ *  is shown this settles to its default (open before building, closed after),
+ *  so hand-made copy appearing later does not collapse it unasked. */
+function questionsShown(d: PageDraft): boolean {
+  let open = questionsOpen.get(d.id);
+  if (open === undefined) { open = !d.content; questionsOpen.set(d.id, open); }
+  return open;
+}
 function siteNames(): string[] {
   const home = project.pages.find((p) => p.pageType === 'home');
   return [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
@@ -166,7 +182,7 @@ function render(): void {
         </div>
         <div class="pages-foot"><button data-act="add-case" class="ghost small" data-testid="add-case">+ Add a case study</button></div>
       </nav>
-      <section class="ctl-pane" aria-label="Controls for this page">${controlsHtml(d)}</section>
+      <section class="ctl-pane" aria-label="Page and site controls">${controlsHtml(d)}</section>
     </aside>
     <main class="stage" data-testid="stage">${d ? stageHtml(d) : ''}</main>
   </div>
@@ -226,17 +242,18 @@ function renderControls(): void {
 }
 
 function controlsHtml(d: PageDraft | undefined): string {
-  if (!d) return `<div class="ctl-head"><div class="zone-label">Controls</div></div>
+  if (!d) return `<div class="ctl-head"><div class="ctl-heading"><div class="ctl-name">No page selected</div></div></div>
     <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings.</p></div>`;
   // Page settings needs a built page, so it falls back to Build with AI; Publish Site
   // is site-wide and always available, built page or not.
   const m: Mode = mode === 'settings' && !d.content ? 'build' : mode;
   const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !d.content ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
+  const publish = m === 'publish';
+  const pageCount = project.pages.length;
   return `
   <div class="ctl-head">
-    <div class="zone-label">Controls for this page</div>
-    <div class="who"><strong>${esc(pageName(d))}</strong><small>${PAGE_TYPE_LABEL[d.pageType]}</small></div>
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
+    <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
 }
@@ -267,11 +284,11 @@ function openDrawerTo(t: Target): void {
 
 // ---------- the right side: always the preview ----------
 function stageBar(d: PageDraft | undefined): string {
-  if (!d) return `<span class="stage-title">Preview</span><span class="spacer"></span>${styleButton()}`;
+  if (!d) return `<span class="stage-title">Page</span><span class="spacer"></span>${styleButton()}`;
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title">Preview <small>${esc(pageName(d))} · ${PAGE_TYPE_LABEL[d.pageType]}</small></span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
+  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> <small>· page</small></span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
@@ -291,30 +308,39 @@ function buildPanel(d: PageDraft): string {
   const qs = QUESTIONS[d.pageType];
   const missing = missingRequired(d.pageType, d.answers);
   const res = results[d.id];
+  const isLocked = locked(d);
+  const open = questionsShown(d);
   return `
   <p class="lead">${BUILD_INTRO[d.pageType]}</p>
 
-  <section class="step">
-    <h2><span class="num">1</span> Answer the questions</h2>
-    ${locked(d) ? `<div class="notice lock-note" data-testid="answers-locked">
-      <strong>Answers are locked.</strong> The AI has written this page from them, so they stay put to match it.
-      To change an answer, unlock them, edit, then use <em>Revise with AI</em> below. Changes you made to the page by hand are kept.
-      <div class="row"><button type="button" class="ghost small" data-act="unlock" data-testid="unlock-answers">Unlock answers</button></div></div>` : ''}
+  <section class="step step-questions">
+    <h2 class="acc-head"><span class="num">1</span> Questions <span class="acc-status" data-testid="questions-status">${d.content ? 'Completed' : 'To answer'}</span>
+      <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
+    <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
+    <p class="q-intro">Build a guide for AI to write the page content.</p>
+    ${d.content ? `<div class="notice lock-note" data-testid="answers-notice">
+      <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
+      ${isLocked
+        ? '<button type="button" class="ghost small" data-act="unlock" data-testid="unlock-to-edit">Unlock to Edit</button>'
+        : '<button type="button" class="ghost small" data-act="cancel-edit" data-testid="cancel-edit">Cancel Edit</button>'}</div>
+      <p>If you change an answer, use <em>Revise with AI</em> below. Changes you made to the page by hand are kept.</p>
+    </div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
       <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
       <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
-      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}">
+      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked ? ' disabled' : ''}>
     </label>
-    <form class="questions${locked(d) ? ' locked' : ''}" data-form="${d.id}">
+    <form class="questions" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
           <span class="qtext">${esc(q.text)} <span class="${q.required ? 'req' : 'opt'}">${q.required ? 'Required' : 'Optional'}</span></span>
           ${q.multiline
-            ? `<textarea name="${q.id}" rows="3"${locked(d) ? ' readonly' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
-            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${locked(d) ? ' readonly' : ''} placeholder="${esc(q.placeholder)}">`}
+            ? `<textarea name="${q.id}" rows="3"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
+            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
         </label>`).join('')}
     </form>
+    </div>
   </section>
 
   ${d.content ? reviseStep(d) : `<section class="step">
@@ -704,12 +730,15 @@ function commitContent(page: PortfolioPageV1, d: PageDraft = current()!): void {
   saveEdited(d);
 }
 
-/** Keep the page's name in step after its menu label changes (the case-study name comes from it). */
+/** Keep the page's name in step after its menu label changes (the case-study name comes from it).
+    Only the page in view owns the headings; in Publish Site mode the drawer heading is the
+    page count, which has no data-page-name hook, so it is left alone. */
 function refreshTitles(d: PageDraft): void {
-  const who = app.querySelector('.ctl-head .who strong');
-  if (who) who.textContent = pageName(d);
-  const t = app.querySelector('.stage-title small');
-  if (t) t.textContent = `${pageName(d)} · ${PAGE_TYPE_LABEL[d.pageType]}`;
+  if (d.id !== view) return;
+  const name = app.querySelector('[data-page-name]');
+  if (name) name.textContent = pageName(d);
+  const t = app.querySelector('[data-stage-name]');
+  if (t) t.textContent = pageName(d);
 }
 
 /** Add a text or image block at an insert zone, and keep the page saved. On a page with no
@@ -798,6 +827,7 @@ function saveEdited(d: PageDraft): void {
     pill.className = `pill ${s.cls}`;
     pill.textContent = s.text;
   }
+  refreshTitles(d);
 }
 
 // ---------- click an image or block in Preview ----------
@@ -1242,6 +1272,7 @@ function savePublishFields(): void {
 }
 
 function refreshPromptAndNav(d: PageDraft): void {
+  refreshTitles(d); // the project name typed in the answers names the page
   const stale = app.querySelector('[data-slot=stale]');
   if (stale) stale.innerHTML = staleNotice(d);
   const revise = app.querySelector('[data-slot=revise-bar]');
@@ -1346,6 +1377,7 @@ app.addEventListener('click', async (e) => {
     case 'example': {
       if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
       styleOpen = false;
+      questionsOpen.clear(); workTypeAtUnlock.clear();
       project = migrateProject(exampleProject());
       const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
       cs.rawReply = EXAMPLE_REPLIES.caseStudy;
@@ -1360,6 +1392,7 @@ app.addEventListener('click', async (e) => {
     case 'reset':
       if (!confirm('Delete all answers, pages and images in this browser?')) return;
       styleOpen = false;
+      questionsOpen.clear(); workTypeAtUnlock.clear();
       project = blank();
       images = {};
       await imageDb.clear().catch(() => {});
@@ -1380,6 +1413,7 @@ app.addEventListener('click', async (e) => {
     }
     case 'remove-case':
       if (!d || !confirm(`Remove "${pageName(d)}"? Its answers and copy will be deleted.`)) return;
+      questionsOpen.delete(d.id); workTypeAtUnlock.delete(d.id);
       project.pages = project.pages.filter((p) => p.id !== d.id);
       for (const k of Object.keys(images)) if (k.startsWith(`${d.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
       persist();
@@ -1387,13 +1421,32 @@ app.addEventListener('click', async (e) => {
       mode = 'build';
       render();
       break;
+    case 'toggle-questions':
+      if (!d) return;
+      questionsOpen.set(d.id, !questionsShown(d));
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=questions-toggle]')?.focus();
+      break;
     case 'unlock':
       if (!d) return;
+      workTypeAtUnlock.set(d.id, project.settings.workType ?? '');
       d.answersUnlocked = true;
       persist();
       render();
       app.querySelector<HTMLElement>('[data-form] input, [data-form] textarea')?.focus();
       break;
+    case 'cancel-edit': {
+      if (!d) return;
+      // Back to the answers the page was written from, work type included.
+      if (d.acceptedAnswers) d.answers = { ...d.acceptedAnswers };
+      const wt = workTypeAtUnlock.get(d.id);
+      if (wt !== undefined) { project.settings.workType = wt; workTypeAtUnlock.delete(d.id); }
+      d.answersUnlocked = false;
+      persist();
+      render();
+      app.querySelector<HTMLElement>('[data-testid=unlock-to-edit]')?.focus();
+      break;
+    }
     case 'goto-revise':
       mode = 'build';
       setDrawer(true);
@@ -1440,7 +1493,10 @@ app.addEventListener('click', async (e) => {
         r.page = dropRemoved(fromAi, d.removed);
         if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
           r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
-        const accept = () => { d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false; d.reviseNotes = ''; };
+        const accept = () => {
+          d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false; d.reviseNotes = '';
+          questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id);
+        };
         if (d.content && d.manualEdits && !d.editedFields) {
           // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
           if (!confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
@@ -1469,7 +1525,9 @@ app.addEventListener('click', async (e) => {
     case 'clear-content':
       if (d) {
         d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id]; mode = 'build'; persist(); render();
+        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id];
+        questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);
+        mode = 'build'; persist(); render();
       }
       break;
     case 'zip': {

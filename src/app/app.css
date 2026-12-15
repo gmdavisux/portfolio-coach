@@ -55,9 +55,24 @@ iframe.preview.phone{margin:0 auto}
 input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 
 /* Round 4: locked answers, revise, conflicts */
-.questions.locked input,.questions.locked textarea{background:#f1f3f5;color:#495057;cursor:not-allowed}
-.lock-note{margin-bottom:.8rem}
-.lock-note .row{margin-top:.5rem}
+/* Questions accordion: header with status and a Hide/Show toggle */
+.step h2.acc-head{display:flex;align-items:center;gap:.45rem;margin:0}
+.acc-head .num{margin-right:0;flex:none}
+.acc-status{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.acc-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:.45rem;background:transparent;border:0;color:#495057;font-weight:600;padding:.25rem .3rem}
+.acc-toggle:hover{color:var(--primary)}
+.acc-toggle .chev{width:.5rem;height:.5rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-135deg);transition:transform .12s}
+.acc-toggle[aria-expanded=false] .chev{transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.acc-toggle .chev{transition:none}}
+.acc-body{margin-top:.6rem}
+.acc-body[hidden]{display:none}
+.q-intro{margin:0}
+.step-questions .qtext{font-weight:600}
+.step-questions input:disabled,.step-questions textarea:disabled{background:#f1f3f5;color:#495057;cursor:not-allowed}
+.lock-note{margin:.6rem 0 .8rem;padding:.8rem .9rem;border-radius:8px;background:#fff3bf}
+.lock-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.lock-note p{margin:.5rem 0 0}
+.lock-note button{background:#fff;flex:none}
 .notice.stale{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.6rem 0;background:#fff4e6}
 .revise-slot{display:contents}
 .revise-bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;padding:.2rem .5rem;border:1px solid #dee2e6;border-radius:6px;background:#f8f9fa;font-size:.88rem}
@@ -130,7 +145,7 @@ body{overflow:hidden}
 .subbar-left{flex:none;display:flex;align-items:center;padding:0 .6rem;border-right:1px solid var(--line);background:#fafbfc}
 .subbar-right{flex:1;min-width:0;display:flex;align-items:center;gap:.5rem;padding:.35rem .9rem;flex-wrap:wrap}
 .stage-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.stage-title small{color:var(--muted);font-weight:500;margin-left:.35rem}
+.stage-title small{color:var(--muted);font-weight:500}
 .subbar .spacer{flex:1}
 .btn-group{display:inline-flex}
 .btn-group button{border-radius:0}
@@ -157,10 +172,9 @@ body{overflow:hidden}
 .pages-foot{flex:none;padding:.35rem .9rem .55rem;border-top:1px solid var(--line)}
 .ctl-pane{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .ctl-head{flex:none;padding:.65rem 1rem .6rem;background:#fff;border-bottom:1px solid var(--line)}
-.ctl-head .who{display:flex;align-items:baseline;gap:.5rem;margin-top:.1rem}
-.ctl-head .who strong{font-size:1.1rem}
-.ctl-head .who small{color:var(--muted)}
-.seg{display:flex;background:#e9ecef;border-radius:8px;padding:3px;gap:3px;margin-top:.55rem}
+.ctl-heading{margin-top:.7rem}
+.ctl-name{font-size:1.5rem;font-weight:700;line-height:1.15;margin-top:.1rem;overflow-wrap:anywhere}
+.seg{display:flex;background:#e9ecef;border-radius:8px;padding:3px;gap:3px}
 .seg button{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);border-radius:6px;padding:.4rem .2rem;font-size:.92rem;font-weight:600;white-space:nowrap}
 .seg button[aria-pressed=true]{background:#fff;color:var(--primary);box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .seg button:disabled{opacity:.5;cursor:not-allowed}

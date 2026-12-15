@@ -1,6 +1,7 @@
 // Headless smoke test of the BUILT app (run `npm run build` first).
 // Flow: fill answers -> copy prompt -> Page settings is off before a reply -> bad reply (friendly errors)
-// -> good reply -> the "Pages & controls" drawer opens and closes (button, Escape, reload) -> replace an
+// -> good reply -> Questions collapse as COMPLETED (Show, Unlock to Edit, Cancel Edit) -> the
+// "Pages & controls" drawer opens and closes (button, Escape, reload) -> replace an
 // image in Page settings -> edit text and set widths in the Preview -> Page settings shows the same
 // edits -> each Page settings control works -> download zip from Publish Site in the drawer and check the built
 // HTML -> reload keeps the edits -> revise with AI merges -> Options panel opens the drawer at its block.
@@ -78,6 +79,12 @@ try {
     await page.getByTestId('mode-publish').click();
     await page.getByTestId('zip').waitFor();
   }
+  /** Expand the Questions section if it is collapsed (Build with AI showing). */
+  async function showQuestions() {
+    const toggle = page.getByTestId('questions-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    await page.getByTestId('questions-body').waitFor();
+  }
   type Stored = { title: string; metaDescription: string; navLabel?: string; includeInNav?: boolean; slug: string;
     sections: { id?: string; heading?: string | null; body: string; width?: number; headingLevel?: number | 'none'; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
     images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
@@ -96,6 +103,10 @@ try {
   // Case study: answers -> prompt
   await page.getByTestId('nav-caseStudy').click();
   assert(await page.getByText('Answer the required questions first').isVisible(), 'prompt is gated on required answers');
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions start as TO ANSWER');
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions start expanded');
+  assert((await page.getByTestId('questions-toggle').innerText()).includes('Hide'), 'the toggle offers Hide while expanded');
+  assert(await page.getByTestId('questions-body').isVisible(), 'the questions body is shown before building');
   await fill('home');
   await fill('caseStudy');
   const prompt = await page.getByTestId('prompt').inputValue();
@@ -121,16 +132,28 @@ try {
   assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build with AI is shown first');
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings is off before a preview exists');
   assert(!(await page.getByTestId('mode-publish').isDisabled()), 'Publish Site is on before a preview exists');
+  // Heading scheme: seg bar first in the ctl head, then PAGE over the page name;
+  // the header bar reads "{name} \u00b7 page".
+  assert(await page.evaluate(() => document.querySelector('.ctl-head')?.firstElementChild?.classList.contains('seg')), 'the button bar is at the top of the page section');
+  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'PAGE', 'the heading label says PAGE');
+  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading shows the page name below PAGE');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar reads "{name} \u00b7 page"');
   await publishMode();
+  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'SITE', 'Publish Site heading label says SITE');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
   assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview');
   assert((await page.getByTestId('nav-publish').count()) === 0 && (await page.getByTestId('back-to-preview').count()) === 0, 'no Download or publish button or Back button remains');
   await page.getByTestId('nav-home').click();
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the SITE page count is not clobbered by switching pages');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home \u00b7 page', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await page.getByTestId('nav-caseStudy').click();
   await buildMode();
+  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'PAGE' && (await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build with AI the heading is PAGE over the page name');
   // An unedited page shows its shell in the preview (header, instructions, one insert zone).
   const preview0 = page.frameLocator('[data-testid=preview]');
   await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
@@ -158,10 +181,42 @@ try {
   assert(!(await page.getByTestId('mode-settings').isDisabled()), 'Page settings is on');
   await page.frameLocator('[data-testid=preview]').getByRole('heading', { level: 1 }).waitFor();
   step('the sample reply validates, the preview appears on the right, and Page settings turns on');
-  await page.getByTestId('answers-locked').waitFor();
-  assert(await page.locator('[data-form] [name=projectName]').getAttribute('readonly') !== null, 'answers are read-only once the page is built');
+  // Questions progression: building collapses the section as COMPLETED; Show
+  // reveals locked answers; Unlock to Edit enables them; Cancel Edit reverts.
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'COMPLETED', 'questions read COMPLETED once the page is built');
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'false', 'building collapses the questions section');
+  assert((await page.getByTestId('questions-toggle').innerText()).includes('Show'), 'the toggle offers Show while collapsed');
+  assert(!(await page.getByTestId('questions-body').isVisible()), 'the questions body is hidden after building');
+  await showQuestions();
+  assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'showing the questions reveals the locked notice');
+  assert(await page.locator('[data-form] [name=projectName]').isDisabled(), 'answers are disabled once the page is built');
+  assert(await page.getByTestId('work-type').isDisabled(), 'the kind-of-work field locks with the answers');
+  const outcomeBefore = await page.locator('[data-form] [name=outcome]').inputValue();
+  const workTypeBefore = await page.getByTestId('work-type').inputValue();
+  await page.getByTestId('unlock-to-edit').click();
+  assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are unlocked'), 'unlocking flips the notice to unlocked');
+  assert(await page.getByTestId('cancel-edit').isVisible(), 'unlocking swaps the button to Cancel Edit');
+  assert(await page.locator('[data-form] [name=outcome]').isEnabled(), 'unlocking makes the answers editable');
+  assert(await page.getByTestId('work-type').isEnabled(), 'unlocking makes the kind-of-work field editable');
+  await page.locator('[data-form] [name=outcome]').fill(outcomeBefore + ' Cancelled edit.');
+  await page.getByTestId('work-type').fill('Something else entirely');
+  await page.getByTestId('cancel-edit').click();
+  assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'Cancel Edit locks the answers again');
+  assert((await page.locator('[data-form] [name=outcome]').inputValue()) === outcomeBefore, 'Cancel Edit reverts the answer');
+  assert((await page.getByTestId('work-type').inputValue()) === workTypeBefore, 'Cancel Edit reverts the kind of work');
+  assert(await page.locator('[data-form] [name=outcome]').isDisabled(), 'answers are disabled again after Cancel Edit');
+  assert((await page.getByTestId('stale').count()) === 0, 'no out-of-date notice after Cancel Edit reverts the change');
+  await page.screenshot({ path: join(ART, '1b-questions-locked.png') });
+  await page.getByTestId('questions-toggle').click();
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'false', 'Hide collapses the questions section by hand');
+  assert(!(await page.getByTestId('questions-body').isVisible()), 'the questions body hides again');
   assert(await page.getByTestId('revise-prompt').isVisible(), 'step 2 becomes Revise with AI');
-  step('answers lock after the reply is accepted; Revise with AI replaces step 2');
+  // Each page remembers its own open/closed state for the session.
+  await page.getByTestId('nav-home').click();
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'the unbuilt home page questions stay expanded');
+  await page.getByTestId('nav-caseStudy').click();
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'false', 'the case study questions stay collapsed after switching away and back');
+  step('questions collapse as COMPLETED after building; Show reveals locked answers; Unlock to Edit and Cancel Edit round-trip');
 
   // The drawer: toggle by keyboard, label and arrows, Escape, remembered across a reload
   const toggle = page.getByTestId('drawer-toggle');
@@ -599,9 +654,10 @@ try {
 
   // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
   await buildMode();
-  await page.getByTestId('answers-locked').waitFor();
-  await page.getByTestId('unlock-answers').click();
-  assert(await page.locator('[data-form] [name=outcome]').getAttribute('readonly') === null, 'unlocking makes the answers editable');
+  await showQuestions();
+  assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'answers are locked before the revise');
+  await page.getByTestId('unlock-to-edit').click();
+  assert(await page.locator('[data-form] [name=outcome]').isEnabled(), 'unlocking makes the answers editable');
   const outcomeField = page.locator('[data-form] [name=outcome]');
   const oldOutcome = await outcomeField.inputValue();
   await outcomeField.fill(oldOutcome + ' It now ships in two colors.');
@@ -650,7 +706,10 @@ try {
   await titleConflict.getByRole('button', { name: "Use AI's" }).click();
   await page.getByTestId('keep-all').click();
   assert((await page.getByTestId('conflicts').count()) === 0, 'review list closes once everything is decided');
-  assert(await page.getByTestId('answers-locked').isVisible(), 'answers lock again after accepting the revision');
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'false', 'accepting the revision collapses the questions again');
+  await showQuestions();
+  assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'answers lock again after accepting the revision');
+  assert(await page.locator('[data-form] [name=outcome]').isDisabled(), 'answers are disabled again after accepting the revision');
   cs = await saved();
   assert(cs.title === 'Pocket Loop: revised by AI', 'taking the AI\'s value for one field applies it');
   assert(cs.sections[1].heading === 'Why it mattered', 'keep mine: the hand-edited heading survived');
@@ -1179,6 +1238,8 @@ try {
   });
   await openDrawer();
   assert((await page.getByTestId('drawer').locator('.pname', { hasText: 'Acme Redesign' }).count()) === 1, 'setting the title renames the page in the sidebar menu list');
+  assert((await page.locator('.ctl-name').innerText()) === 'Acme Redesign', 'setting the title renames the drawer heading live');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Acme Redesign \u00b7 page', 'setting the title renames the header bar live');
   step('a title typed on a new case study renames it in the menu and its web address');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
