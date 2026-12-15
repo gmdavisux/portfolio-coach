@@ -1,6 +1,6 @@
 ---
 id: craft-floor-p1-001
-repo: portfolio-coach
+repo: ~/Sites/portfolio-coach
 base: main
 branch: fix/craft-floor-p1
 model: ollama/qwen3-coder:30b
