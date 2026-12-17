@@ -1,6 +1,6 @@
 import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
-import { extractHandback } from '../core/extract.ts';
+import { extractHandback, looksLikeReply } from '../core/extract.ts';
 import { buildSite, cardImageIndex, renderPage } from '../core/render.ts';
 import { makeZip } from '../core/zip.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
@@ -142,10 +142,11 @@ let drawnKey = '';
 function render(): void {
   panel.close(false);
   const d = current();
-  // Page settings needs a built page, so on a page without one it falls back to
-  // Build with AI (checking its first reply lands on the result, not settings).
+  // Page settings needs a built page, except a case study, which can open it
+  // unbuilt to be removed. Other pages without content fall back to Build with
+  // AI (checking a first reply lands on the result, not settings).
   // Publish Site is site-wide and is never forced away.
-  if (d && !d.content && mode === 'settings') mode = 'build';
+  if (d && !d.content && d.pageType !== 'caseStudy' && mode === 'settings') mode = 'build';
   const key = `${view}|${mode}`;
   const keep = key === drawnKey;
   const ctlTop = keep ? app.querySelector('.ctl-scroll')?.scrollTop ?? 0 : 0;
@@ -236,7 +237,7 @@ function renderControls(): void {
   const pane = app.querySelector('.ctl-pane');
   if (!pane) return;
   const d = current();
-  if (d && !d.content && mode === 'settings') mode = 'build';
+  if (d && !d.content && d.pageType !== 'caseStudy' && mode === 'settings') mode = 'build';
   drawnKey = `${view}|${mode}`;
   pane.innerHTML = controlsHtml(d);
 }
@@ -244,10 +245,12 @@ function renderControls(): void {
 function controlsHtml(d: PageDraft | undefined): string {
   if (!d) return `<div class="ctl-head"><div class="ctl-heading"><div class="ctl-name">No page selected</div></div></div>
     <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings.</p></div>`;
-  // Page settings needs a built page, so it falls back to Build with AI; Publish Site
-  // is site-wide and always available, built page or not.
-  const m: Mode = mode === 'settings' && !d.content ? 'build' : mode;
-  const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !d.content ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
+  // Page settings needs a built page, except a case study (removable unbuilt),
+  // so other unbuilt pages fall back to Build with AI; Publish Site is
+  // site-wide and always available, built page or not.
+  const canSettings = !!d.content || d.pageType === 'caseStudy';
+  const m: Mode = mode === 'settings' && !canSettings ? 'build' : mode;
+  const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !canSettings ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
   const publish = m === 'publish';
   const pageCount = project.pages.length;
   return `
@@ -255,12 +258,23 @@ function controlsHtml(d: PageDraft | undefined): string {
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
     <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
   </div>
-  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' && d.content ? settingsPanel(d, d.content) : buildPanel(d)}</div>`;
+  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>`;
 }
 
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
   return `${staleNotice(d)}
-  ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}`;
+  ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}
+  ${d.pageType === 'caseStudy' ? removeCaseButton() : ''}`;
+}
+
+/** Page settings for a case study with no copy yet: nothing to set, but it can be removed. */
+function unbuiltSettingsPanel(): string {
+  return `<p class="lead">Page settings appear here once this case study is built. Until then, answer the questions in Build with AI.</p>
+  ${removeCaseButton()}`;
+}
+
+function removeCaseButton(): string {
+  return `<div class="settings-danger"><button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button></div>`;
 }
 
 /** Open the drawer on Page settings, at one block's extra settings (the block's Options button). */
@@ -328,8 +342,8 @@ function buildPanel(d: PageDraft): string {
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
       <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
-      <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
       <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked ? ' disabled' : ''}>
+      <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
     </label>
     <form class="questions" data-form="${d.id}">
       ${qs.map((q) => `
@@ -338,6 +352,7 @@ function buildPanel(d: PageDraft): string {
           ${q.multiline
             ? `<textarea name="${q.id}" rows="3"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
             : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
+          ${q.help ? `<span class="qhelp">${esc(q.help)}</span>` : ''}
         </label>`).join('')}
     </form>
     </div>
@@ -345,27 +360,25 @@ function buildPanel(d: PageDraft): string {
 
   ${d.content ? reviseStep(d) : `<section class="step">
     <h2><span class="num">2</span> Copy the prompt into any AI</h2>
-    <p>Paste it into ChatGPT, Grok, Claude, or any chat AI. It may ask up to three questions first; answer them in that chat.</p>
+    <p>Paste it into ChatGPT, Claude, Gemini, or any chat AI. It may ask up to three clarifying questions first; answer them in that chat.</p>
     <div data-slot="prompt">${promptBlock(d, missing.map((q) => q.label))}</div>
   </section>`}
 
   <section class="step">
     <h2><span class="num">3</span> ${d.content ? 'Paste the revised reply here' : "Paste the AI's reply here"}</h2>
-    <p>Paste the whole reply (chatter is fine). The app finds the <code>portfolio-page</code> block and checks it.
-    ${d.content ? 'Anything you changed by hand stays as you left it; everything else is updated from the reply. If the AI also changed something you edited, you get to choose.' : ''}</p>
+    <p>${d.content
+      ? 'Paste the whole reply (chatter is fine). The app updates the page automatically. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
+      : 'Paste the whole reply (chatter is fine). The app builds the page automatically.'}</p>
     ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">You edited this page by hand before this version of the app tracked edits. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
-    <textarea data-reply="${d.id}" rows="8" placeholder="Paste the AI's reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
-    <div class="row">
-      <button data-act="check" data-testid="check">${d.content ? 'Check reply and update page' : 'Check reply and build page'}</button>
-      ${d.content ? '<button data-act="clear-content" class="ghost">Remove page copy</button>' : ''}
-    </div>
+    <textarea data-reply="${d.id}" rows="5" placeholder="Paste the AI's reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
+    <p class="reply-hint" data-testid="reply-hint" hidden>That doesn't look like an AI reply yet. Paste the whole reply, including the portfolio-page block.</p>
+    ${d.content ? '<div class="row"><button data-act="clear-content" data-testid="clear-content" class="ghost">Remove page copy</button></div>' : ''}
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
     ${d.content ? '<div class="row"><button type="button" class="ghost small" data-mode="settings" data-testid="open-settings">Page settings: menu, web address, photos &rarr;</button></div>' : ''}
     ${d.content ? aiNotes(d) : ''}
   </section>
-
-  ${d.pageType === 'caseStudy' ? '<p><button data-act="remove-case" class="danger ghost">Remove this case study</button></p>' : ''}`;
+`;
 }
 
 /** Shown when answers changed after the page was written. */
@@ -380,14 +393,11 @@ function staleNotice(d: PageDraft, withButton = true): string {
 function reviseStep(d: PageDraft): string {
   return `<section class="step" id="revise">
     <h2><span class="num">2</span> Revise with AI</h2>
-    <p>Want the AI to improve this page or catch up with changed answers? Say what you want (optional), copy the prompt, and paste it into the same chat or a new one.
-    It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.</p>
-    <label class="q"><span class="qtext">What should change? <span class="opt">Optional</span></span>
-      <textarea data-revise-notes rows="3" data-testid="revise-notes" placeholder="For example: make the intro shorter, or mention the patent.">${esc(d.reviseNotes ?? '')}</textarea></label>
-    <textarea readonly rows="10" class="prompt" data-testid="revise-prompt" id="revise-prompt">${esc(buildRevisePrompt(d, project))}</textarea>
-    <div class="row"><button data-act="copy" data-copy-from="#revise-prompt" data-testid="copy-revise">Copy revise prompt</button><span class="copied" aria-live="polite"></span></div>
-    <details class="orig"><summary>The original prompt (starts the page from scratch)</summary>
-      <div data-slot="prompt">${promptBlock(d, missingRequired(d.pageType, d.answers).map((q) => q.label))}</div></details>
+    <p>Want the AI to improve this page or catch up with changed answers? Copy the prompt and paste it into the same chat or a new one.
+    It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.
+    To steer it, unlock the answers above and edit the last question.</p>
+    ${promptPreview(buildRevisePrompt(d, project), 'revise-prompt', 'copy-revise', 'revise-prompt')}
+    <div data-slot="orig-prompt">${origPromptRow(d)}</div>
   </section>`;
 }
 
@@ -418,8 +428,32 @@ function promptBlock(d: PageDraft, missing: string[]): string {
   if (missing.length) {
     return `<div class="notice">Answer the required questions first: ${missing.map(esc).join(', ')}.</div>`;
   }
-  return `<textarea readonly rows="10" class="prompt" data-testid="prompt">${esc(buildPrompt(d, project))}</textarea>
-    <div class="row"><button data-act="copy" data-testid="copy">Copy prompt</button><span class="copied" aria-live="polite"></span></div>`;
+  return promptPreview(buildPrompt(d, project), 'prompt', 'copy');
+}
+
+/** The prompt as a faded, clipped preview: Copy bottom-left, Show more
+ *  bottom-right expands to the full read-only text. The textarea always holds
+ *  the whole prompt, so Copy and live answer edits work in either state. */
+function promptPreview(text: string, testid: string, copyTestid: string, id = ''): string {
+  return `<div class="prompt-box" data-prompt-box>
+    <textarea readonly class="prompt" data-testid="${testid}"${id ? ` id="${id}"` : ''} aria-label="Prompt to copy into your AI">${esc(text)}</textarea>
+    <div class="prompt-bar">
+      <button type="button" data-act="copy" data-testid="${copyTestid}">Copy</button>
+      <span class="copied" aria-live="polite"></span>
+      <button type="button" class="prompt-more" data-act="toggle-prompt" data-testid="${testid}-more" aria-expanded="false">Show more <span class="chev" aria-hidden="true"></span></button>
+    </div>
+  </div>`;
+}
+
+/** Quiet way back to the from-scratch prompt in the built state. Pasting its
+ *  reply regenerates the AI copy while the merge keeps hand work, unlike
+ *  Remove page copy, which deletes hand work too. */
+function origPromptRow(d: PageDraft): string {
+  const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
+  if (missing.length) {
+    return `<p class="orig-note">Answer the required questions first to copy the original prompt: ${missing.map(esc).join(', ')}.</p>`;
+  }
+  return `<div class="row orig-row"><button type="button" class="ghost small" data-act="copy-original" data-testid="copy-original">Copy the original prompt (starts the page from scratch)</button><span class="copied" aria-live="polite"></span></div>`;
 }
 
 function resultBlock(r: CheckResult): string {
@@ -1220,11 +1254,6 @@ app.addEventListener('input', (e) => {
   } else if (el.dataset.reply && d) {
     d.rawReply = el.value;
     persist();
-  } else if (el.dataset.reviseNotes !== undefined && d?.content) {
-    d.reviseNotes = el.value;
-    persist();
-    const ta = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
-    if (ta) ta.value = buildRevisePrompt(d, project);
   } else if (el.dataset.edit && d?.content && el.type !== 'checkbox') {
     const err = applyEditKey(d, el.dataset.edit, el.value);
     const out = app.querySelector<HTMLElement>(`[data-err-for="${el.dataset.edit}"]`);
@@ -1282,6 +1311,8 @@ function refreshPromptAndNav(d: PageDraft): void {
   }
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
+  const orig = app.querySelector('[data-slot=orig-prompt]');
+  if (orig && d.content) orig.innerHTML = origPromptRow(d);
   const slot = app.querySelector('[data-slot=prompt]');
   const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
   if (slot) {
@@ -1312,6 +1343,102 @@ app.addEventListener('keydown', (e) => {
     setDrawer(false, true);
   }
 });
+
+
+/** Copy text, with the Copied feedback. On clipboard failure, reveal and
+ *  select the prompt text (or a temporary field) for copying by hand. */
+async function copyText(text: string, feedback: Element | null, ta?: HTMLTextAreaElement): Promise<void> {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    let field = ta;
+    if (!field) {
+      field = document.createElement('textarea');
+      field.value = text;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+    } else {
+      const box = field.closest('[data-prompt-box]');
+      if (box && !box.classList.contains('open')) {
+        box.classList.add('open');
+        const more = box.querySelector<HTMLElement>('[data-act=toggle-prompt]');
+        if (more) {
+          more.setAttribute('aria-expanded', 'true');
+          more.innerHTML = 'Show less <span class="chev" aria-hidden="true"></span>';
+        }
+      }
+    }
+    field.select();
+    ok = document.execCommand('copy');
+    if (!ta) field.remove();
+  }
+  if (feedback) feedback.textContent = ok ? 'Copied! Now paste it into your AI.' : 'Select the text and copy it by hand.';
+}
+
+/** Pasting a reply checks it, once the paste has landed in the box. A paste
+ *  with no portfolio-page block only earns a hint; nothing is checked or lost. */
+function scheduleReplyCheck(el: HTMLTextAreaElement): void {
+  const d = current();
+  if (!d) return;
+  setTimeout(() => {
+    if (!el.isConnected || current()?.id !== d.id) return;
+    if (looksLikeReply(el.value)) checkReply(d);
+    else {
+      const hint = app.querySelector<HTMLElement>('[data-testid=reply-hint]');
+      if (hint) hint.hidden = false;
+    }
+  }, 0);
+}
+
+app.addEventListener('paste', (e) => {
+  const el = e.target as HTMLElement;
+  if (el instanceof HTMLTextAreaElement && el.dataset.reply) scheduleReplyCheck(el);
+});
+app.addEventListener('drop', (e) => {
+  const el = e.target as HTMLElement;
+  if (el instanceof HTMLTextAreaElement && el.dataset.reply && e.dataTransfer?.getData('text')) scheduleReplyCheck(el);
+});
+
+/** Check the pasted reply and build or update the page. Fired by paste, not a button. */
+function checkReply(d: PageDraft): void {
+  const reply = app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value;
+  d.rawReply = reply;
+  const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
+  const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
+  results[d.id] = { errors: r.ok ? [] : r.errors, warnings: r.warnings };
+  if (r.ok) {
+    const fromAi = r.page;
+    r.page = dropRemoved(fromAi, d.removed);
+    if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
+      r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
+    const accept = () => {
+      d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false;
+      questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id);
+    };
+    if (d.content && d.manualEdits && !d.editedFields) {
+      // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
+      if (!confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
+        results[d.id] = { errors: [], warnings: [], kept: true };
+      } else {
+        d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+      }
+    } else if (d.content) {
+      const m = mergeRevision(d.content, r.page, d.editedFields ?? []);
+      d.content = m.page;
+      d.editedFields = m.edited;
+      d.conflicts = m.conflicts;
+      d.manualEdits = m.edited.length > 0;
+      if (m.dropped.length)
+        r.warnings.push(`The new reply no longer has ${m.dropped.length === 1 ? 'a part' : 'some parts'} you had edited (${m.dropped.map((x) => x.label).join('; ')}), so ${m.dropped.length === 1 ? 'that edit was' : 'those edits were'} dropped.`);
+      results[d.id] = { errors: [], warnings: r.warnings, merged: m.edited.length };
+      accept();
+    } else {
+      d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+    }
+}
+persist();
+render();
+}
 
 app.addEventListener('click', async (e) => {
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
@@ -1345,7 +1472,7 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (el.dataset.mode) {
-    if (el.dataset.mode === 'settings' && !current()?.content) return;
+    if (el.dataset.mode === 'settings') { const c = current(); if (!c?.content && c?.pageType !== 'caseStudy') return; }
     mode = el.dataset.mode as Mode;
     renderControls();
     app.querySelector<HTMLElement>(`[data-mode="${mode}"]`)?.focus();
@@ -1452,7 +1579,7 @@ app.addEventListener('click', async (e) => {
       setDrawer(true);
       renderControls();
       document.getElementById('revise')?.scrollIntoView();
-      app.querySelector<HTMLElement>('[data-revise-notes]')?.focus();
+      app.querySelector<HTMLElement>('[data-testid=copy-revise]')?.focus();
       break;
     case 'keep-all':
       if (d) { d.conflicts = []; persist(); render(); }
@@ -1470,60 +1597,28 @@ app.addEventListener('click', async (e) => {
         render();
       }
       break;
-    case 'copy': {
-      const ta = (el.dataset.copyFrom ? app.querySelector<HTMLTextAreaElement>(el.dataset.copyFrom) : null)
-        ?? el.closest('section, details')!.querySelector<HTMLTextAreaElement>('textarea.prompt')!;
-      let ok = false;
-      try { await navigator.clipboard.writeText(ta.value); ok = true; } catch {
-        ta.select();
-        ok = document.execCommand('copy');
-      }
-      el.parentElement!.querySelector('.copied')!.textContent = ok ? 'Copied! Now paste it into your AI.' : 'Select the text and copy it by hand.';
+    case 'toggle-prompt': {
+      const box = el.closest('[data-prompt-box]');
+      if (!box) return;
+      const open = box.classList.toggle('open');
+      el.setAttribute('aria-expanded', String(open));
+      el.innerHTML = `${open ? 'Show less' : 'Show more'} <span class="chev" aria-hidden="true"></span>`;
       break;
     }
-    case 'check': {
+    case 'copy': {
+      const box = el.closest('[data-prompt-box]');
+      const ta = box?.querySelector<HTMLTextAreaElement>('textarea.prompt');
+      if (!ta) return;
+      await copyText(ta.value, el.parentElement!.querySelector('.copied'), ta);
+      break;
+    }
+    case 'copy-original': {
       if (!d) return;
-      const reply = app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value;
-      d.rawReply = reply;
-      const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
-      const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
-      results[d.id] = { errors: r.ok ? [] : r.errors, warnings: r.warnings };
-      if (r.ok) {
-        const fromAi = r.page;
-        r.page = dropRemoved(fromAi, d.removed);
-        if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
-          r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
-        const accept = () => {
-          d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false; d.reviseNotes = '';
-          questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id);
-        };
-        if (d.content && d.manualEdits && !d.editedFields) {
-          // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
-          if (!confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
-            results[d.id] = { errors: [], warnings: [], kept: true };
-          } else {
-            d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
-          }
-        } else if (d.content) {
-          const m = mergeRevision(d.content, r.page, d.editedFields ?? []);
-          d.content = m.page;
-          d.editedFields = m.edited;
-          d.conflicts = m.conflicts;
-          d.manualEdits = m.edited.length > 0;
-          if (m.dropped.length)
-            r.warnings.push(`The new reply no longer has ${m.dropped.length === 1 ? 'a part' : 'some parts'} you had edited (${m.dropped.map((x) => x.label).join('; ')}), so ${m.dropped.length === 1 ? 'that edit was' : 'those edits were'} dropped.`);
-          results[d.id] = { errors: [], warnings: r.warnings, merged: m.edited.length };
-          accept();
-        } else {
-          d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
-        }
-      }
-      persist();
-      render();
+      await copyText(buildPrompt(d, project), el.parentElement!.querySelector('.copied'));
       break;
     }
     case 'clear-content':
-      if (d) {
+      if (d && confirm("Remove this page's copy? Hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) {
         d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
         d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id];
         questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);

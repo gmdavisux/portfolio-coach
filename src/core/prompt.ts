@@ -191,7 +191,8 @@ function removedLines(removed: Removal[] = []): string {
 
 /**
  * Follow-up prompt for "Revise with AI": the page as it is now (including hand edits), what
- * changed in the answers, the user's instructions, and a rule to keep hand-edited fields.
+ * changed in the answers (the steering guidance is one of the answers), and a rule to
+ * keep hand-edited fields.
  */
 export function buildRevisePrompt(page: PageDraft, project: SiteProject): string {
   if (!page.content) throw new Error('Nothing to revise yet.');
@@ -199,7 +200,6 @@ export function buildRevisePrompt(page: PageDraft, project: SiteProject): string
   const c = page.content;
   const edited = (page.editedFields ?? []).filter((x) => x);
   const changes = changedAnswers(page);
-  const notes = (page.reviseNotes ?? '').trim();
   const show = (v: string) => (v ? v : NOT_PROVIDED);
   return fill(`${INTRO}
 
@@ -219,7 +219,7 @@ Current page (JSON):
 
 Fields the person edited by hand:
 {{editedBlock}}
-Keep these exactly as they are unless the instructions below ask you to
+Keep these exactly as they are unless a changed answer asks you to
 change them.
 
 Parts the person removed by hand:
@@ -232,17 +232,14 @@ Answers that changed since this version:
 All answers for this page (current):
 {{answersBlock}}
 
-Instructions from the person:
-{{notes}}
-
 Rules for the revision:
-- Change only what the changed answers or the instructions call for.
-  Keep everything else as it is.
+- Change only what the changed answers call for, following the
+  guidance answer if there is one. Keep everything else as it is.
 - Keep each image's "id" the same, so attached photos stay matched. Add
   new images with new ids; remove one only if it no longer fits.
 - Keep each section's "id" the same, so the person's block order stays matched.
   Add new sections without an "id"; remove one only if it no longer fits.
-- Keep the section order unless the instructions ask otherwise.
+- Keep the section order unless a changed answer asks otherwise.
 - Return the full page (every field, not just the changes) in the same
   format: exactly one \`\`\`portfolio-page block. Do not ask clarifying
   questions; list anything missing in "openQuestions".
@@ -257,6 +254,5 @@ ${SCHEMA_TEXT}`, {
     removedBlock: removedLines(page.removed),
     changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',
     answersBlock: answersBlock(page),
-    notes: notes || 'None. Update the page to reflect the changed answers.',
   });
 }

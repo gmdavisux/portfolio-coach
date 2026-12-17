@@ -48,3 +48,36 @@ describe('migrateProject syncs a case-study title to its project name', () => {
     expect(caseStudy(m).content!.title).toBe('Pocket Loop: a retractable test-lead organizer');
   });
 });
+
+describe('migrateProject moves reviseNotes into the steering answer', () => {
+  it('moves a saved note into answers.steering and clears reviseNotes', () => {
+    const p = filledExample();
+    const cs = caseStudy(p);
+    cs.reviseNotes = 'Mention the two colors.';
+    cs.acceptedAnswers = { ...cs.answers };
+    const m = migrateProject(p);
+    const out = caseStudy(m);
+    expect(out.answers.steering).toBe('Mention the two colors.');
+    expect(out.reviseNotes).toBeUndefined();
+    // Pending guidance, not a changed answer: no out-of-date notice on load.
+    expect(out.acceptedAnswers!.steering).toBe('Mention the two colors.');
+  });
+  it('keeps an existing steering answer and appends the note', () => {
+    const p = filledExample();
+    const cs = caseStudy(p);
+    cs.answers = { ...cs.answers, steering: 'Plain language.' };
+    cs.reviseNotes = 'Mention the two colors.';
+    const out = caseStudy(migrateProject(p));
+    expect(out.answers.steering).toBe('Plain language.\nMention the two colors.');
+    expect(out.reviseNotes).toBeUndefined();
+  });
+  it('is a no-op without a note, and safe to run twice', () => {
+    const p = filledExample();
+    caseStudy(p).reviseNotes = 'Mention the two colors.';
+    const once = migrateProject(p);
+    const twice = migrateProject(once);
+    expect(caseStudy(twice).answers.steering).toBe('Mention the two colors.');
+    const plain = migrateProject(filledExample());
+    expect(caseStudy(plain).answers.steering).toBeUndefined();
+  });
+});

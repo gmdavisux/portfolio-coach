@@ -7,12 +7,21 @@ import { DEFAULT_WORK_TYPE, missingRequired, QUESTIONS } from '../src/core/quest
 
 describe('questions', () => {
   it('has the v0 question counts and required flags from the plan', () => {
-    expect(QUESTIONS.home.length).toBe(6);
-    expect(QUESTIONS.about.length).toBe(8);
-    expect(QUESTIONS.caseStudy.length).toBe(15);
-    expect(QUESTIONS.contact.length).toBe(5);
+    expect(QUESTIONS.home.length).toBe(7);
+    expect(QUESTIONS.about.length).toBe(9);
+    expect(QUESTIONS.caseStudy.length).toBe(16);
+    expect(QUESTIONS.contact.length).toBe(6);
     expect(QUESTIONS.caseStudy.filter((q) => q.required).map((q) => q.id))
       .toEqual(['projectName', 'client', 'problem', 'role', 'outcome', 'imagesHave']);
+  });
+  it('ends every page type with the optional steering question', () => {
+    for (const qs of Object.values(QUESTIONS)) {
+      const last = qs[qs.length - 1];
+      expect(last.id).toBe('steering');
+      expect(last.required).toBe(false);
+      expect(last.multiline).toBe(true);
+      expect(last.text).toBe('Anything to emphasize, include, or avoid?');
+    }
   });
   it('lists missing required answers', () => {
     expect(missingRequired('contact', {}).map((q) => q.id)).toEqual(['email']);
@@ -46,6 +55,12 @@ describe('buildPrompt', () => {
     expect(p).toMatch(/Never put a\s+sentence or paragraph in "purpose"/);
     expect(p).toContain('"purpose": "hero"');
     expect(p).toContain('"description": "Wide shot of the finished caddy on a job site"');
+  });
+
+  it('carries the steering note as guidance, not page content', () => {
+    const page = { ...cs, answers: { ...cs.answers, steering: 'Mention the return on investment.' } };
+    const p = buildPrompt(page, project);
+    expect(p).toContain('Guidance for the AI (emphasize, include, or avoid; do not publish) (optional): Mention the return on investment.');
   });
 
   it('lists pages already on the site', () => {

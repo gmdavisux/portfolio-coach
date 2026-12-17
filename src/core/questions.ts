@@ -26,11 +26,28 @@ export interface Question {
   placeholder: string;
   required: boolean;
   multiline?: boolean;
+  /** Small help line shown below the field. */
+  help?: string;
 }
 
 const q = (id: string, label: string, required: boolean, text: string, placeholder: string, multiline = false): Question => ({
   id, label, text, placeholder, required, multiline,
 });
+
+/**
+ * Steering note, last question on every page. Guidance for the AI, not page
+ * content, so its answers-block label says so. Stored with the answers, so it
+ * locks, reverts, and counts as a changed answer like any other.
+ */
+export const STEERING_QUESTION: Question = {
+  id: 'steering',
+  label: 'Guidance for the AI (emphasize, include, or avoid; do not publish)',
+  text: 'Anything to emphasize, include, or avoid?',
+  placeholder: 'Mention the return on investment. Use plain language, not jargon.',
+  required: false,
+  multiline: true,
+  help: 'This guides the AI; it does not appear on your page.',
+};
 
 export const QUESTIONS: Record<PageType, Question[]> = {
   home: [
@@ -40,7 +57,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('subhead', 'Second line', false, 'Second line', 'Under the headline, if it needs help'),
     q('wantedClients', 'Clients wanted', false, 'Clients wanted', 'Industries or kinds of clients'),
     q('heroImage', 'Hero image', false, 'Hero image', 'Photo of me at the bench (blank if none)'),
-
+    STEERING_QUESTION,
   ],
   about: [
     q('whoYou', 'Who you are', true, 'Who you are', 'Two or three sentences, as at a first meeting', true),
@@ -51,7 +68,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('photo', 'Photo of you', false, 'Photo of you', 'Describe it if you have one'),
     q('tools', 'Tools', false, 'Tools', 'Only if you want them visible'),
     q('personalLine', 'Personal line', false, 'Personal line', 'One true line people remember'),
-
+    STEERING_QUESTION,
   ],
   caseStudy: [
     q('projectName', 'Project name', true, 'Project name', 'As you want it to appear'),
@@ -69,7 +86,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('results', 'Measurable results', false, 'Measurable results', 'Real numbers only; blank if none', true),
     q('testimonial', 'Testimonial', false, 'Testimonial', 'Exact quote, name, role, permission confirmed', true),
     q('private', 'Must stay private', false, 'Must stay private', 'NDA, names or photos you cannot use', true),
-
+    STEERING_QUESTION,
   ],
   contact: [
     q('email', 'Email', true, 'Email', 'Best email for new work'),
@@ -77,6 +94,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('links', 'Professional links', false, 'Professional links', 'LinkedIn or other links'),
     q('resume', 'Resume or capability sheet', false, 'Resume or capability sheet', 'Paste its web link'),
     q('howStart', 'How projects start', false, 'How projects start', 'Or whether you are taking work now', true),
+    STEERING_QUESTION,
   ],
 };
 

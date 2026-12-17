@@ -164,7 +164,7 @@ export interface PageDraft {
   acceptedAnswers?: Record<string, string>;
   /** Answers are read-only once the AI has written the page, unless the user unlocks them. */
   answersUnlocked?: boolean;
-  /** Optional instructions for the next "Revise with AI" prompt. */
+  /** Older saves only: steering note from the Revise step, migrated into answers.steering on load. */
   reviseNotes?: string;
   /** Fields where a revised AI reply differs from a hand edit; the hand edit was kept. */
   conflicts?: Conflict[];

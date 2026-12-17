@@ -1,5 +1,7 @@
 // Headless smoke test of the BUILT app (run `npm run build` first).
-// Flow: fill answers -> copy prompt -> Page settings is off before a reply -> bad reply (friendly errors)
+// Flow: fill answers -> copy prompt from its faded preview -> Page settings opens for an
+// unbuilt case study (remove lives there) -> paste without a block (hint only) -> bad reply
+// pasted (friendly errors, no check button)
 // -> good reply -> Questions collapse as COMPLETED (Show, Unlock to Edit, Cancel Edit) -> the
 // "Pages & controls" drawer opens and closes (button, Escape, reload) -> replace an
 // image in Page settings -> edit text and set widths in the Preview -> Page settings shows the same
@@ -85,6 +87,16 @@ try {
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
     await page.getByTestId('questions-body').waitFor();
   }
+  /** Paste a reply the way a user does: fill, then a paste event, which auto-checks. */
+  async function pasteReply(text: string) {
+    const box = page.getByTestId('reply');
+    await box.fill(text);
+    await box.evaluate((el, t) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', t);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, text);
+  }
   type Stored = { title: string; metaDescription: string; navLabel?: string; includeInNav?: boolean; slug: string;
     sections: { id?: string; heading?: string | null; body: string; width?: number; headingLevel?: number | 'none'; bodyStyle?: string; breakBefore?: boolean; handAdded?: boolean }[];
     images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
@@ -107,10 +119,29 @@ try {
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions start expanded');
   assert((await page.getByTestId('questions-toggle').innerText()).includes('Hide'), 'the toggle offers Hide while expanded');
   assert(await page.getByTestId('questions-body').isVisible(), 'the questions body is shown before building');
+  // Steering question: last in the form, optional, 3 rows, help below the textarea.
+  assert(await page.evaluate(() => {
+    const fields = [...document.querySelectorAll('[data-form] input, [data-form] textarea')];
+    const steering = document.querySelector<HTMLTextAreaElement>('[data-form] [name=steering]')!;
+    const label = steering.closest('label')!;
+    const help = label.querySelector('.qhelp');
+    const workLabel = document.querySelector('[data-testid=work-type]')!.closest('label')!;
+    const workKids = [...workLabel.children].map((el) => el.className || el.tagName);
+    return fields[fields.length - 1] === steering
+      && steering.rows === 3
+      && steering.placeholder === 'Mention the return on investment. Use plain language, not jargon.'
+      && label.querySelector('.qtext')!.textContent!.includes('Anything to emphasize, include, or avoid?')
+      && label.querySelector('.qtext .opt')!.textContent === 'Optional'
+      && help?.textContent === 'This guides the AI; it does not appear on your page.'
+      && steering.nextElementSibling === help
+      && workKids.indexOf('qhelp') > workKids.indexOf('INPUT');
+  }), 'steering question is last with help below it, and the kind-of-work help sits below its field');
+  await page.locator('[data-form] [name=steering]').fill('Emphasize the return on investment.');
   await fill('home');
   await fill('caseStudy');
   const prompt = await page.getByTestId('prompt').inputValue();
   assert(prompt.includes('Project name (required): Pocket Loop'), 'prompt includes answers');
+  assert(prompt.includes('Guidance for the AI (emphasize, include, or avoid; do not publish) (optional): Emphasize the return on investment.'), 'build prompt carries the steering note as guidance');
   assert(prompt.includes('Measurable results (optional): Not provided.'), 'prompt marks skipped optional answers');
   assert(prompt.includes('Name: Dana Reyes'), 'prompt picks up the Home answers');
   assert(prompt.includes('this kind of work: Industrial design consulting'), 'prompt uses the default kind of work');
@@ -118,6 +149,27 @@ try {
   assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12/.test(prompt) && !prompt.includes('newRow'), 'prompt explains 12-column widths and does not mention newRow');
   assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
   step('answers produce the prompt');
+
+  // Step 2 prompt: faded clipped preview, Show more expands, Show less collapses.
+  assert(await page.getByTestId('prompt-more').isVisible(), 'the prompt preview offers Show more');
+  assert((await page.getByTestId('prompt-more').innerText()).includes('Show more'), 'the toggle reads Show more while clipped');
+  assert(await page.evaluate(() => {
+    const box = document.querySelector('[data-prompt-box]')!;
+    const ta = box.querySelector('textarea.prompt')!;
+    const cs = getComputedStyle(ta);
+    return !box.classList.contains('open') && cs.maskImage.includes('linear-gradient') && ta.scrollHeight > ta.clientHeight;
+  }), 'the prompt preview is clipped with a fade');
+  await page.getByTestId('prompt-more').click();
+  assert(await page.evaluate(() => document.querySelector('[data-prompt-box]')!.classList.contains('open')), 'Show more expands the prompt');
+  assert((await page.getByTestId('prompt-more').innerText()).includes('Show less'), 'the toggle reads Show less while expanded');
+  assert((await page.getByTestId('prompt').inputValue()) === prompt, 'the expanded prompt holds the full text');
+  await page.getByTestId('prompt-more').click();
+  assert(await page.evaluate(() => !document.querySelector('[data-prompt-box]')!.classList.contains('open')), 'Show less clips the prompt again');
+  assert(await page.evaluate(() => {
+    const ctl = document.querySelector('.ctl-scroll')!;
+    return ctl.scrollWidth <= ctl.clientWidth + 1;
+  }), 'no horizontal scroll in the drawer');
+  step('the prompt preview fades, expands, and collapses');
 
   await page.getByTestId('copy').click();
   await page.getByText('Copied!').waitFor();
@@ -130,16 +182,21 @@ try {
   assert((await page.getByRole('tab').count()) === 0 && (await page.getByRole('tablist').count()) === 0, 'no tabs');
   assert(await drawerOpen(), 'the drawer starts open');
   assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build with AI is shown first');
-  assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings is off before a preview exists');
+  assert(!(await page.getByTestId('mode-settings').isDisabled()), 'Page settings is on for an unbuilt case study, so it can be removed');
+  assert((await page.getByTestId('remove-case').count()) === 0, 'Remove this case study is not in Build with AI');
+  await page.getByTestId('mode-settings').click();
+  assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study lives in Page settings');
+  assert((await page.getByTestId('controls').innerText()).includes('Page settings appear here once this case study is built'), 'unbuilt settings explain themselves');
+  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading still shows the page name in unbuilt settings');
+  await page.getByTestId('mode-build').click();
   assert(!(await page.getByTestId('mode-publish').isDisabled()), 'Publish Site is on before a preview exists');
-  // Heading scheme: seg bar first in the ctl head, then PAGE over the page name;
-  // the header bar reads "{name} \u00b7 page".
+  // Heading scheme: seg bar first in the ctl head, then the page name alone
+  // (no PAGE/SITE eyebrow); the header bar reads "{name} \u00b7 page".
   assert(await page.evaluate(() => document.querySelector('.ctl-head')?.firstElementChild?.classList.contains('seg')), 'the button bar is at the top of the page section');
-  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'PAGE', 'the heading label says PAGE');
-  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading shows the page name below PAGE');
+  assert((await page.locator('.ctl-heading .zone-label').count()) === 0, 'the heading has no eyebrow label');
+  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading shows the page name');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar reads "{name} \u00b7 page"');
   await publishMode();
-  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'SITE', 'Publish Site heading label says SITE');
   assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
@@ -147,13 +204,14 @@ try {
   assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview');
   assert((await page.getByTestId('nav-publish').count()) === 0 && (await page.getByTestId('back-to-preview').count()) === 0, 'no Download or publish button or Back button remains');
   await page.getByTestId('nav-home').click();
+  assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
-  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the SITE page count is not clobbered by switching pages');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home \u00b7 page', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await page.getByTestId('nav-caseStudy').click();
   await buildMode();
-  assert((await page.locator('.ctl-heading .zone-label').innerText()) === 'PAGE' && (await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build with AI the heading is PAGE over the page name');
+  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build with AI the heading is the page name');
   // An unedited page shows its shell in the preview (header, instructions, one insert zone).
   const preview0 = page.frameLocator('[data-testid=preview]');
   await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
@@ -161,20 +219,27 @@ try {
   await preview0.getByRole('heading', { level: 1, name: 'Pocket Loop' }).waitFor();
   assert((await preview0.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'the unedited page header shows the project name');
   assert((await preview0.locator('[data-pc-insert]').count()) === 1, 'the unedited page has one insert zone');
-  step('no tabs; Page settings waits for a valid reply; Publish Site is always available');
+  step('no tabs; Page settings opens for an unbuilt case study but not other unbuilt pages; Publish Site is always available');
 
-  // Bad reply -> friendly errors, tabs still disabled
+  // Paste with no portfolio-page block: a hint, no check, nothing built.
+  assert((await page.getByTestId('check').count()) === 0, 'step 3 has no check button; paste activates it');
+  await pasteReply('Sure! What tone would you like for this page?');
+  await page.getByTestId('reply-hint').waitFor();
+  assert((await page.getByTestId('reply-hint').innerText()).includes("doesn't look like an AI reply yet"), 'a paste with no block earns a hint');
+  assert((await page.getByTestId('errors').count()) === 0 && (await page.getByTestId('ok').count()) === 0, 'no check ran for a paste with no block');
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'nothing was built by the hinted paste');
+  step('pasting text with no portfolio-page block shows a hint and builds nothing');
+
+  // Bad reply pasted -> friendly errors, page still unbuilt
   const bad = EXAMPLE_REPLIES.caseStudy.replace(/\s*"title": "[^"]*",/, '');
-  await page.getByTestId('reply').fill(bad);
-  await page.getByTestId('check').click();
+  await pasteReply(bad);
   await page.getByTestId('errors').waitFor();
   assert((await page.getByTestId('errors').innerText()).includes('There is no title.'), 'missing title is reported');
-  assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off after a bad reply');
-  step('a reply with a missing field shows a friendly error');
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'a bad reply builds nothing');
+  step('a pasted reply with a missing field shows a friendly error, no button needed');
 
-  // Good reply -> page built, tabs enabled
-  await page.getByTestId('reply').fill(caseStudyReplyWithLegacyNewRow());
-  await page.getByTestId('check').click();
+  // Good reply pasted -> page built, tabs enabled
+  await pasteReply(caseStudyReplyWithLegacyNewRow());
   await page.getByTestId('ok').waitFor();
   assert(!(await page.locator('.warnings, .errors, .ok').allInnerTexts()).join('\n').includes('newRow'), 'a leftover newRow in the reply is not shown as an error or warning');
   assert(await page.getByText('The AI assumed').isVisible(), 'assumptions are shown before publishing');
@@ -190,6 +255,8 @@ try {
   await showQuestions();
   assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'showing the questions reveals the locked notice');
   assert(await page.locator('[data-form] [name=projectName]').isDisabled(), 'answers are disabled once the page is built');
+  assert(await page.locator('[data-form] [name=steering]').isDisabled(), 'the steering note locks with the answers');
+  assert((await page.locator('[data-form] [name=steering]').inputValue()) === 'Emphasize the return on investment.', 'the steering note survives the build');
   assert(await page.getByTestId('work-type').isDisabled(), 'the kind-of-work field locks with the answers');
   const outcomeBefore = await page.locator('[data-form] [name=outcome]').inputValue();
   const workTypeBefore = await page.getByTestId('work-type').inputValue();
@@ -430,8 +497,7 @@ try {
 
   // Home page too, so the site has a real home
   await page.getByTestId('nav-home').click();
-  await page.getByTestId('reply').fill(EXAMPLE_REPLIES.home);
-  await page.getByTestId('check').click();
+  await pasteReply(EXAMPLE_REPLIES.home);
   await page.getByTestId('ok').waitFor();
   await frame.getByText('Pocket Loop: edited in place').first().waitFor();
   assert(await frame.locator('.pc-card .pc-img-outline').count() === 1, 'the home-grid image is outlined');
@@ -669,15 +735,36 @@ try {
     return stage.children.length === 1 && stage.firstElementChild?.matches('iframe.preview')
       && !stage.querySelector('.preview-wrap, .stage-hint, .revise-bar');
   }), 'the stage contains only the preview iframe, with no frame, hint, or revise bar around it');
-  await page.getByTestId('revise-notes').fill('Mention the two colors in the outcome.');
+  assert((await page.getByTestId('revise-notes').count()) === 0, 'the Revise step has no What should change field');
+  await page.locator('[data-form] [name=steering]').fill('Mention the two colors in the outcome.');
   const revise = await page.getByTestId('revise-prompt').inputValue();
   assert(revise.includes('"title": "Pocket Loop: edited in place"'), 'revise prompt carries the hand-edited page');
   assert(/Fields the person edited by hand:[\s\S]*Headline \(title\)/.test(revise), 'revise prompt lists hand-edited fields');
   assert(revise.includes('Now: ' + oldOutcome + ' It now ships in two colors.'), 'revise prompt shows the changed answer');
-  assert(revise.includes('Mention the two colors in the outcome.'), 'revise prompt includes the instructions');
+  assert(revise.includes('Guidance for the AI (emphasize, include, or avoid; do not publish) (optional): Mention the two colors in the outcome.'), 'revise prompt includes the steering guidance');
+  assert(!revise.includes('Instructions from the person'), 'revise prompt has no separate instructions section');
   await page.getByTestId('copy-revise').click();
   assert((await page.evaluate(() => navigator.clipboard.readText())) === revise, 'Copy revise prompt puts it on the clipboard');
-  step('unlocked answers, changed one; out-of-date notice and a revise prompt with edits, changes and instructions');
+  step('unlocked answers, changed one; out-of-date notice and a revise prompt with edits, changes and steering guidance');
+
+  // Built step 2: revise prompt preview, original prompt as a quiet copy action.
+  assert(await page.getByTestId('revise-prompt-more').isVisible(), 'the revise prompt preview offers Show more');
+  assert((await page.locator('details.orig').count()) === 0, 'no collapsed original-prompt textarea remains');
+  await page.getByTestId('copy-original').click();
+  await page.getByText('Copied!').first().waitFor();
+  const origClip = await page.evaluate(() => navigator.clipboard.readText());
+  assert(origClip.includes('portfolio-page') && origClip.includes('Pocket Loop'), 'Copy the original prompt puts the from-scratch prompt on the clipboard');
+  assert(!origClip.includes('You already wrote this page'), 'the original prompt is the build prompt, not the revise prompt');
+  step('the original prompt copies directly, with no second textarea to compare');
+
+  // Remove page copy asks first, naming the loss; dismissing keeps everything.
+  const dialogsBeforeClear = dialogs.length;
+  acceptDialogs = false;
+  await page.getByTestId('clear-content').click();
+  acceptDialogs = true;
+  assert(dialogs.length === dialogsBeforeClear + 1 && dialogs[dialogs.length - 1].includes('Hand-added blocks'), 'Remove page copy confirms, naming what will be lost');
+  assert((await saved()).title === 'Pocket Loop: edited in place', 'dismissing the confirmation keeps the page copy');
+  step('Remove page copy confirms before deleting hand work');
 
   const aiPage = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
   aiPage.title = 'Pocket Loop: revised by AI';
@@ -694,8 +781,7 @@ try {
     if (match?.id) s.id = match.id;
   }
   const dialogsBefore = dialogs.length;
-  await page.getByTestId('reply').fill('Here you go:\n```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
-  await page.getByTestId('check').click();
+  await pasteReply('Here you go:\n```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('ok').waitFor();
   assert(dialogs.length === dialogsBefore, 'no overwrite warning: the reply is merged instead');
   assert((await page.getByTestId('ok').innerText()).includes('you edited by hand'), 'merge says hand edits were kept');
@@ -853,8 +939,7 @@ try {
 
   // Revise with AI brings both back in its reply: they stay removed, hand edits stay put
   await buildMode();
-  await page.getByTestId('reply').fill('```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
-  await page.getByTestId('check').click();
+  await pasteReply('```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('ok').waitFor();
   assert((await page.locator('.warnings').innerText()).includes('brought back something you removed'), 'the revise says the removed parts were left out again');
   await settings();
@@ -1241,6 +1326,23 @@ try {
   assert((await page.locator('.ctl-name').innerText()) === 'Acme Redesign', 'setting the title renames the drawer heading live');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Acme Redesign \u00b7 page', 'setting the title renames the header bar live');
   step('a title typed on a new case study renames it in the menu and its web address');
+
+  // Remove this case study from Page settings (built), then an unbuilt one too.
+  await openDrawer();
+  await page.getByTestId('mode-settings').click();
+  assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study is at the bottom of Page settings');
+  await page.getByTestId('remove-case').click();
+  await page.waitForFunction(() => !document.querySelector('[data-testid=drawer]')!.textContent!.includes('Acme Redesign'));
+  assert((await page.locator('.ctl-name').innerText()) === 'Home', 'removing the case study lands back on the first page');
+  await page.getByTestId('add-case').click();
+  await page.getByTestId('mode-settings').click();
+  assert(await page.getByTestId('remove-case').isVisible(), 'an unbuilt case study can be removed from Page settings');
+  await page.getByTestId('remove-case').click();
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 1;
+  });
+  step('Remove this case study works from Page settings, built or not');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

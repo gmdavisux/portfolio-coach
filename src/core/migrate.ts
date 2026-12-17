@@ -48,6 +48,22 @@ function migrateDraft(d: PageDraft): void {
 }
 
 /**
+ * The steering note used to live in the Revise step as reviseNotes. It is now
+ * the last question in the answers. Move any saved note there so it guides the
+ * next build or revise, and record it as accepted too: it was pending guidance,
+ * not a changed answer, so it should not raise the out-of-date notice on load.
+ */
+function migrateSteering(d: PageDraft): void {
+  const note = (d.reviseNotes ?? '').trim();
+  delete d.reviseNotes;
+  if (!note) return;
+  const current = (d.answers.steering ?? '').trim();
+  const merged = !current ? note : current.includes(note) ? current : `${current}\n${note}`;
+  d.answers.steering = merged;
+  if (d.acceptedAnswers) d.acceptedAnswers.steering = merged;
+}
+
+/**
  * A case study's title is its project name. Older AI replies wrote a
  * verbose headline ("Pocket Loop: a retractable test-lead organizer",
  * "Turning Cloud Monitoring Into Flexible Billing"), which showed up
@@ -87,6 +103,7 @@ export function migrateProject(project: SiteProject): SiteProject {
   const home = p.pages.find((d) => d.pageType === 'home');
   const siteNames = [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
   for (const d of p.pages) {
+    migrateSteering(d);
     if (!d.content) continue;
     d.content = migratePage(d.content, siteNames);
     const taken = p.pages.filter((x) => x.id !== d.id && x.content).map((x) => x.content!.slug);

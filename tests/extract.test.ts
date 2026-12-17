@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractHandback, findFences } from '../src/core/extract.ts';
+import { extractHandback, findFences, looksLikeReply } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { buildSite } from '../src/core/render.ts';
 import { filledExample } from './helpers.ts';
@@ -243,5 +243,20 @@ describe('findFences', () => {
     const f = findFences('~~~portfolio-page\n{}\n~~~\n````\na\n```\nb\n````');
     expect(f.map((x) => x.lang)).toEqual(['portfolio-page', '']);
     expect(f[1].body).toBe('a\n```\nb');
+  });
+});
+
+describe('looksLikeReply', () => {
+  it('accepts a labeled portfolio-page block, with chatter around it', () => {
+    expect(looksLikeReply('Here you go:\n```portfolio-page\n{}\n```')).toBe(true);
+    expect(looksLikeReply('~~~portfolio-page\n{}\n~~~')).toBe(true);
+  });
+  it('accepts a bare JSON object with schemaVersion, as the checker does', () => {
+    expect(looksLikeReply('{"schemaVersion": 1, "pageType": "home"}')).toBe(true);
+  });
+  it('rejects plain chat text with no block', () => {
+    expect(looksLikeReply('Sure! What tone would you like?')).toBe(false);
+    expect(looksLikeReply('')).toBe(false);
+    expect(looksLikeReply('the portfolio-page block goes here')).toBe(false);
   });
 });

@@ -203,33 +203,47 @@ describe('merging a revised reply', () => {
 });
 
 describe('revise prompt', () => {
-  it('includes the current page with hand edits, the edited fields, changed answers and instructions', () => {
+  it('includes the current page with hand edits, the edited fields, changed answers and guidance', () => {
     const p = filledExample();
     const d = csDraft(p);
+    d.answers = { ...d.answers, steering: 'Make the intro shorter.' };
     d.acceptedAnswers = { ...d.answers };
     d.content = setPageField(d.content!, 'title', 'Pocket Loop: my own headline').page;
     d.editedFields = ['title'];
     d.answers = { ...d.answers, outcome: 'Shipped to 2,000 contractors.' };
-    d.reviseNotes = 'Make the intro shorter.';
     const out = buildRevisePrompt(d, p);
     expect(out).toContain('"title": "Pocket Loop: my own headline"');
     expect(out).toMatch(/```json\n\{\n  "schemaVersion": 1/);
-    expect(out).toMatch(/Fields the person edited by hand:\n- Headline \(title\)\nKeep these exactly as they are unless the instructions/);
+    expect(out).toMatch(/Fields the person edited by hand:\n- Headline \(title\)\nKeep these exactly as they are unless a changed answer/);
     expect(out).toMatch(/- Outcome\n  Was: .+\n  Now: Shipped to 2,000 contractors\./);
-    expect(out).toContain('Instructions from the person:\nMake the intro shorter.');
+    // The steering note rides in the answers block, once; there is no separate notes section.
+    expect(out).toContain('Guidance for the AI (emphasize, include, or avoid; do not publish) (optional): Make the intro shorter.');
+    expect(out.split('Make the intro shorter.')).toHaveLength(2);
+    expect(out).not.toContain('Instructions from the person');
     expect(out).toContain('Return the full page (every field, not just the changes) in the same\n  format: exactly one ```portfolio-page block');
     expect(out).toContain("Keep each image's \"id\" the same");
     expect(out).toContain('Site name: Reyes Product Studio');
     expect(changedAnswers(d)).toHaveLength(1);
   });
-  it('says so when nothing changed and there are no instructions', () => {
+  it('counts a steering change as a changed answer', () => {
+    const p = filledExample();
+    const d = csDraft(p);
+    d.acceptedAnswers = { ...d.answers };
+    d.answers = { ...d.answers, steering: 'Emphasize the return on investment.' };
+    const changes = changedAnswers(d);
+    expect(changes).toHaveLength(1);
+    expect(changes[0][0]).toContain('Guidance for the AI');
+    expect(changes[0][2]).toBe('Emphasize the return on investment.');
+    const out = buildRevisePrompt(d, p);
+    expect(out).toContain('Now: Emphasize the return on investment.');
+  });
+  it('says so when nothing changed', () => {
     const p = filledExample();
     const d = csDraft(p);
     d.acceptedAnswers = { ...d.answers };
     const out = buildRevisePrompt(d, p);
     expect(out).toContain('Fields the person edited by hand:\n- None.');
     expect(out).toContain('Answers that changed since this version:\n- None.');
-    expect(out).toContain('None. Update the page to reflect the changed answers.');
   });
   it('asks for a headline-only title and explains column widths in the main prompt', () => {
     const out = buildPrompt(csDraft(), filledExample());

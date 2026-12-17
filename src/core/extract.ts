@@ -6,6 +6,14 @@ import { splitTitle } from './titles.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
 
 export const FENCE_LABEL = 'portfolio-page';
+
+/** True when pasted text carries something the checker can use: a labeled
+ *  portfolio-page block, or a bare JSON object with schemaVersion (the two
+ *  shapes extractHandback accepts). Used to auto-check on paste only when
+ *  the paste looks like an AI reply. */
+export function looksLikeReply(text: string): boolean {
+  return /(?:`{3,}|~{3,})\s*portfolio-page\b/i.test(text) || text.includes('"schemaVersion"');
+}
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface ValidateOptions {
