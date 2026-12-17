@@ -264,7 +264,11 @@ function controlsHtml(d: PageDraft | undefined): string {
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
   return `${staleNotice(d)}
   ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}
-  ${d.pageType === 'caseStudy' ? removeCaseButton() : ''}`;
+  <div class="settings-danger">
+    <button type="button" data-act="start-over" data-testid="start-over" class="danger ghost">Start over</button>
+    <p class="danger-help">Removes this page's copy and your edits. Your answers stay.</p>
+    ${d.pageType === 'caseStudy' ? '<button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button>' : ''}
+  </div>`;
 }
 
 /** Page settings for a case study with no copy yet: nothing to set, but it can be removed. */
@@ -372,10 +376,8 @@ function buildPanel(d: PageDraft): string {
     ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">You edited this page by hand before this version of the app tracked edits. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
     <textarea data-reply="${d.id}" rows="5" placeholder="Paste the AI's reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
     <p class="reply-hint" data-testid="reply-hint" hidden>That doesn't look like an AI reply yet. Paste the whole reply, including the portfolio-page block.</p>
-    ${d.content ? '<div class="row"><button data-act="clear-content" data-testid="clear-content" class="ghost">Remove page copy</button></div>' : ''}
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
-    ${d.content ? '<div class="row"><button type="button" class="ghost small" data-mode="settings" data-testid="open-settings">Page settings: menu, web address, photos &rarr;</button></div>' : ''}
     ${d.content ? aiNotes(d) : ''}
   </section>
 `;
@@ -397,7 +399,6 @@ function reviseStep(d: PageDraft): string {
     It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.
     To steer it, unlock the answers above and edit the last question.</p>
     ${promptPreview(buildRevisePrompt(d, project), 'revise-prompt', 'copy-revise', 'revise-prompt')}
-    <div data-slot="orig-prompt">${origPromptRow(d)}</div>
   </section>`;
 }
 
@@ -443,17 +444,6 @@ function promptPreview(text: string, testid: string, copyTestid: string, id = ''
       <button type="button" class="prompt-more" data-act="toggle-prompt" data-testid="${testid}-more" aria-expanded="false">Show more <span class="chev" aria-hidden="true"></span></button>
     </div>
   </div>`;
-}
-
-/** Quiet way back to the from-scratch prompt in the built state. Pasting its
- *  reply regenerates the AI copy while the merge keeps hand work, unlike
- *  Remove page copy, which deletes hand work too. */
-function origPromptRow(d: PageDraft): string {
-  const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
-  if (missing.length) {
-    return `<p class="orig-note">Answer the required questions first to copy the original prompt: ${missing.map(esc).join(', ')}.</p>`;
-  }
-  return `<div class="row orig-row"><button type="button" class="ghost small" data-act="copy-original" data-testid="copy-original">Copy the original prompt (starts the page from scratch)</button><span class="copied" aria-live="polite"></span></div>`;
 }
 
 function resultBlock(r: CheckResult): string {
@@ -1311,8 +1301,6 @@ function refreshPromptAndNav(d: PageDraft): void {
   }
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
-  const orig = app.querySelector('[data-slot=orig-prompt]');
-  if (orig && d.content) orig.innerHTML = origPromptRow(d);
   const slot = app.querySelector('[data-slot=prompt]');
   const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
   if (slot) {
@@ -1538,6 +1526,13 @@ app.addEventListener('click', async (e) => {
       render();
       break;
     }
+    case 'start-over':
+      if (!d?.content || !confirm("Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) return;
+      d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
+      d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id];
+      questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);
+      mode = 'build'; persist(); render();
+      break;
     case 'remove-case':
       if (!d || !confirm(`Remove "${pageName(d)}"? Its answers and copy will be deleted.`)) return;
       questionsOpen.delete(d.id); workTypeAtUnlock.delete(d.id);
@@ -1612,19 +1607,6 @@ app.addEventListener('click', async (e) => {
       await copyText(ta.value, el.parentElement!.querySelector('.copied'), ta);
       break;
     }
-    case 'copy-original': {
-      if (!d) return;
-      await copyText(buildPrompt(d, project), el.parentElement!.querySelector('.copied'));
-      break;
-    }
-    case 'clear-content':
-      if (d && confirm("Remove this page's copy? Hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) {
-        d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-        d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id];
-        questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);
-        mode = 'build'; persist(); render();
-      }
-      break;
     case 'zip': {
       ensureSiteUrl();
       const { files } = buildSite(project, imagesBySlug());

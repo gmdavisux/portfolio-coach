@@ -186,6 +186,7 @@ try {
   assert((await page.getByTestId('remove-case').count()) === 0, 'Remove this case study is not in Build with AI');
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study lives in Page settings');
+  assert((await page.getByTestId('start-over').count()) === 0, 'no Start over for an unbuilt page');
   assert((await page.getByTestId('controls').innerText()).includes('Page settings appear here once this case study is built'), 'unbuilt settings explain themselves');
   assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading still shows the page name in unbuilt settings');
   await page.getByTestId('mode-build').click();
@@ -747,24 +748,15 @@ try {
   assert((await page.evaluate(() => navigator.clipboard.readText())) === revise, 'Copy revise prompt puts it on the clipboard');
   step('unlocked answers, changed one; out-of-date notice and a revise prompt with edits, changes and steering guidance');
 
-  // Built step 2: revise prompt preview, original prompt as a quiet copy action.
+  // Built step 2: revise prompt preview only. The original-prompt copy
+  // action, Remove page copy, and the Page settings link are gone.
   assert(await page.getByTestId('revise-prompt-more').isVisible(), 'the revise prompt preview offers Show more');
   assert((await page.locator('details.orig').count()) === 0, 'no collapsed original-prompt textarea remains');
-  await page.getByTestId('copy-original').click();
-  await page.getByText('Copied!').first().waitFor();
-  const origClip = await page.evaluate(() => navigator.clipboard.readText());
-  assert(origClip.includes('portfolio-page') && origClip.includes('Pocket Loop'), 'Copy the original prompt puts the from-scratch prompt on the clipboard');
-  assert(!origClip.includes('You already wrote this page'), 'the original prompt is the build prompt, not the revise prompt');
-  step('the original prompt copies directly, with no second textarea to compare');
-
-  // Remove page copy asks first, naming the loss; dismissing keeps everything.
-  const dialogsBeforeClear = dialogs.length;
-  acceptDialogs = false;
-  await page.getByTestId('clear-content').click();
-  acceptDialogs = true;
-  assert(dialogs.length === dialogsBeforeClear + 1 && dialogs[dialogs.length - 1].includes('Hand-added blocks'), 'Remove page copy confirms, naming what will be lost');
-  assert((await saved()).title === 'Pocket Loop: edited in place', 'dismissing the confirmation keeps the page copy');
-  step('Remove page copy confirms before deleting hand work');
+  assert((await page.getByTestId('copy-original').count()) === 0, 'no Copy the original prompt button in the built state');
+  assert((await page.getByTestId('clear-content').count()) === 0, 'no Remove page copy button in the built state');
+  assert((await page.getByTestId('open-settings').count()) === 0, 'no Page settings link in step 3');
+  assert((await page.getByTestId('start-over').count()) === 0, 'no Start over in the Build panel; it lives in Page settings');
+  step('built panel has no original-prompt, remove-copy, or settings-link buttons');
 
   const aiPage = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
   aiPage.title = 'Pocket Loop: revised by AI';
@@ -1343,6 +1335,37 @@ try {
     return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 1;
   });
   step('Remove this case study works from Page settings, built or not');
+
+  // Start over lives in Page settings for a built page (Home here). Dismissing
+  // the confirmation keeps the copy; accepting clears it back to Build with
+  // AI, questions expanded and answers intact.
+  await page.getByTestId('nav-home').click();
+  await openDrawer();
+  await page.getByTestId('mode-settings').click();
+  assert(await page.getByTestId('start-over').isVisible(), 'Start over is in Page settings for a built page');
+  assert((await page.getByTestId('remove-case').count()) === 0, 'no Remove this case study on Home');
+  assert((await page.getByTestId('controls').innerText()).includes("Removes this page's copy and your edits. Your answers stay."), 'Start over help line names what goes and what stays');
+  acceptDialogs = false;
+  await page.getByTestId('start-over').click();
+  assert(dialogs.at(-1) === "Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.", 'Start over confirmation names the loss');
+  assert(await page.getByTestId('start-over').isVisible(), 'dismissing Start over keeps the page built');
+  acceptDialogs = true;
+  await page.getByTestId('start-over').click();
+  await page.getByTestId('questions-status').waitFor();
+  assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Start over lands in Build with AI');
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions read TO ANSWER after Start over');
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions are expanded after Start over');
+  assert((await page.locator('[data-form] [name=name]').inputValue()) === EXAMPLE_ANSWERS.home.name, 'answers survive Start over');
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const home = p.pages.find((x: { pageType: string }) => x.pageType === 'home');
+    return !home.content && !home.acceptedAnswers && !!home.answers.name;
+  }), 'saved Home has no copy or accepted answers, answers intact');
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
+    return f?.contentDocument?.body?.textContent?.includes('Answer the questions in the sidebar');
+  });
+  step('Start over in Page settings clears the copy, keeps the answers');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

@@ -90,9 +90,8 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .prompt-box.open .prompt-more .chev{transform:rotate(-135deg)}
 @media (prefers-reduced-motion:reduce){.prompt-more .chev{transition:none}}
 .reply-hint{color:var(--warn);margin:.45rem 0 0;font-size:.92rem}
-.orig-row{margin-top:.7rem}
-.orig-note{color:var(--muted);font-size:.92rem;margin:.7rem 0 0}
-.settings-danger{margin:1.2rem 0 .4rem;padding-top:1rem;border-top:1px solid var(--line)}
+.settings-danger{margin:1.2rem 0 .4rem;padding-top:1rem;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;gap:.6rem}
+.danger-help{margin:0;color:var(--muted);font-size:.9rem}
 .conflicts{margin:1rem 0;padding:.8rem 1rem;border:1px solid #ffd8a8;background:#fff9f2;border-radius:8px}
 .conflicts ol{padding-left:1.2rem;margin:.6rem 0 0}
 .conflicts li{margin:.8rem 0;padding-top:.6rem;border-top:1px solid #ffe8cc}
