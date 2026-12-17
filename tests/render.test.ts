@@ -347,6 +347,24 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('data-pc-fact-remove');
   });
 
+  it('edit chrome stays hidden at rest: no persistent block outline, Add Fact on hover only', () => {
+    const p = filledExample();
+    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
+    // No always-on outline on non-full-width columns; hover outlines are dotted.
+    expect(preview).not.toContain('.pc-block:not(.pc-w-12)');
+    expect(preview).toContain('.pc-block:hover>.pc-text{outline:2px dotted');
+    expect(preview).toContain('[data-pc-figure]:hover{outline:2px dotted');
+    // Add Fact and fact remove are hidden at rest, revealed by hover or focus-within.
+    expect(preview).toContain('.pc-add-fact{display:none;');
+    expect(preview).toContain('.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact');
+    expect(preview).toContain('.pc-fact-remove{display:none;');
+    expect(preview).toContain('.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:inline-block}');
+    const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('pc-add-fact');
+    expect(built).not.toContain('pc-fact-remove');
+  });
+
   it('a blank page shows its header, a "+" Add Fact button, and a single insert zone', () => {
     const p = filledExample();
     const blank = blankPage('caseStudy', []);

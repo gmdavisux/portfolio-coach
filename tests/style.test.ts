@@ -4,7 +4,7 @@ import { SITE_CSS } from '../src/core/site-css.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { loadProject, saveProject } from '../src/app/store.ts';
 import {
-  DEFAULT_SITE_STYLE, STYLE_PRESETS, contrastRatio, meetsAa, siteCss, styleContrastWarnings,
+  DEFAULT_SITE_STYLE, STYLE_PRESETS, canonicalHex, contrastRatio, meetsAa, siteCss, styleContrastWarnings,
 } from '../src/core/style.ts';
 import type { OutFile, SiteStyle } from '../src/core/types.ts';
 import { filledExample } from './helpers.ts';
@@ -63,6 +63,36 @@ describe('site style', () => {
       renderPage({ ...project, style: { ...DEFAULT_SITE_STYLE } }, home, {}, { inlineCss: true }),
     );
     expect(renderPage(project, home, {}, { inlineCss: true })).not.toContain('fonts.googleapis.com');
+  });
+
+  it('layout uses two deliberate measures: wide 1140, text 960', () => {
+    const css = siteCss();
+    // Wide measure: header, hero, work, and footer containers stop at 1140px
+    // instead of growing wider at 1400px and up. Content and pager containers
+    // are excluded so their text measure is not overridden.
+    expect(css).toContain('@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}');
+    // Text measure: content and pager share 960px so their edges align.
+    expect(css).toContain('.pc-content{max-width:960px;margin:0 auto}');
+    expect(css).toContain('.pc-pager{max-width:960px;margin:3rem auto}');
+    expect(css).not.toContain('860px');
+    expect(css).not.toContain('1320px');
+  });
+
+  it('canonicalHex accepts typed hex with or without the leading #', () => {
+    expect(canonicalHex('#e8590c')).toBe('#e8590c');
+    expect(canonicalHex('e8590c')).toBe('#e8590c');
+    expect(canonicalHex('#E8590C')).toBe('#e8590c');
+    expect(canonicalHex('  #0B6E4F  ')).toBe('#0b6e4f');
+    expect(canonicalHex('#abc')).toBe('#aabbcc');
+    expect(canonicalHex('ABC')).toBe('#aabbcc');
+    expect(canonicalHex(' abc ')).toBe('#aabbcc');
+    expect(canonicalHex('not-a-color')).toBeNull();
+    expect(canonicalHex('#12345')).toBeNull();
+    expect(canonicalHex('#1234567')).toBeNull();
+    expect(canonicalHex('')).toBeNull();
+    expect(canonicalHex('#')).toBeNull();
+    expect(canonicalHex(null)).toBeNull();
+    expect(canonicalHex(0xe8590c)).toBeNull();
   });
 
   it('changing each field changes the generated CSS', () => {

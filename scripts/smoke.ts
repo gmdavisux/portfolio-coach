@@ -578,9 +578,30 @@ try {
   await page.getByTestId('preset-warm').click();
   let look = await previewStyle();
   assert(look.css.includes('#fbf6ef') && look.bg === 'rgb(251, 246, 239)', `warm preset updates the preview (${look.bg})`);
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#b45309', 'preset updates the hex field beside the swatch');
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f' && look.css.includes('#0b6e4f'), `primary color updates the preview (${look.primary})`);
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#0b6e4f', 'swatch change updates the hex field');
+  // Typed hex: bare short form on Enter, full form with # and spaces on blur,
+  // and an invalid entry that quietly reverts without changing the style.
+  await page.getByTestId('style-hex-primary').fill('ABC');
+  await page.keyboard.press('Enter');
+  look = await previewStyle();
+  assert(look.primary === '#aabbcc', `bare short hex applies on Enter (${look.primary})`);
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#aabbcc', 'hex field normalizes to lowercase #rrggbb');
+  assert((await page.getByTestId('style-primary').inputValue()) === '#aabbcc', 'typed hex updates the swatch');
+  await page.getByTestId('style-hex-primary').fill(' #0B6E4F ');
+  await page.keyboard.press('Tab');
+  look = await previewStyle();
+  assert(look.primary === '#0b6e4f', `hex with # and spaces applies on blur (${look.primary})`);
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#0b6e4f', 'hex field normalizes after blur');
+  await page.getByTestId('style-hex-primary').fill('not-a-color');
+  await page.keyboard.press('Enter');
+  look = await previewStyle();
+  assert(look.primary === '#0b6e4f', `invalid hex leaves the style unchanged (${look.primary})`);
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#0b6e4f', 'invalid hex reverts to the current value');
+  step('drawer: hex field beside the swatch applies, normalizes, and reverts');
   await page.getByTestId('style-reset').click();
   look = await previewStyle();
   assert(look.css.includes('--bs-primary:#e8590c') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
@@ -636,6 +657,9 @@ try {
   assert(builtCss.includes('--bs-primary:#0b6e4f'), 'downloaded zip writes the primary into the shared stylesheet');
   assert(builtCss.includes('--pc-image-outline:#8a8a8a'), 'downloaded zip CSS defines the image outline color');
   assert(builtCss.includes('.pc-img-outline{border:1px solid var(--pc-image-outline)}'), 'downloaded zip CSS has the image outline rule');
+  assert(builtCss.includes('@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}'), 'downloaded zip CSS caps the wide measure at 1140px');
+  assert(builtCss.includes('.pc-content{max-width:960px;margin:0 auto}'), 'downloaded zip CSS caps content at the 960px text measure');
+  assert(builtCss.includes('.pc-pager{max-width:960px;margin:3rem auto}'), 'downloaded zip CSS aligns the pager with the text measure');
   assert(built.includes('class="img-fluid rounded pc-img-outline"'), 'zip HTML outlines the hero image');
   assert(built.includes('pc-placeholder pc-img-outline'), 'zip HTML still outlines the other images');
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
@@ -654,6 +678,25 @@ try {
   const site = await ctx.newPage();
   await site.goto('file://' + join(ART, 'site/index.html'));
   await site.getByRole('heading', { level: 1 }).waitFor();
+  // Two measures at a wide viewport: header, hero, work, and footer stop at
+  // 1140px; content stops at 960px. Needs the Bootstrap CDN, so where the CDN
+  // stylesheet did not apply, log the widths instead of asserting them.
+  const measures = async () => site.evaluate(() => {
+    const w = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().width ?? null;
+    const bs = getComputedStyle(document.querySelector('.header .container')!).getPropertyValue('--bs-gutter-x');
+    return { bs, header: w('.header .container'), hero: w('.pc-hero .container'), work: w('#work'), footer: w('.site-footer .container'), content: w('.pc-content'), pager: w('.pc-pager') };
+  });
+  await site.setViewportSize({ width: 1600, height: 900 });
+  const homeWide = await measures();
+  if (homeWide.bs) {
+    for (const [name, width] of [['header', homeWide.header], ['hero', homeWide.hero], ['work', homeWide.work], ['footer', homeWide.footer]] as const) {
+      assert(width !== null && Math.abs(width - 1140) < 1, `wide viewport: ${name} stops at the 1140px wide measure (${width})`);
+    }
+    assert(homeWide.content !== null && Math.abs(homeWide.content - 960) < 1, `wide viewport: home content stops at the 960px text measure (${homeWide.content})`);
+  } else {
+    console.log('wide-measure geometry not asserted: Bootstrap CDN not applied', JSON.stringify(homeWide));
+  }
+  await site.setViewportSize({ width: 1280, height: 900 });
   await site.screenshot({ path: join(ART, '4-site-home.png'), fullPage: true });
   await site.locator('a.card[href^="work/pocket-loop/"]').click();
   await site.waitForURL(/work\/pocket-loop\/(index\.html)?$/);
@@ -664,6 +707,17 @@ try {
   assert(a && b && Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 1, 'the 1/3 and 2/3 blocks sit side by side on desktop');
   assert(Math.abs(b.width / a.width - 2) < 0.25, `the 2/3 block is about twice as wide as the 1/3 block (${a.width} vs ${b.width})`);
   await site.screenshot({ path: join(ART, '5-site-case-study.png'), fullPage: true });
+  await site.setViewportSize({ width: 1600, height: 900 });
+  const caseWide = await measures();
+  if (caseWide.bs) {
+    assert(caseWide.header !== null && Math.abs(caseWide.header - 1140) < 1, `wide viewport: case study header stops at 1140px (${caseWide.header})`);
+    assert(caseWide.content !== null && Math.abs(caseWide.content - 960) < 1, `wide viewport: case study content stops at 960px (${caseWide.content})`);
+    if (caseWide.pager !== null) {
+      assert(Math.abs(caseWide.pager - 960) < 1, `wide viewport: pager aligns with the 960px text measure (${caseWide.pager})`);
+    }
+  } else {
+    console.log('case-study wide-measure geometry not asserted: Bootstrap CDN not applied', JSON.stringify(caseWide));
+  }
   await site.setViewportSize({ width: 390, height: 800 });
   const [m1, m2] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
   assert(m1 && m2 && m2.y > m1.y + m1.height - 1, 'the same blocks stack on a phone');
@@ -820,7 +874,7 @@ try {
   const panelBox = page.getByTestId('image-panel');
   assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).cursor)) === 'pointer', 'images show a pointer cursor in Preview');
   await imgFigure(1).hover();
-  assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).outlineStyle)) === 'solid', 'hovering an image shows a ring');
+  assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).outlineStyle)) === 'dotted', 'hovering an image shows a dotted outline');
   await imgFigure(1).click();
   await panelBox.waitFor();
   assert((await panelBox.innerText()).includes('van-research'), 'clicking an image opens its panel');
@@ -1245,7 +1299,14 @@ try {
   assert(gap.zonePosition === 'absolute', 'the insert zone is absolutely positioned');
   assert(Math.abs(gap.zoneHeight - 40) < 1.5, 'the insert zone spans the 40px gap');
   const firstBlock = frame.locator('[data-pc-block]').first();
+  const restOutline = await firstBlock.evaluate((blk) => getComputedStyle(blk).outlineStyle);
+  assert(restOutline === 'none', `a block has no persistent outline at rest (got ${restOutline})`);
   await firstBlock.hover();
+  const hoverOutline = await firstBlock.evaluate((blk) => {
+    const t = blk.querySelector('.pc-text');
+    return t ? getComputedStyle(t).outlineStyle : 'no pc-text';
+  });
+  assert(hoverOutline === 'dotted', `hovering a text block shows a dotted outline (got ${hoverOutline})`);
   // The toolbar fades in over 0.1s; wait until it is fully shown.
   await frame.locator('[data-pc-block]').first().locator('.pc-wctl').evaluate((el) => new Promise((res) => {
     const done = () => { if (getComputedStyle(el).opacity === '1') res(true); else requestAnimationFrame(done); };
@@ -1271,7 +1332,13 @@ try {
   assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'New case study', 'a new case study starts with its name in the header');
   assert((await frame.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').count()) === 1, 'the unedited page shows the instructions');
   assert((await frame.locator('[data-pc-insert]').count()) === 1, 'an unedited page has one insert zone');
-  assert((await frame.getByRole('button', { name: 'Add Fact' }).count()) === 1, 'an unedited page offers Add Fact in the header');
+  const addFactBtn = frame.locator('[data-pc-add-fact]');
+  assert((await addFactBtn.count()) === 1, 'an unedited page offers Add Fact in the header');
+  assert(await addFactBtn.isHidden(), 'Add Fact is hidden at rest, so the preview matches the published page');
+  await frame.locator('.pc-head').hover();
+  assert(await addFactBtn.isVisible(), 'hovering the header reveals Add Fact on a page with no facts yet');
+  await frame.locator('.pc-instructions').hover();
+  assert(await addFactBtn.isHidden(), 'Add Fact hides again when the mouse leaves the header');
   const newDraft = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
     return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);

@@ -324,8 +324,9 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const sub = subtitle || ctx.opts.editable
     ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, 'data-pc-field="subtitle" data-placeholder="Add a short line: client, project type, year"')}>${esc(subtitle)}</p>`
     : '';
-  // In edit mode the "+" always sits in the next grid space after the last fact, so a second,
-  // third, or further fact can be added. The built site only shows the facts that exist.
+  // In edit mode the "+" sits in the next grid space after the last fact, so a second,
+  // third, or further fact can be added. Edit CSS keeps it hidden until the facts row
+  // (or a fact-less header) is hovered or holds focus. The built site shows only facts.
   const addFactCell = ctx.opts.editable
     ? `<div class="col-6 col-md-3"><button type="button" class="pc-add-fact" data-pc-add-fact title="Add Fact" aria-label="Add Fact" contenteditable="false">+</button></div>`
     : '';

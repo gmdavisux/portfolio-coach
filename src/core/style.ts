@@ -94,10 +94,11 @@ export function isRadius(v: unknown): v is CornerRadius {
   return typeof v === 'string' && (CORNER_RADII as readonly string[]).includes(v);
 }
 
-/** #rgb or #rrggbb, returned as lowercase #rrggbb. Anything else is rejected. */
+/** rgb or rrggbb, with or without a leading #, returned as lowercase #rrggbb.
+ *  Surrounding whitespace is ignored. Anything else is rejected. */
 export function canonicalHex(input: unknown): string | null {
   if (typeof input !== 'string') return null;
-  const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(input.trim());
+  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(input.trim());
   if (!m) return null;
   const h = m[1].toLowerCase();
   const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;

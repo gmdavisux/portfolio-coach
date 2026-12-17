@@ -1096,7 +1096,7 @@ function styleDrawer(): string {
   const active = activePresetId(s);
   const warnings = styleContrastWarnings(s);
   const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
-    `<label class="style-field"><span>${label}</span><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
+    `<label class="style-field"><span>${label}</span><input type="text" class="style-hex" data-style-hex="${key}" value="${canonicalHex(s[key])}" data-testid="style-hex-${key}" aria-label="${label} hex value" spellcheck="false" autocomplete="off"><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
   const fontOpts = (selected: SiteStyle['headingFont']) => FONT_OPTIONS.map((f) =>
     `<option value="${f.id}"${f.id === selected ? ' selected' : ''}>${esc(f.label)}</option>`).join('');
   const usesGoogleFont = FONT_OPTIONS.some((f) => f.google && (f.id === s.headingFont || f.id === s.bodyFont));
@@ -1155,6 +1155,25 @@ function onStyleField(target: EventTarget | null): boolean {
   return true;
 }
 
+/** Commit a typed hex value beside a color swatch. Runs on change (blur) and
+ *  Enter, never per keystroke, so typing is not fought by re-renders. A valid
+ *  value applies and normalizes to lowercase #rrggbb; an invalid one quietly
+ *  reverts to the current color. Returns true when the event was a hex field. */
+function commitStyleHex(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLInputElement)) return false;
+  const key = target.dataset.styleHex;
+  if (key !== 'primary' && key !== 'background' && key !== 'text' && key !== 'header') return false;
+  const cur = resolveStyle(project.style);
+  const hex = canonicalHex(target.value);
+  if (hex) {
+    setStyle({ ...cur, [key]: hex });
+    target.value = hex;
+  } else {
+    target.value = canonicalHex(cur[key]) ?? target.value;
+  }
+  return true;
+}
+
 function refreshPreviewCss(): void {
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (!frame) return;
@@ -1179,6 +1198,8 @@ function syncStyleControls(): void {
     const input = app.querySelector<HTMLInputElement>(`[data-style="${key}"]`);
     const hex = canonicalHex(s[key]);
     if (input && hex) input.value = hex;
+    const hexInput = app.querySelector<HTMLInputElement>(`[data-style-hex="${key}"]`);
+    if (hexInput && hex && document.activeElement !== hexInput) hexInput.value = hex;
   }
   const heading = app.querySelector<HTMLSelectElement>('[data-style=headingFont]');
   const body = app.querySelector<HTMLSelectElement>('[data-style=bodyFont]');
@@ -1262,6 +1283,7 @@ app.addEventListener('input', (e) => {
   }
 });
 app.addEventListener('change', async (e) => {
+  if (commitStyleHex(e.target)) return;
   if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
   const d = current();
@@ -1322,6 +1344,7 @@ app.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
   if (styleOpen) {
     if (e.key === 'Escape') { e.preventDefault(); closeStyle(); return; }
+    if (e.key === 'Enter' && commitStyleHex(e.target)) { e.preventDefault(); return; }
     if (e.key === 'Tab') trapStyleFocus(e);
     return;
   }

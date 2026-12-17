@@ -16,6 +16,11 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--bs-primary)}
 .pc-subtitle{font-size:1.15rem;font-weight:500}
 .pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.75rem 0;margin-left:0;margin-right:0}
+/* Two measures: wide 1140px for header, hero, work, and footer; text 960px
+   for content and pager. Bootstrap containers grow wider at 1400px and up,
+   so cap the wide ones back to the 1140px step. Content and pager containers
+   keep their own narrower cap. */
+@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}
 .pc-content{max-width:960px;margin:0 auto}
 .pc-row{margin:2.5rem 0}
 .pc-row+.pc-row{margin-top:2.5rem}
@@ -36,7 +41,7 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-card-ph{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:#e9ecef;color:#6c757d;font-weight:600}
 .pc-caption{margin-top:.5rem;font-size:.9rem;opacity:.75}
 .pc-img-outline{border:1px solid var(--pc-image-outline)}
-.pc-pager{max-width:860px;margin:3rem auto}
+.pc-pager{max-width:960px;margin:3rem auto}
 .site-footer{background:var(--bs-dark);color:#adb5bd}
 @media print{.header,.site-footer,.pc-pager{display:none}body{padding-top:0}}
 `;
@@ -49,8 +54,9 @@ const EDIT_PREVIEW_CSS = `
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
 [data-pc-figure]{cursor:pointer;border-radius:6px}
-[data-pc-figure]:hover,[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
-.pc-block:hover>.pc-text{outline:2px solid rgba(var(--bs-primary-rgb),.3);outline-offset:6px;border-radius:4px}
+[data-pc-figure]:hover{outline:2px dotted rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
+[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
+.pc-block:hover>.pc-text{outline:2px dotted rgba(var(--bs-primary-rgb),.45);outline-offset:6px;border-radius:4px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid rgba(var(--bs-primary-rgb),.2);outline-offset:6px}
 /* Block controls sit above the block, never in the flow: a horizontal strip with the
@@ -67,7 +73,6 @@ const EDIT_PREVIEW_CSS = `
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}
 .pc-wctl button:focus-visible{outline:2px solid var(--bs-primary)}
 .pc-wctl button[aria-pressed=true]{background:var(--bs-primary);color:var(--pc-on-primary)}
-.pc-block:not(.pc-w-12){outline:1px dotted #ced4da;outline-offset:6px}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 /* The marker sits above the row it breaks before. Its bottom margin is the row gap
    (2.5rem) so the block toolbar, which hangs above the block in that same gap, fits
@@ -114,11 +119,19 @@ const EDIT_PREVIEW_CSS = `
 .pc-insert-open .pc-insert-menu{display:block}
 .pc-insert-menu button{display:block;width:100%;border:0;background:transparent;color:#343a40;padding:.4rem .6rem;border-radius:4px;font:13px system-ui;text-align:left;cursor:pointer}
 .pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:none}
-.pc-add-fact{display:flex;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
+/* Add Fact and fact remove are edit chrome: hidden at rest so the preview matches
+   the published page, shown while the facts row is hovered or holds focus. A header
+   with no facts yet has no row to hover, so hovering or tabbing into the header
+   itself reveals Add Fact; the empty facts strip collapses so no bordered gap is
+   left where the published page has nothing. */
+.pc-facts:not(:has([data-pc-field="fact-label"])){margin:0!important;border:0;padding:0}
+.pc-add-fact{display:none;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
 .pc-instructions{max-width:60ch;margin:0 0 1rem;padding:1rem 1.25rem;border:1px dashed #adb5bd;border-radius:6px;background:#f8f9fa;color:#495057;font:15px/1.6 system-ui}
 .pc-instructions p{margin:0}
+.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact{display:flex}
 .pc-add-fact:hover,.pc-add-fact:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
-.pc-fact-remove{border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 .3rem;font:16px/1 system-ui;cursor:pointer;vertical-align:middle}
+.pc-fact-remove{display:none;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 .3rem;font:16px/1 system-ui;cursor:pointer;vertical-align:middle}
+.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:inline-block}
 .pc-fact-remove:hover,.pc-fact-remove:focus-visible{color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary)}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

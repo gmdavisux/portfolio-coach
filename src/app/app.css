@@ -118,6 +118,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .style-field span{flex:1}
 .style-drawer select{width:auto;flex:none;padding:.2rem;background:#fff}
 .style-drawer input[type=color]{width:3rem;height:2.1rem;flex:none;padding:.15rem;background:#fff;cursor:pointer}
+.style-hex{width:5.4rem;flex:none;padding:.35rem .45rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem}
 .style-label{font-weight:600;margin:.4rem 0 0}
 .style-fonts-google{color:var(--ink)}
 .style-warn{margin:.8rem 0;padding:.6rem .75rem;border:1px solid var(--bad);background:#fff5f5;border-radius:6px}
