@@ -3,7 +3,8 @@ import { hasLede, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
 import { DEFAULT_WORK_TYPE } from './questions.ts';
-import { isDefaultStyle, resolveStyle } from './style.ts';
+import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
+import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
 import type { PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
 
@@ -95,13 +96,18 @@ function syncCaseStudyTitle(d: PageDraft, takenSlugs: string[]): void {
 export function migrateProject(project: SiteProject): SiteProject {
   const p = structuredClone(project);
   if (!(p.settings.workType ?? '').trim()) p.settings.workType = DEFAULT_WORK_TYPE;
-  if (p.style) {
-    const resolved = resolveStyle(p.style);
-    if (isDefaultStyle(resolved)) delete p.style;
-    else p.style = resolved;
+  // Site-word overrides: keep a trimmed non-empty string, drop anything else
+  // so the derived word shows. Absent stays absent on older saves.
+  for (const key of ['ownerName', 'siteName', 'workHeading'] as const) {
+    const v = p.settings[key];
+    if (typeof v === 'string' && v.trim()) p.settings[key] = v.replace(/\s+/g, ' ').trim();
+    else delete p.settings[key];
   }
-  const home = p.pages.find((d) => d.pageType === 'home');
-  const siteNames = [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
+  // No stored style meant the old orange default when the project was saved.
+  // Pin that look explicitly so the new blue default only reaches new
+  // projects; a stored style is resolved and kept as it was.
+  p.style = p.style ? resolveStyle(p.style) : { ...LEGACY_DEFAULT_SITE_STYLE };
+  const siteNames = siteNameVariants(p);
   for (const d of p.pages) {
     migrateSteering(d);
     if (!d.content) continue;

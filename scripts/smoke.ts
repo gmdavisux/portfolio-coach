@@ -554,6 +554,60 @@ try {
   await cardText.pressSequentially(metaBefore);
   await page.waitForFunction((before) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === before, metaBefore);
   step('the card title and text edit in place on the card');
+
+  // Site-wide words, a menu label, and a caption edit in place in the preview.
+  // Overrides live in settings; the answers stay as they were, so no stale
+  // revise notice follows.
+  const editPreviewField = async (loc: ReturnType<typeof frame.locator>, value: string) => {
+    await loc.scrollIntoViewIfNeeded();
+    await loc.click();
+    await page.waitForFunction((sel) => {
+      const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+      const el = f?.contentDocument?.querySelector(sel) as HTMLElement | null;
+      return !!el && el.isContentEditable;
+    }, await loc.evaluate((el) => el.getAttribute('data-pc-field') ? `[data-pc-field="${el.getAttribute('data-pc-field')}"]` : ''));
+    await loc.press('ControlOrMeta+a');
+    await loc.pressSequentially(value);
+    await loc.press('Enter');
+  };
+  await editPreviewField(frame.locator('[data-pc-field="owner-name"]'), 'Dana R.');
+  await editPreviewField(frame.locator('[data-pc-field="site-name"]'), 'Reyes Studio');
+  await editPreviewField(frame.locator('[data-pc-field="work-heading"]'), 'Selected work');
+  await frame.locator('[data-pc-work-menu]').click();
+  const navLabel = frame.locator('.dropdown-menu [data-pc-field="nav-label"]').first();
+  await navLabel.click();
+  await navLabel.press('ControlOrMeta+a');
+  await navLabel.pressSequentially('Pocket Loop case');
+  await navLabel.press('Enter');
+  await openDrawer();
+  await page.getByTestId('nav-caseStudy').click();
+  const captionFigure = frame.locator('[data-pc-figure="1"]');
+  await captionFigure.scrollIntoViewIfNeeded();
+  await captionFigure.hover();
+  const caption = frame.locator('[data-pc-field="caption"][data-pc-image="1"]');
+  assert(await caption.isVisible(), 'hovering an image reveals the add-a-caption line');
+  await caption.click();
+  await caption.pressSequentially('A van, packed');
+  await caption.press('Enter');
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const cs = p.pages.find((d: { pageType: string }) => d.pageType === 'caseStudy');
+    return p.settings.ownerName === 'Dana R.' && p.settings.siteName === 'Reyes Studio'
+      && p.settings.workHeading === 'Selected work' && cs.content.navLabel === 'Pocket Loop case'
+      && cs.content.images[1].caption === 'A van, packed'
+      && cs.editedFields.includes('navLabel') && cs.editedFields.includes('images.van-research.caption');
+  });
+  const afterSiteEdits = await page.evaluate(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!));
+  const homeAnswers = afterSiteEdits.pages.find((d: { pageType: string }) => d.pageType === 'home').answers;
+  assert(homeAnswers.name === 'Dana Reyes' && homeAnswers.siteName === 'Reyes Product Studio', 'site-word edits leave the answers untouched');
+  assert((await page.getByTestId('stale').count()) === 0, 'site-word edits raise no stale revise notice');
+  await captionFigure.click();
+  await page.getByTestId('image-panel').waitFor();
+  assert((await page.getByTestId('panel-caption').inputValue()) === 'A van, packed', 'the image panel caption stays in sync with the in-place edit');
+  await page.getByTestId('panel-close').click();
+  await page.getByTestId('nav-home').click();
+  await frame.locator('[data-pc-field="work-heading"]').waitFor();
+  step('brand, site name, work heading, menu label, and caption edit in place in the preview');
   await buildMode();
 
   // Site style drawer: preset, primary, live preview, reset, Escape, narrow width
@@ -575,8 +629,10 @@ try {
   step('Site style drawer opens and takes focus');
   assert((await page.getByTestId('style-fonts-note').textContent() ?? '').includes("visitors' browsers will contact Google"), 'Google Fonts note is in the drawer');
 
-  await page.getByTestId('preset-warm').click();
   let look = await previewStyle();
+  assert(look.primary === '#0a58ca', `a new project starts on the blue primary (${look.primary})`);
+  await page.getByTestId('preset-warm').click();
+  look = await previewStyle();
   assert(look.css.includes('#fbf6ef') && look.bg === 'rgb(251, 246, 239)', `warm preset updates the preview (${look.bg})`);
   assert((await page.getByTestId('style-hex-primary').inputValue()) === '#b45309', 'preset updates the hex field beside the swatch');
   await page.getByTestId('style-primary').fill('#0b6e4f');
@@ -604,7 +660,7 @@ try {
   step('drawer: hex field beside the swatch applies, normalizes, and reverts');
   await page.getByTestId('style-reset').click();
   look = await previewStyle();
-  assert(look.css.includes('--bs-primary:#e8590c') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
+  assert(look.css.includes('--bs-primary:#0a58ca') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'chosen primary is applied again for the download');
@@ -644,7 +700,7 @@ try {
   assert(built.includes('<h2>Why it mattered</h2>'), 'built page has the edited heading');
   assert(built.includes('<strong>Shipped</strong> in 2024.') && built.includes('<li>Holds two leads</li>'), 'built page has the edited body as HTML');
   assert(built.includes('Edited in the <strong>Edit</strong> tab.'), 'built page has the Edit-tab text');
-  assert(built.includes('<title>Pocket Loop: edited in place | Reyes Product Studio</title>'), 'built page has the edited title');
+  assert(built.includes('<title>Pocket Loop: edited in place | Reyes Studio</title>'), 'built page has the edited title and site-name override');
   assert(built.includes('alt="Pocket Loop on a bag, edited alt"'), 'built page has the edited alt text');
   assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
   assert(!/pc-newrow|data-pc-newrow|New row/.test(built), 'built page has no new-row markup');
@@ -665,6 +721,12 @@ try {
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
   const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
   assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
+  assert(builtHome.includes('>Dana R.</a>') && builtHome.includes('&copy; Dana R.'), 'zip home brand and footer carry the owner override');
+  assert(builtHome.includes('<p class="pc-site-name text-white-50 mb-2">Reyes Studio</p>'), 'zip home hero carries the site-name override');
+  assert(builtHome.includes('<h2>Selected work</h2>') && builtHome.includes('>Selected work</a>'), 'zip home work heading and menu follow the override');
+  assert(builtHome.includes('>Pocket Loop case</a>'), 'zip nav carries the hand-edited menu label');
+  assert(built.includes('<figcaption class="pc-caption">A van, packed</figcaption>'), 'zip case study carries the in-place caption');
+  assert(!/data-pc-|contenteditable/.test(builtHome), 'zip home has no editing markup');
   step('download zip from Publish Site: edited text, edited alt, 1/3 + 2/3 row and clean h1 are in the built site');
 
   // Publish without a token must not call GitHub

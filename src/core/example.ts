@@ -1,6 +1,7 @@
 // EXAMPLE DATA ONLY. "Dana Reyes", "Reyes Product Studio", "Helion Tools" and the
 // Pocket Loop project are fictional. They exist to demonstrate the flow end to end.
 import type { PageType, SiteProject } from './types.ts';
+import { DEFAULT_SITE_STYLE } from './style.ts';
 
 export const EXAMPLE_SITE_URL = 'https://example.github.io';
 
@@ -193,6 +194,8 @@ export function exampleProject(): SiteProject {
   return {
     version: 1,
     settings: { siteUrl: EXAMPLE_SITE_URL },
+    // A fresh example starts on today's default look, like a new project.
+    style: { ...DEFAULT_SITE_STYLE },
     pages: order.map((t) => ({ id: `example-${t}`, pageType: t, answers: { ...EXAMPLE_ANSWERS[t] } })),
   };
 }

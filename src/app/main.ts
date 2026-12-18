@@ -13,7 +13,8 @@ import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
-import { FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isDefaultStyle, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
+import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
+import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
 import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
@@ -23,6 +24,9 @@ import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 const blank = (): SiteProject => ({
   version: 1,
   settings: { siteUrl: '', workType: DEFAULT_WORK_TYPE },
+  // A new project starts on today's default look, pinned explicitly so a
+  // later default change never recolors a site that already exists.
+  style: { ...DEFAULT_SITE_STYLE },
   pages: (['home', 'about', 'caseStudy', 'contact'] as PageType[]).map((t) => newDraft(t)),
 });
 function newDraft(t: PageType): PageDraft {
@@ -70,8 +74,7 @@ function questionsShown(d: PageDraft): boolean {
   return open;
 }
 function siteNames(): string[] {
-  const home = project.pages.find((p) => p.pageType === 'home');
-  return [home?.answers.siteName ?? '', home?.answers.name ?? ''].filter((s) => s.trim());
+  return siteNameVariants(project);
 }
 const current = () => project.pages.find((p) => p.id === view);
 
@@ -521,7 +524,8 @@ function reloadPreviewSoon(): void {
   reloadTimer = window.setTimeout(reloadPreview, 250);
 }
 
-const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value', 'card-title', 'card-text']);
+const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value', 'card-title', 'card-text', 'owner-name', 'site-name', 'work-heading', 'nav-label', 'caption']);
+const SITE_FIELDS = new Set(['owner-name', 'site-name', 'work-heading']);
 
 let wiredPreview: Document | null = null;
 
@@ -551,6 +555,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const content = () => current()!.content!;
   /** The page (and its draft) a preview field edits. A card's fields belong to its case study; the rest belong to the page in view. On an unedited page the transient page stands in for reading; a real edit creates the content first (see apply). */
   const pageOfField = (el: HTMLElement): { page: PortfolioPageV1; draft: PageDraft } | null => {
+    if (el.dataset.pcField === 'nav-label') {
+      const target = project.pages.find((p) => p.pageType === el.dataset.pcNavType && p.content?.slug === el.dataset.pcNavSlug);
+      return target?.content ? { page: target.content, draft: target } : null;
+    }
     const slug = el.closest('[data-pc-card]')?.getAttribute('data-pc-card');
     if (slug) {
       const target = cardDraft(slug);
@@ -560,16 +568,25 @@ function wirePreview(frame: HTMLIFrameElement): void {
     return d ? { page: previewPage(d), draft: d } : null;
   };
   const readText = (el: HTMLElement) => {
-    const v = (el.innerText ?? el.textContent ?? '').replace(/\r\n?/g, '\n');
-    return SINGLE_LINE.has(el.dataset.pcField!) ? v.replace(/\s*\n\s*/g, ' ').trim() : v;
+    // Single-line fields read textContent, not innerText: innerText returns
+    // the rendered case, so an uppercase-styled label would store shouting.
+    if (SINGLE_LINE.has(el.dataset.pcField!)) return (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return (el.innerText ?? el.textContent ?? '').replace(/\r\n?/g, '\n');
   };
   const stored = (el: HTMLElement): string => {
+    if (SITE_FIELDS.has(el.dataset.pcField!)) {
+      const text = resolveSiteText(project);
+      return el.dataset.pcField === 'owner-name' ? text.ownerName
+        : el.dataset.pcField === 'site-name' ? text.siteName : text.workHeading;
+    }
     const target = pageOfField(el);
     if (!target) return '';
     const c = target.page;
     const i = Number(el.dataset.pcSection);
     const f = Number(el.dataset.pcFact);
     switch (el.dataset.pcField) {
+      case 'nav-label': return c.navLabel;
+      case 'caption': return c.images[Number(el.dataset.pcImage)]?.caption ?? '';
       case 'card-title': return c.title;
       case 'card-text': return c.metaDescription;
       case 'title': return c.title;
@@ -581,6 +598,24 @@ function wirePreview(frame: HTMLIFrameElement): void {
     }
   };
   const apply = (el: HTMLElement, v: string): void => {
+    if (SITE_FIELDS.has(el.dataset.pcField!)) {
+      // Site-wide words live in settings as overrides. Empty, or the derived
+      // word itself, clears the override. Answers are never touched, so no
+      // revise notice can follow from editing a name in the preview.
+      const key = el.dataset.pcField === 'owner-name' ? 'ownerName'
+        : el.dataset.pcField === 'site-name' ? 'siteName' : 'workHeading';
+      const derived = derivedSiteText(project)[key];
+      const value = v.replace(/\s+/g, ' ').trim();
+      if (!value || value === derived) delete project.settings[key];
+      else project.settings[key] = value;
+      persist();
+      const shown = resolveSiteText(project);
+      const foot = doc.querySelector('[data-pc-owner-name]');
+      if (foot) foot.textContent = `\u00a9 ${shown.ownerName}`;
+      const menu = doc.querySelector('[data-pc-work-menu]');
+      if (menu) menu.textContent = shown.workHeading;
+      return;
+    }
     const target = pageOfField(el);
     if (!target) return;
     // Typing in the header of an unedited page creates the page first, under its name.
@@ -589,6 +624,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const f = Number(el.dataset.pcFact);
     let res: EditResult;
     switch (el.dataset.pcField) {
+      case 'nav-label': res = setPageField(c, 'navLabel', v); break;
+      case 'caption': res = setImageField(c, Number(el.dataset.pcImage), 'caption', v); break;
       case 'card-title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
       case 'card-text': res = setPageField(c, 'metaDescription', v); break;
       case 'title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
@@ -598,7 +635,14 @@ function wirePreview(frame: HTMLIFrameElement): void {
       case 'fact-label': res = setFactField(c, f, 'label', v); break;
       default: res = setFactField(c, f, 'value', v);
     }
-    if (!res.error) commitContent(res.page, target.draft);
+    if (!res.error) {
+      commitContent(res.page, target.draft);
+      // Keep the image panel's caption field in step when it is open.
+      if (el.dataset.pcField === 'caption') {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="panel-caption"]');
+        if (input && document.activeElement !== input) input.value = v.trim();
+      }
+    }
   };
 
   doc.addEventListener('focusin', (e) => {
@@ -673,6 +717,17 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
     ? { kind: 'text', index: Number(blk.dataset.pcSection) }
     : figureOf(blk.querySelector('[data-pc-figure]'));
+  // A menu label inside the Work dropdown is edited in place. Bootstrap
+  // would close the dropdown on that click, so stop it here and put the
+  // cursor in the label instead. The dropdown toggle still opens the menu.
+  doc.addEventListener('click', (e) => {
+    const label = (e.target as Element).closest<HTMLElement>('.dropdown-menu [data-pc-field="nav-label"]');
+    if (!label) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panel.close(false);
+    label.focus();
+  }, true);
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
@@ -732,7 +787,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
       // A click on editable text edits the text; it does not open the panel.
       const onField = !!target.closest('[data-pc-field]');
       const hit = options ? targetOfBlock(blk!)
-        : figureOf(target) ?? (onField ? null : cardOf(target)) ?? (blk?.dataset.pcBlock === 'text' && !onField ? targetOfBlock(blk) : null);
+        : onField ? null
+        : figureOf(target) ?? cardOf(target) ?? (blk?.dataset.pcBlock === 'text' ? targetOfBlock(blk) : null);
       // Only Options opens the drawer, at that block's extra settings. Plain clicks leave it as it is.
       if (hit && options) openDrawerTo(hit);
       if (hit) panel.open(hit); else panel.close(false);
@@ -1183,9 +1239,10 @@ function refreshPreviewCss(): void {
   else if (current()?.content) frame.srcdoc = previewHtml(current()!);
 }
 
-function setStyle(next: SiteStyle | null): void {
-  if (!next || isDefaultStyle(next)) delete project.style;
-  else project.style = next;
+function setStyle(next: SiteStyle): void {
+  // Always stored explicitly, default included, so a later change to the
+  // built-in default never recolors a site that already exists.
+  project.style = next;
   persist();
   refreshPreviewCss();
   if (styleOpen) syncStyleControls();
@@ -1465,14 +1522,14 @@ app.addEventListener('click', async (e) => {
   }
   if (el.dataset.act === 'style-preset') {
     const preset = STYLE_PRESETS.find((p) => p.id === el.dataset.preset);
-    if (preset) setStyle(isDefaultStyle(preset.style) ? null : { ...preset.style });
+    if (preset) setStyle({ ...preset.style });
     return;
   }
   if (el.dataset.act === 'style-radius') {
     if (isRadius(el.dataset.radius)) setStyle({ ...resolveStyle(project.style), radius: el.dataset.radius });
     return;
   }
-  if (el.dataset.act === 'style-reset') { setStyle(null); return; }
+  if (el.dataset.act === 'style-reset') { setStyle({ ...DEFAULT_SITE_STYLE }); return; }
   if (el.dataset.go) {
     styleOpen = false;
     // Pages list only. The mode is left alone, so switching pages on Publish Site

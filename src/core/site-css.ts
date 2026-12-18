@@ -4,18 +4,21 @@
 // except the image outline.
 import { WIDTH_BAR_CSS } from './width-bar.ts';
 export const SITE_CSS = `:root{--pc-image-outline:#8a8a8a}
-body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.6}
+body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.65}
 .header{background:var(--bs-dark)}
 .navbar-brand{font-weight:600;letter-spacing:.02em}
 .pc-hero{background:var(--bs-dark)!important}
-.pc-hero h1{max-width:22ch}
-.pc-headline{max-width:28ch}
+.pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
+.pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
 .pc-lede p{margin-bottom:.5rem}
 .pc-hero .pc-facts dd{color:#fff}
 .pc-head{padding-top:2.5rem}
-.pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--bs-primary)}
+.pc-site-name{font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.11em;color:var(--bs-primary)}
 .pc-subtitle{font-size:1.15rem;font-weight:500}
-.pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.75rem 0;margin-left:0;margin-right:0}
+.pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.85rem 0;margin-left:0;margin-right:0}
+.pc-facts dt{letter-spacing:.045em}
+.pc-facts dd{line-height:1.4}
 /* Two measures: wide 1140px for header, hero, work, and footer; text 960px
    for content and pager. Bootstrap containers grow wider at 1400px and up,
    so cap the wide ones back to the 1140px step. Content and pager containers
@@ -26,8 +29,8 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-row+.pc-row{margin-top:2.5rem}
 .pc-section{margin:3rem auto}
 .pc-block .pc-figure{margin:0}
-.pc-text h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
-.pc-section h2{font-size:1.5rem;font-weight:700;margin-bottom:1rem}
+.pc-text h2{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:1rem}
+.pc-section h2{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:1rem}
 .pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}
 .pc-body a:not(.btn):hover,.pc-content a:not(.btn):hover{color:var(--bs-link-hover-color)}
 .pc-figure{margin:1.5rem 0}
@@ -85,6 +88,12 @@ const EDIT_PREVIEW_CSS = `
 [data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=fact-label]:empty::before,[data-pc-field=fact-value]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
+[data-pc-field=owner-name]:empty::before,[data-pc-field=site-name]:empty::before,[data-pc-field=work-heading]:empty::before,[data-pc-field=caption]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
+/* An image with no caption yet: the add-a-caption line is edit chrome, hidden
+   at rest so the preview matches the published page, shown while the figure
+   is hovered or holds focus. */
+.pc-caption-empty{display:none}
+[data-pc-figure]:hover .pc-caption-empty,[data-pc-figure]:focus-within .pc-caption-empty{display:block}
 /* The remove (×) button on a heading or body field: a plain wrapper holds the field
    and the button, so the button can sit at the field's top-right corner without adding
    height or shifting the text. The wrapper is unstyled; the button only shows while its

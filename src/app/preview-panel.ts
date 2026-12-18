@@ -74,7 +74,7 @@ export function createPanel(actions: PanelActions) {
   function imageBody(m: NonNullable<PanelModel['image']>, rowBreak: string): string {
     return `
       <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the photo' : 'Add your photo'}</span>
-        <input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}">
+        <label class="file-btn"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}"><span aria-hidden="true">${m.hasFile ? 'Replace photo' : 'Choose a photo'}</span></label>
         <small class="pcp-hint">Pick a picture from your computer. It shows in the preview right away.</small></div>
       <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
         <input data-pcp-field="caption" data-testid="panel-caption" value="${esc(m.caption)}" placeholder="A short line under the image">
@@ -95,7 +95,7 @@ export function createPanel(actions: PanelActions) {
     const posOpt = ([v, label]: [string, string]) => `<option value="${v}"${m.position === v ? ' selected' : ''}>${label}</option>`;
     return `
       <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the card photo' : 'Add a card photo'}</span>
-        <input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace the card photo' : 'Choose a card photo'}">
+        <label class="file-btn"><input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace the card photo' : 'Choose a card photo'}"><span aria-hidden="true">${m.hasFile ? 'Replace photo' : 'Choose a photo'}</span></label>
         <small class="pcp-hint">A photo made for the card, cropped square. The case study page keeps its own photo.</small></div>
       <label class="pcp-field"><span class="pcp-label">Crop</span>
         <select data-pcp-card="fit" data-testid="panel-card-fit" aria-label="How the card photo is cropped">${fitOpt('cover', 'Crop to fill the square')}${fitOpt('contain', 'Show the whole image')}</select></label>

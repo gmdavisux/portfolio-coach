@@ -178,6 +178,15 @@ export interface SiteSettings {
    * Missing or blank on older saves means the default, "Industrial design consulting".
    */
   workType?: string;
+  /**
+   * Site-wide words edited in the preview. Missing or blank means derive:
+   * ownerName from the Home name answer, siteName from the Home site-name
+   * answer (or the owner), workHeading from "Work". Editing these never
+   * touches the answers, so it cannot trigger a revise notice.
+   */
+  ownerName?: string;
+  siteName?: string;
+  workHeading?: string;
 }
 
 /** Free fonts offered in Site style. System stacks need no download. */
@@ -189,7 +198,8 @@ export type CornerRadius = (typeof CORNER_RADII)[number];
 
 /**
  * Look of the generated site. Missing on a project means the built-in default
- * (dark header band, orange primary), so older saves render unchanged.
+ * (dark header band, blue primary). Older saves with no style are pinned
+ * to the old orange default by migration, so they render unchanged.
  */
 export interface SiteStyle {
   /** Brand color for links, buttons, and labels. This is Bootstrap's primary color. */

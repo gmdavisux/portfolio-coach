@@ -155,8 +155,9 @@ export function existingPagesBlock(page: PageDraft, project: SiteProject): strin
 
 export function siteIdentity(project: SiteProject): { siteName: string; consultantName: string } {
   const home = project.pages.find((p) => p.pageType === 'home');
-  const siteName = home?.answers.siteName?.trim() || 'Not provided yet (Home page not answered).';
-  const consultantName = home?.answers.name?.trim() || 'Not provided yet (Home page not answered).';
+  // A preview override is the name the site shows, so the AI hears that one.
+  const siteName = (project.settings.siteName ?? '').replace(/\s+/g, ' ').trim() || home?.answers.siteName?.trim() || 'Not provided yet (Home page not answered).';
+  const consultantName = (project.settings.ownerName ?? '').replace(/\s+/g, ' ').trim() || home?.answers.name?.trim() || 'Not provided yet (Home page not answered).';
   return { siteName, consultantName };
 }
 

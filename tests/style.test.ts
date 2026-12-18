@@ -4,7 +4,7 @@ import { SITE_CSS } from '../src/core/site-css.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { loadProject, saveProject } from '../src/app/store.ts';
 import {
-  DEFAULT_SITE_STYLE, STYLE_PRESETS, canonicalHex, contrastRatio, meetsAa, siteCss, styleContrastWarnings,
+  DEFAULT_SITE_STYLE, LEGACY_DEFAULT_SITE_STYLE, STYLE_PRESETS, canonicalHex, contrastRatio, meetsAa, siteCss, styleContrastWarnings,
 } from '../src/core/style.ts';
 import type { OutFile, SiteStyle } from '../src/core/types.ts';
 import { filledExample } from './helpers.ts';
@@ -19,12 +19,12 @@ describe('site style', () => {
   const project = filledExample();
   const home = project.pages.find((p) => p.pageType === 'home')!.content!;
 
-  it('defaults use the primary color everywhere, with no leftover blue', () => {
+  it('defaults use the blue primary everywhere', () => {
     const css = siteCss();
-    expect(css).toContain('--bs-primary:#e8590c');
-    expect(css).toContain('--bs-primary-rgb:232, 89, 12');
-    expect(css).toContain('--bs-link-color:#e8590c');
-    expect(css).toContain('--bs-link-hover-color:#ba470a');
+    expect(css).toContain('--bs-primary:#0a58ca');
+    expect(css).toContain('--bs-primary-rgb:10, 88, 202');
+    expect(css).toContain('--bs-link-color:#0a58ca');
+    expect(css).toContain('--bs-link-hover-color:#0846a2');
     // Link color must not override button text: the Contact Email button is an
     // <a class="btn btn-primary"> inside .pc-content, and .pc-content a beat .btn.
     // Hero images keep their proportions; card images are cropped square.
@@ -34,24 +34,24 @@ describe('site style', () => {
     expect(css).toContain('.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}');
     expect(css).toContain('.pc-body a:not(.btn):hover,.pc-content a:not(.btn):hover{color:var(--bs-link-hover-color)}');
     expect(css).toContain('--bs-btn-bg:var(--bs-primary)');
-    expect(css).toContain('--bs-btn-hover-bg:#c54c0a');
-    expect(css).toContain('--bs-btn-active-bg:#ba470a');
-    expect(css).toContain('--bs-focus-ring-color:rgba(232, 89, 12,.25)');
-    expect(css).toContain('--bs-primary-text-emphasis:#5d2405');
-    expect(css).toContain('--bs-primary-bg-subtle:#fadece');
-    expect(css).toContain('--bs-primary-border-subtle:#f6bd9e');
+    expect(css).toContain('--bs-btn-hover-bg:#094bac');
+    expect(css).toContain('--bs-btn-active-bg:#0846a2');
+    expect(css).toContain('--bs-focus-ring-color:rgba(10, 88, 202,.25)');
+    expect(css).toContain('--bs-primary-text-emphasis:#042351');
+    expect(css).toContain('--bs-primary-bg-subtle:#cedef4');
+    expect(css).toContain('--bs-primary-border-subtle:#9dbcea');
     expect(css).toContain('--bs-dark:#16181b');
     expect(css).not.toContain('--pc-accent');
     expect(css).not.toContain('--pc-dark');
-    expect(css).not.toContain('#0d6efd');
-    expect(css).not.toContain('#1971c2');
+    expect(css).not.toContain('#0d6efd'); // blue-600, not Bootstrap's primary blue
+    expect(css).not.toContain('#e8590c');
     expect(siteCss(null)).toBe(css);
     expect(siteCss(DEFAULT_SITE_STYLE)).toBe(css);
     expect(siteCss(STYLE_PRESETS.find((p) => p.id === 'classic')!.style)).toBe(css);
 
     const built = buildSite(project);
     expect(text(built.files, 'assets/site.css')).toBe(css);
-    expect(JSON.parse(text(built.files, MANIFEST_PATH)).project.style).toBeUndefined();
+    expect(JSON.parse(text(built.files, MANIFEST_PATH)).project.style).toEqual(DEFAULT_SITE_STYLE);
 
     const withDefault = buildSite({ ...project, style: { ...DEFAULT_SITE_STYLE } });
     for (const f of built.files) {
@@ -192,7 +192,7 @@ describe('site style', () => {
       expect(migrated.style?.bodyFont).toBe('system');
 
       partial.style = { ...DEFAULT_SITE_STYLE };
-      expect(migrateProject(partial).style).toBeUndefined();
+      expect(migrateProject(partial).style).toEqual(DEFAULT_SITE_STYLE);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -206,5 +206,25 @@ describe('site style', () => {
     expect(migrated.style).not.toHaveProperty('accent');
     expect(siteCss(migrated.style)).toContain('--bs-primary:#0b6e4f');
     expect(siteCss(migrated.style)).not.toContain('--pc-accent');
+  });
+});
+
+describe('the blue default reaches new projects only', () => {
+  it('pins the old orange look on a saved project with no stored style', () => {
+    const old = filledExample();
+    delete old.style;
+    const migrated = migrateProject(old);
+    expect(migrated.style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
+    expect(siteCss(migrated.style)).toContain('--bs-primary:#e8590c');
+    // Safe to run again: the pinned look stays.
+    expect(migrateProject(migrated).style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
+  });
+
+  it('keeps a stored style exactly, default included', () => {
+    const stored = filledExample();
+    stored.style = { ...DEFAULT_SITE_STYLE };
+    expect(migrateProject(stored).style).toEqual(DEFAULT_SITE_STYLE);
+    stored.style = { ...LEGACY_DEFAULT_SITE_STYLE };
+    expect(migrateProject(stored).style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
   });
 });

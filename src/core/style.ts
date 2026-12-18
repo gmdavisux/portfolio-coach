@@ -26,9 +26,10 @@ export const FONT_OPTIONS: readonly FontChoice[] = [
   { id: 'dm-sans', label: 'DM Sans', stack: '"DM Sans",system-ui,sans-serif', google: 'DM+Sans:wght@400;500;700' },
 ];
 
-/** Today's look: dark header band, orange primary, system font, soft corners. */
+/** Today's look: dark header band, blue primary (Bootstrap blue-600, a step
+ *  darker than Bootstrap's primary blue), system font, soft corners. */
 export const DEFAULT_SITE_STYLE: SiteStyle = {
-  primary: '#e8590c',
+  primary: '#0a58ca',
   background: '#ffffff',
   text: '#222222',
   header: '#16181b',
@@ -36,6 +37,10 @@ export const DEFAULT_SITE_STYLE: SiteStyle = {
   bodyFont: 'system',
   radius: 'soft',
 };
+
+/** The default look before the blue primary. A saved project with no style
+ *  meant this look, so migration pins it rather than recoloring the site. */
+export const LEGACY_DEFAULT_SITE_STYLE: SiteStyle = { ...DEFAULT_SITE_STYLE, primary: '#e8590c' };
 
 export interface StylePreset {
   id: 'classic' | 'light' | 'warm' | 'bold';
@@ -316,7 +321,7 @@ function generateSiteCss(s: SiteStyle): string {
   if (!headerIsDefault || !textIsDefault) {
     const ink = headerInk(s.header, s.text);
     extra.push(`:root{--pc-on-header:${ink}}`);
-    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .pc-subtitle,.pc-hero .pc-lede,.pc-hero .pc-facts dt,.pc-hero .pc-facts dd,.pc-hero .text-white,.pc-hero .text-white-50{color:var(--pc-on-header)!important}');
+    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .pc-subtitle,.pc-hero .pc-lede,.pc-hero .pc-site-name,.pc-hero .pc-facts dt,.pc-hero .pc-facts dd,.pc-hero .text-white,.pc-hero .text-white-50{color:var(--pc-on-header)!important}');
     extra.push('.navbar-dark .navbar-brand,.navbar-dark .navbar-nav .nav-link{color:var(--pc-on-header)!important}');
     extra.push('.site-footer{color:var(--pc-on-header)}');
     if (inkIsDark(ink)) {

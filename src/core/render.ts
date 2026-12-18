@@ -8,6 +8,7 @@ import { siteCss } from './style.ts';
 import { widthClass, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
+import { resolveSiteText } from './site-text.ts';
 import type { Fact, ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
@@ -37,6 +38,7 @@ interface Ctx {
   opts: RenderOptions;
   siteName: string;
   ownerName: string;
+  workHeading: string;
 }
 
 const ORDER: Record<PortfolioPageV1['pageType'], number> = { home: 0, about: 1, caseStudy: 2, contact: 3 };
@@ -51,10 +53,8 @@ export function sitePages(project: SiteProject): PortfolioPageV1[] {
 }
 
 function ctxFor(project: SiteProject, images: ImageStore, opts: RenderOptions): Ctx {
-  const homeDraft = project.pages.find((p) => p.pageType === 'home');
-  const ownerName = homeDraft?.answers.name?.trim() || 'Portfolio';
-  const siteName = homeDraft?.answers.siteName?.trim() || ownerName;
-  return { project, pages: sitePages(project), images, opts, siteName, ownerName };
+  const { ownerName, siteName, workHeading } = resolveSiteText(project);
+  return { project, pages: sitePages(project), images, opts, siteName, ownerName, workHeading };
 }
 
 function imgSrc(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string): string | null {
@@ -73,7 +73,14 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
   const slot = p.images[index];
   const src = imgSrc(ctx, p.slug, slot, prefix);
   const line = outlineClass(slot);
-  const caption = slot.caption?.trim() ? `<figcaption class="pc-caption">${esc(slot.caption.trim())}</figcaption>` : '';
+  // In the preview the caption is editable in place; with no caption yet, an
+  // empty one waits hidden until the figure is hovered or holds focus, so the
+  // preview matches the published page at rest. The built site only ever
+  // shows a real caption, with no edit attributes.
+  const captionText = slot.caption?.trim() ?? '';
+  const caption = captionText || ctx.opts.editable
+    ? `<figcaption class="pc-caption${captionText ? '' : ' pc-caption-empty'}"${ed(ctx, `data-pc-field="caption" data-pc-image="${index}" data-placeholder="Add a caption"`)}>${esc(captionText)}</figcaption>`
+    : '';
   const edit = ed(ctx, `data-pc-figure="${index}"${focusable ? ' tabindex="0"' : ''}`);
   if (src) {
     return `<figure class="pc-figure ${cls}"${edit}><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">${caption}</figure>`;
@@ -87,7 +94,7 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   const items: string[] = [];
   const link = (p: PortfolioPageV1, cls: string) => {
     const isCur = current && current.slug === p.slug && current.pageType === p.pageType;
-    return `<a class="${cls}${isCur ? ' active' : ''}"${isCur ? ' aria-current="page"' : ''} href="${prefix}${pageDir(p)}">${esc(p.navLabel)}</a>`;
+    return `<a class="${cls}${isCur ? ' active' : ''}"${isCur ? ' aria-current="page"' : ''} href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-field="nav-label" data-pc-nav-slug="${esc(p.slug)}" data-pc-nav-type="${p.pageType}"`)}>${esc(p.navLabel)}</a>`;
   };
   const work = ctx.pages.filter((p) => p.pageType === 'caseStudy' && p.includeInNav);
   for (const p of ctx.pages) {
@@ -99,13 +106,13 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   function workMenu(): string {
     const inWork = current?.pageType === 'caseStudy';
     return `<li class="nav-item dropdown">` +
-      `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false">Work</a>` +
+      `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false"${ed(ctx, 'data-pc-work-menu')}>${esc(ctx.workHeading)}</a>` +
       `<ul class="dropdown-menu">${work.map((p) => `<li>${link(p, 'dropdown-item')}</li>`).join('')}</ul></li>`;
   }
   return `<header class="container-fluid fixed-top header">
     <nav class="navbar navbar-dark navbar-expand-md">
       <div class="container">
-        <a class="navbar-brand" href="${prefix || './'}">${esc(ctx.ownerName)}</a>
+        <a class="navbar-brand" href="${prefix || './'}"${ed(ctx, 'data-pc-field="owner-name" data-placeholder="Your name"')}>${esc(ctx.ownerName)}</a>
         <button class="navbar-toggler collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
         <div class="collapse navbar-collapse" id="siteNav">
           <ul class="navbar-nav ms-auto">
@@ -146,7 +153,7 @@ ${main}
   </main>
   <footer class="site-footer py-4 mt-5">
     <div class="container d-flex flex-wrap justify-content-between gap-2 small">
-      <span>&copy; ${esc(ctx.ownerName)}</span>
+      <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${esc(ctx.ownerName)}</span>
       <span>Built with Portfolio Coach</span>
     </div>
   </footer>
@@ -334,8 +341,16 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
         `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
     : '';
-  const inner = `${badge}
-            <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, 'data-pc-field="title"')}>${esc(headline)}</h1>
+  // The site name is editable in the hero. When it differs from the owner
+  // name and from the headline, it shows as a small line above the headline;
+  // when the headline is the site name, the headline itself is that field.
+  // Otherwise the headline is the page title, as it has always been.
+  const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
+  const siteKicker = dark && !headlineIsSiteName && ctx.siteName.trim().toLowerCase() !== ctx.ownerName.trim().toLowerCase()
+    ? `<p class="pc-site-name text-white-50 mb-2"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</p>`
+    : '';
+  const inner = `${badge}${siteKicker}
+            <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${esc(headline)}</h1>
             ${sub}
             ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
             ${facts}`;
@@ -398,7 +413,7 @@ function workCards(ctx: Ctx, prefix: string): string {
           <div class="card-body"><h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(heading(ctx, p).headline)}</h3><p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p></div></a></div>`;
   }).join('\n        ');
   return `    <section class="container pc-section" id="work">
-      <h2>Work</h2>
+      <h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>
       <div class="row g-4">
         ${cards}
       </div>
@@ -448,7 +463,7 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container"><h1 class="display-5 fw-bold">${esc(ctx.siteName)}</h1></div></div>\n${workCards(ctx, '')}\n`;
+  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container"><h1 class="display-5 fw-bold"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1></div></div>\n${workCards(ctx, '')}\n`;
   return layout(ctx, null, ctx.siteName, ctx.siteName, main);
 }
 
