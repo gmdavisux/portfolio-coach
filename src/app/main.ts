@@ -46,6 +46,11 @@ let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
 let styleOpen = false;
+/** Style as it was when the drawer opened. Cancel and Escape restore it
+ *  exactly, including the added-font library, so a font added during the
+ *  session is removed again. Done, the close button, and the backdrop keep
+ *  the changes, as closing always has. */
+let styleSnapshot: SiteStyle | null = null;
 /** Which font picker list is open in the style drawer, if any. */
 let openFontPicker: 'headingFont' | 'bodyFont' | null = null;
 /** Feedback under the add-a-font field, kept across drawer re-renders. */
@@ -264,7 +269,12 @@ function controlsHtml(d: PageDraft | undefined): string {
   return `
   <div class="ctl-head">
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
-    <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
+    <div class="ctl-heading">
+      ${publish
+        ? `<div class="ctl-name">Publish Site</div>
+           <div class="ctl-count" data-page-count>${pageCount} page${pageCount === 1 ? '' : 's'}</div>`
+        : `<div class="ctl-name" data-page-name>${esc(pageName(d))}</div>`}
+    </div>
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>`;
 }
@@ -314,7 +324,7 @@ function stageBar(d: PageDraft | undefined): string {
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> <small>· page</small></span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
+  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
@@ -478,7 +488,7 @@ function aiNotes(d: PageDraft): string {
   return `<details class="ai-notes" data-testid="ai-notes" data-notes-for="${d.id}">
     <summary>${badge}<span>AI assumptions and open questions</span><span class="ai-notes-count">${total}</span><span class="chev" aria-hidden="true"></span></summary>
     ${list('The AI assumed (check these before publishing):', c.assumptions)}
-    ${list('Open questions you could answer later:', c.openQuestions)}
+    ${list('Open questions to consider:', c.openQuestions)}
   </details>`;
 }
 
@@ -522,6 +532,7 @@ function fitPreview(): void {
   frame.style.cssText = `width:${w}px;height:${room / s}px;margin:0 ${available - w}px ${room - room / s}px 0;transform:scale(${s});transform-origin:top left`;
 }
 window.addEventListener('resize', fitPreview);
+window.visualViewport?.addEventListener('resize', fitPreview);
 
 /** Redraw the preview from the saved page, keeping the scroll position. */
 function reloadPreview(): void {
@@ -1121,10 +1132,9 @@ function publishPanel(): string {
   const token = tokenStore.get();
   return `
   <div class="publish-view">
-  <h1>Publish Site</h1>
   <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
   <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
-    ? "Published pages load Bootstrap from jsDelivr and your fonts from Google, so visitors' browsers contact those services. System sans and Georgia avoid the Google request."
+    ? "Published pages load Bootstrap from jsDelivr and may load fonts from Google. Visitors' browsers may access those services."
     : "Published pages load Bootstrap from jsDelivr, so visitors' browsers contact that service."}</p>
   <section class="step">
     <h2>Site address</h2>
@@ -1274,6 +1284,10 @@ function styleDrawer(): string {
       </span>
       <div class="style-warn" data-testid="style-contrast" role="status"${warnings.length ? '' : ' hidden'}>${esc(warnings.join(' '))}</div>
       <button type="button" class="ghost" data-act="style-reset" data-testid="style-reset">Reset to default</button>
+      <div class="style-foot">
+        <button type="button" class="ghost" data-act="cancel-style" data-testid="style-cancel">Cancel</button>
+        <button type="button" data-act="close-style" data-testid="style-done">Done</button>
+      </div>
     </div>
   </div>`;
 }
@@ -1427,11 +1441,14 @@ async function addCustomFont(): Promise<void> {
   }
 }
 
-function closeStyle(): void {
+function closeStyle(revert = false): void {
   if (!styleOpen) return;
+  if (revert && styleSnapshot) setStyle(styleSnapshot);
+  styleSnapshot = null;
   styleOpen = false;
   openFontPicker = null;
   render();
+  requestAnimationFrame(fitPreview);
   app.querySelector<HTMLElement>('[data-testid=site-style]')?.focus();
 }
 
@@ -1549,7 +1566,7 @@ app.addEventListener('keydown', (e) => {
   if (styleOpen) {
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (openFontPicker) closeFontPicker(true); else closeStyle();
+      if (openFontPicker) closeFontPicker(true); else closeStyle(true);
       return;
     }
     const pickerBtn = (e.target as HTMLElement).closest?.('[data-act=font-picker]') as HTMLElement | null;
@@ -1720,11 +1737,15 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
+  if (el.dataset.act === 'cancel-style') { closeStyle(true); return; }
   if (el.dataset.act === 'open-style') {
+    const cur = resolveStyle(project.style);
+    styleSnapshot = { ...cur, ...(cur.customFonts ? { customFonts: cur.customFonts.map((f) => ({ ...f })) } : {}) };
     styleOpen = true;
     openFontPicker = null;
     ensureBuilderFonts();
     render();
+    requestAnimationFrame(fitPreview);
     app.querySelector<HTMLElement>('[data-testid=style-drawer]')?.focus();
     return;
   }

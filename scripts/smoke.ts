@@ -196,10 +196,10 @@ try {
   assert(await page.evaluate(() => document.querySelector('.ctl-head')?.firstElementChild?.classList.contains('seg')), 'the button bar is at the top of the page section');
   assert((await page.locator('.ctl-heading .zone-label').count()) === 0, 'the heading has no eyebrow label');
   assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading shows the page name');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar reads "{name} \u00b7 page"');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar reads the page name');
   await publishMode();
-  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop \u00b7 page', 'the header bar still labels the preview in Publish Site mode');
+  assert((await page.locator('.ctl-name').innerText()) === 'Publish Site' && (await page.locator('.ctl-count').innerText()) === '4 pages', 'Publish Site heading shows the page count');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
   assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview');
@@ -207,8 +207,8 @@ try {
   await page.getByTestId('nav-home').click();
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
-  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home \u00b7 page', 'the header bar follows the previewed page');
+  assert((await page.locator('.ctl-count').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await page.getByTestId('nav-caseStudy').click();
   await buildMode();
@@ -248,7 +248,7 @@ try {
   assert(!(await page.getByText('The AI assumed').isVisible()), 'assumptions start collapsed');
   await page.getByTestId('ai-notes').locator('summary').click();
   assert(await page.getByText('The AI assumed').isVisible(), 'expanding shows the assumptions before publishing');
-  assert(await page.getByText('Open questions you could answer later').isVisible(), 'expanding shows the open questions too');
+  assert(await page.getByText('Open questions to consider').isVisible(), 'expanding shows the open questions too');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=ai-notes-badge]').length === 0);
   assert((await page.getByTestId('ai-notes-badge').count()) === 0, 'expanding marks the notes reviewed and clears the badge');
   assert(!(await page.getByTestId('mode-settings').isDisabled()), 'Page settings is on');
@@ -619,6 +619,11 @@ try {
   await buildMode();
 
   // Site style drawer: preset, primary, live preview, reset, Escape, narrow width
+  const waitPrimary = (hex: string) => page.waitForFunction((h) => {
+    const f = document.querySelector('[data-testid=preview]') as HTMLIFrameElement | null;
+    const b = f?.contentDocument?.body;
+    return !!b && getComputedStyle(b).getPropertyValue('--bs-primary').trim() === h;
+  }, hex);
   const previewStyle = () => page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument;
     return {
@@ -691,10 +696,33 @@ try {
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'chosen primary is applied again for the download');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  look = await previewStyle();
+  assert(look.primary === '#0b6e4f', 'Done keeps the chosen primary');
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'site-style', 'Done closes the drawer and focus returns to the button');
+  // Cancel reverts everything changed since the drawer opened.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('preset-warm').click();
+  look = await previewStyle();
+  assert(look.primary === '#b45309', 'warm preset applies before cancel');
+  await page.getByTestId('style-cancel').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  look = await previewStyle();
+  assert(look.primary === '#0b6e4f' && !look.css.includes('#fbf6ef'), 'Cancel reverts to the style at open');
+  // Escape reverts too.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-primary').fill('#b45309');
   await page.keyboard.press('Escape');
   await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'site-style', 'Escape closes the drawer and focus returns to the button');
-  step('drawer: preset, primary, reset, and Escape');
+  await waitPrimary('#0b6e4f');
+  look = await previewStyle();
+  assert(look.primary === '#0b6e4f', 'Escape reverts to the style at open');
+  step('drawer: preset, primary, reset, Done keeps, Cancel and Escape revert');
 
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('site-style').click();

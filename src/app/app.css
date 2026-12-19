@@ -134,13 +134,13 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .edited-tag{display:inline-block;font-size:.72rem;font-weight:600;padding:.05rem .4rem;border-radius:999px;background:var(--tint);color:#c2410c;margin-left:.3rem;vertical-align:middle}
 
 /* Site style drawer */
-.style-layer{position:fixed;inset:0;z-index:40}
+.style-layer{position:fixed;inset:0;height:100dvh;overflow:hidden;z-index:40}
 .style-backdrop{position:absolute;inset:0;margin:0;padding:0;border:0;border-radius:0;background:rgba(29,33,37,.45);color:transparent;cursor:pointer}
 .style-backdrop:hover:not(:disabled),.style-backdrop:active:not(:disabled){background:rgba(29,33,37,.45);border-color:transparent;transform:none}
 .style-drawer{position:absolute;top:0;right:0;height:100%;width:min(22.5rem,calc(100% - 2.5rem));overflow:auto;background:var(--surface);color:var(--ink);padding:1rem 1.1rem 1.5rem;box-shadow:-10px 0 28px rgba(0,0,0,.16);animation:pc-slide .18s ease-out}
 .style-drawer:focus{outline:none}
 .style-drawer:focus-visible{outline:3px solid var(--primary);outline-offset:-3px}
-@keyframes pc-slide{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes pc-slide{from{opacity:.4}to{opacity:1}}
 .style-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 .style-head h2{margin:0;font-size:1.15rem}
 .style-drawer .lead{font-size:.9rem}
@@ -179,6 +179,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .style-custom-font input{flex:1 1 9rem;width:auto}
 .style-custom-font select{flex:none}
 .style-warn{margin:.75rem 0;padding:.6rem .75rem;border:1px solid var(--bad);background:var(--bad-bg);border-radius:6px}
+.style-foot{position:sticky;bottom:-1.5rem;display:flex;justify-content:flex-end;gap:.5rem;margin:1rem -1.1rem -1.5rem;padding:.75rem 1.1rem;background:var(--surface);border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.style-drawer{animation:none}}
 
 /* Preview: image and block panel, and the remove confirmation */
@@ -209,15 +210,15 @@ button.danger.solid{background:var(--bad);color:var(--surface)}
 @media (max-width:640px){.pcp{top:auto;left:.5rem;right:.5rem;bottom:.5rem;width:auto;max-height:60vh}}
 
 /* Layout: top bar, the bar under it, then the "Pages & controls" drawer over the left of the preview */
-html,body{height:100%}
+html,body{height:100%;height:100dvh}
 body{overflow:hidden}
-#app{height:100%;display:flex;flex-direction:column}
+#app{height:100%;height:100dvh;display:flex;flex-direction:column}
 .topbar{flex:none}
 .subbar{flex:none;display:flex;align-items:stretch;min-height:46px;background:var(--surface);border-bottom:1px solid var(--line)}
 .subbar-left{flex:none;display:flex;align-items:center;padding:0 .6rem;border-right:1px solid var(--line);background:var(--surface)}
 .subbar-right{flex:1;min-width:0;display:flex;align-items:center;gap:.5rem;padding:.35rem .9rem;flex-wrap:wrap}
 .stage-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.stage-title small{color:var(--muted);font-weight:500}
+.stage-title small{color:var(--muted);font-weight:500; font-variant-caps: small-caps;}
 .subbar .spacer{flex:1}
 .btn-group{display:inline-flex}
 .btn-group button{border-radius:0}
@@ -248,6 +249,7 @@ body{overflow:hidden}
 .ctl-head{flex:none;padding:.75rem 1rem;background:var(--surface);border-bottom:1px solid var(--line)}
 .ctl-heading{margin-top:.7rem}
 .ctl-name{font-size:1.5rem;font-weight:700;line-height:1.15;letter-spacing:-.01em;margin-top:.1rem;overflow-wrap:anywhere}
+.ctl-count{font-size:1rem;font-weight:500;color:var(--muted);line-height:1.2;overflow-wrap:anywhere}
 .seg{display:flex;background:#e9ecef;border-radius:8px;padding:3px;gap:3px}
 .seg button{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);border-radius:6px;padding:.4rem .2rem;font-size:.9rem;font-weight:600;white-space:nowrap;transition:background-color .13s ease,color .13s ease,box-shadow .13s ease}
 .seg button:hover:not([aria-pressed=true]):not(:disabled){background:var(--surface);color:var(--primary);box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -272,10 +274,13 @@ body{overflow:hidden}
 .acc{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin:.6rem 0 0}
 .acc>summary{display:flex;align-items:center;gap:.5rem;padding:.75rem 1rem;font-weight:600;cursor:pointer;list-style:none}
 .acc>summary::-webkit-details-marker{display:none}
-.acc>summary::before{content:"▸";color:var(--muted);width:1rem;transition:transform .1s}
-.acc[open]>summary::before{transform:rotate(90deg)}
+.acc>summary .chev{margin-left:auto;width:.5rem;height:.5rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .12s}
+.acc[open]>summary .chev{transform:rotate(-135deg)}
+.acc>summary:hover{color:var(--primary)}
+.acc>summary:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 .acc-meta{margin-left:auto;font-weight:500;font-size:.8rem;color:var(--muted)}
 .acc-meta.warn,.warn-text{color:var(--warn)}
+.acc-meta + .chev{margin-left:0}
 .acc-body{padding:0 1rem .75rem;border-top:1px solid var(--line)}
 .acc .q{margin:.7rem 0 0}
 .affix{display:flex;align-items:center;gap:.5rem}
@@ -291,7 +296,11 @@ body{overflow:hidden}
 .file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 .file-btn:focus-within{outline:3px solid var(--primary);outline-offset:2px}
 details.more{margin-top:.5rem}
-details.more>summary{cursor:pointer;color:var(--ink-2);font-size:.9rem}
+details.more>summary{display:flex;align-items:center;gap:.5rem;cursor:pointer;color:var(--ink-2);font-size:.9rem;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary:hover{color:var(--primary)}
+details.more>summary .chev{width:.5rem;height:.5rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .12s}
+details.more[open]>summary .chev{transform:rotate(-135deg)}
 .heading-row{padding:.2rem 0 .5rem;border-top:1px solid var(--line-2);border-radius:8px}
 .heading-row.none .qtext{color:var(--warn);font-weight:600}
 .excerpt{margin:.25rem 0 0;font-size:.85rem;color:var(--muted)}

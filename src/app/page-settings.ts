@@ -65,7 +65,7 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
       <small class="field-error" data-err-for="${key}" role="alert"></small></label>`;
   const section = (id: SettingsSection, title: string, body: string, meta = '', warn = false) => `
     <details class="acc" data-sec="${id}" data-testid="settings-${id}"${ctx.open.has(id) ? ' open' : ''}>
-      <summary><span class="acc-title">${title}</span>${meta ? `<span class="acc-meta${warn ? ' warn' : ''}">${meta}</span>` : ''}</summary>
+      <summary><span class="acc-title">${title}</span>${meta ? `<span class="acc-meta${warn ? ' warn' : ''}">${meta}</span>` : ''}<span class="chev" aria-hidden="true"></span></summary>
       <div class="acc-body">${body}</div>
     </details>`;
 
@@ -99,7 +99,7 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
     // notes), so this keeps only what the panel has no field for. A hidden photo cannot
     // be reached in the preview, so it keeps the full set of fields here.
     const detailFields = isHidden
-      ? `<details class="more"><summary>Caption, alt text, notes and outline</summary>
+      ? `<details class="more"><summary><span>Caption, alt text, notes and outline</span><span class="chev" aria-hidden="true"></span></summary>
           ${field(`image:${i}:caption`, 'Caption (shown under the image; optional)', im.caption ?? '')}
           ${field(`image:${i}:alt`, 'Alt text', im.alt)}
           ${field(`image:${i}:description`, 'Notes (not shown on the page)', im.description ?? '', { multiline: true, rows: 2 })}
