@@ -8,8 +8,8 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .header{background:var(--bs-dark)}
 .navbar-brand{font-weight:600;letter-spacing:.02em}
 .pc-hero{background:var(--bs-dark)!important}
-.pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
-.pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
+.pc-hero h1{max-width:22ch;letter-spacing:-.01em;line-height:1.08}
+.pc-headline{max-width:28ch;letter-spacing:-.01em;line-height:1.1}
 .pc-lede p{margin-bottom:.5rem}
 .pc-hero .pc-facts dd{color:#fff}
 .pc-head{padding-top:2.5rem}
@@ -36,7 +36,7 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-figure{margin:1.5rem 0}
 .pc-hero-figure{margin-top:2rem}
 .pc-hero-figure img{width:100%;height:auto;display:block}
-.pc-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:.5rem;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
+.pc-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:6px;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
 .pc-placeholder-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--bs-primary)}
 .pc-card{color:inherit;transition:transform .15s ease,box-shadow .15s ease}
 .pc-card:hover{transform:translateY(-3px);box-shadow:0 .5rem 1.25rem rgba(0,0,0,.12)}
@@ -51,7 +51,7 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
-[data-pc-field]{cursor:text;border-radius:3px}
+[data-pc-field]{cursor:text;border-radius:4px}
 [data-pc-field]:hover{outline:2px dashed rgba(var(--bs-primary-rgb),.45);outline-offset:3px}
 [data-pc-field]:focus{outline:2px solid var(--bs-primary);outline-offset:3px}
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
@@ -84,11 +84,11 @@ const EDIT_PREVIEW_CSS = `
 .pc-break-label{font-weight:600}
 .pc-break button{border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:.1rem .5rem;font:inherit;cursor:pointer}
 .pc-break button:hover,.pc-break button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
-[data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
-[data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
-[data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
-[data-pc-field=fact-label]:empty::before,[data-pc-field=fact-value]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
-[data-pc-field=owner-name]:empty::before,[data-pc-field=site-name]:empty::before,[data-pc-field=work-heading]:empty::before,[data-pc-field=caption]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
+[data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#868e96;font-style:italic}
+[data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#868e96;font-style:italic}
+[data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#868e96;font-style:italic}
+[data-pc-field=fact-label]:empty::before,[data-pc-field=fact-value]:empty::before{content:attr(data-placeholder);color:#868e96;font-style:italic}
+[data-pc-field=owner-name]:empty::before,[data-pc-field=site-name]:empty::before,[data-pc-field=work-heading]:empty::before,[data-pc-field=caption]:empty::before{content:attr(data-placeholder);color:#868e96;font-style:italic}
 /* An image with no caption yet: the add-a-caption line is edit chrome, hidden
    at rest so the preview matches the published page, shown while the figure
    is hovered or holds focus. */
