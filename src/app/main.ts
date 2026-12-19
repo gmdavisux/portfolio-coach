@@ -1167,8 +1167,8 @@ function styleDrawer(): string {
         <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">×</button>
       </div>
       <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
-      <div class="style-presets" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
-        `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</div>
+      <span class="btn-group" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
+        `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</span>
       ${color('primary', 'Primary color')}
       ${color('background', 'Page background')}
       ${color('text', 'Text color')}
@@ -1180,9 +1180,9 @@ function styleDrawer(): string {
         <select data-style="bodyFont" data-testid="style-body-font" aria-label="Body font">${fontOpts(s.bodyFont)}</select></label>
       <p class="warn-small${usesGoogleFont ? ' style-fonts-google' : ''}" data-testid="style-fonts-note">Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will contact Google. System fonts and Georgia don't.</p>
       <div class="style-label">Corners</div>
-      <div class="style-presets" role="group" aria-label="Corners">
+      <span class="btn-group" role="group" aria-label="Corners">
         ${radiusBtn('square', 'Square')}${radiusBtn('soft', 'Soft')}${radiusBtn('round', 'Round')}
-      </div>
+      </span>
       <div class="style-warn" data-testid="style-contrast" role="status"${warnings.length ? '' : ' hidden'}>${esc(warnings.join(' '))}</div>
       <button type="button" class="ghost" data-act="style-reset" data-testid="style-reset">Reset to default</button>
     </div>

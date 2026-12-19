@@ -49,7 +49,7 @@ export interface StylePreset {
 }
 
 export const STYLE_PRESETS: readonly StylePreset[] = [
-  { id: 'classic', label: 'Classic dark band', style: { ...DEFAULT_SITE_STYLE } },
+  { id: 'classic', label: 'Classic', style: { ...DEFAULT_SITE_STYLE } },
   {
     id: 'light',
     label: 'Light',
