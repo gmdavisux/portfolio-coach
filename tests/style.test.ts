@@ -4,7 +4,10 @@ import { SITE_CSS } from '../src/core/site-css.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { loadProject, saveProject } from '../src/app/store.ts';
 import {
-  DEFAULT_SITE_STYLE, LEGACY_DEFAULT_SITE_STYLE, STYLE_PRESETS, canonicalHex, contrastRatio, meetsAa, siteCss, styleContrastWarnings,
+  DEFAULT_SITE_STYLE, FONT_OPTIONS, LEGACY_DEFAULT_SITE_STYLE, STYLE_PRESETS, activePresetId,
+  builderGoogleFontsUrl, canonicalHex, contrastRatio, customFontCssUrl, customFontId,
+  fontOptionsFor, meetsAa, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings,
+  styleUsesGoogleFont,
 } from '../src/core/style.ts';
 import type { OutFile, SiteStyle } from '../src/core/types.ts';
 import { filledExample } from './helpers.ts';
@@ -226,5 +229,145 @@ describe('the blue default reaches new projects only', () => {
     expect(migrateProject(stored).style).toEqual(DEFAULT_SITE_STYLE);
     stored.style = { ...LEGACY_DEFAULT_SITE_STYLE };
     expect(migrateProject(stored).style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
+  });
+});
+
+describe('curated Google fonts', () => {
+  it('offers thirteen families, display serifs heading only', () => {
+    expect(FONT_OPTIONS).toHaveLength(13);
+    const heading = fontOptionsFor('heading').map((f) => f.id);
+    const body = fontOptionsFor('body').map((f) => f.id);
+    expect(heading).toContain('fraunces');
+    expect(heading).toContain('playfair-display');
+    expect(body).not.toContain('fraunces');
+    expect(body).not.toContain('playfair-display');
+    for (const id of ['inter', 'manrope', 'work-sans', 'open-sans', 'lora', 'space-grotesk']) {
+      expect(heading).toContain(id);
+      expect(body).toContain(id);
+    }
+  });
+
+  it('loads only the chosen families in the generated site', () => {
+    const css = siteCss({ ...DEFAULT_SITE_STYLE, headingFont: 'fraunces', bodyFont: 'inter' });
+    expect(css).toContain('family=Fraunces:wght@400;600;700');
+    expect(css).toContain('family=Inter:wght@400;600;700');
+    expect(css).toContain('"Fraunces",Georgia,serif');
+    expect(css).toContain('font-family:"Inter",system-ui,sans-serif');
+    expect(css).not.toContain('Manrope');
+    expect(css.split('@import').length - 1).toBe(1);
+  });
+
+  it('falls back when a heading-only font lands in the body slot', () => {
+    const resolved = resolveStyle({ ...DEFAULT_SITE_STYLE, bodyFont: 'playfair-display' });
+    expect(resolved.bodyFont).toBe('system');
+    expect(resolveStyle({ ...DEFAULT_SITE_STYLE, headingFont: 'playfair-display' }).headingFont)
+      .toBe('playfair-display');
+  });
+
+  it('builder preview URL carries every curated family once', () => {
+    const url = builderGoogleFontsUrl();
+    for (const f of FONT_OPTIONS) {
+      if (f.google) expect(url).toContain(`family=${f.google}`);
+    }
+    expect(url).not.toContain('family=Georgia');
+    expect(url.endsWith('&display=swap')).toBe(true);
+  });
+});
+
+describe('added Google fonts', () => {
+  const custom = [{ name: 'Libre Baskerville', bold: true }, { name: 'Bebas Neue', bold: false }];
+
+  it('sanitizes typed family names', () => {
+    expect(sanitizeCustomFontName('  Libre   Baskerville ')).toBe('Libre Baskerville');
+    expect(sanitizeCustomFontName('IBM Plex Sans')).toBe('IBM Plex Sans');
+    expect(sanitizeCustomFontName('Foo;Bar')).toBeNull();
+    expect(sanitizeCustomFontName('Foo"Bar')).toBeNull();
+    expect(sanitizeCustomFontName('https://example.com')).toBeNull();
+    expect(sanitizeCustomFontName('')).toBeNull();
+    expect(sanitizeCustomFontName(42)).toBeNull();
+  });
+
+  it('builds validation URLs at the weights a family has', () => {
+    expect(customFontCssUrl('Libre Baskerville', true))
+      .toBe('https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap');
+    expect(customFontCssUrl('Bebas Neue', false))
+      .toBe('https://fonts.googleapis.com/css2?family=Bebas+Neue:wght@400&display=swap');
+  });
+
+  it('resolves, renders, and imports an added font', () => {
+    const style = {
+      ...DEFAULT_SITE_STYLE,
+      headingFont: customFontId('Libre Baskerville'),
+      bodyFont: customFontId('Bebas Neue'),
+      customFonts: custom,
+    };
+    const resolved = resolveStyle(style);
+    expect(resolved.headingFont).toBe('custom:Libre Baskerville');
+    expect(resolved.customFonts).toEqual(custom);
+    const css = siteCss(style);
+    expect(css).toContain('family=Bebas+Neue:wght@400');
+    expect(css).toContain('family=Libre+Baskerville:wght@400;700');
+    expect(css).toContain('"Libre Baskerville",system-ui,sans-serif');
+    expect(styleUsesGoogleFont(style)).toBe(true);
+    expect(fontOptionsFor('body', custom).map((f) => f.id)).toContain('custom:Bebas Neue');
+  });
+
+  it('drops unknown custom references and dirty library entries', () => {
+    const resolved = resolveStyle({
+      ...DEFAULT_SITE_STYLE,
+      headingFont: 'custom:Not In Library',
+      customFonts: [
+        { name: 'Libre Baskerville', bold: true },
+        { name: 'libre baskerville', bold: false },
+        { name: 'Bad;Name', bold: true },
+        'junk',
+      ],
+    });
+    expect(resolved.headingFont).toBe('system');
+    expect(resolved.customFonts).toEqual([{ name: 'Libre Baskerville', bold: true }]);
+  });
+
+  it('old saves without custom fonts resolve exactly as before', () => {
+    const resolved = resolveStyle({ ...DEFAULT_SITE_STYLE });
+    expect(resolved).toEqual(DEFAULT_SITE_STYLE);
+    expect(resolved).not.toHaveProperty('customFonts');
+    const old = filledExample();
+    old.style = { ...DEFAULT_SITE_STYLE, headingFont: 'dm-sans' };
+    expect(migrateProject(old).style?.headingFont).toBe('dm-sans');
+    expect(migrateProject(old).style).not.toHaveProperty('customFonts');
+  });
+
+  it('an unused added font does not unlight the active preset', () => {
+    expect(activePresetId({ ...DEFAULT_SITE_STYLE, customFonts: custom })).toBe('classic');
+    expect(activePresetId({
+      ...DEFAULT_SITE_STYLE, headingFont: customFontId('Libre Baskerville'), customFonts: custom,
+    })).toBeNull();
+  });
+
+  it('persists added fonts through save, load, and migration', () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => { mem.set(k, v); },
+      removeItem: (k: string) => { mem.delete(k); },
+      clear: () => mem.clear(),
+      key: (i: number) => [...mem.keys()][i] ?? null,
+      get length() { return mem.size; },
+    });
+    try {
+      const saved = filledExample();
+      saved.style = {
+        ...DEFAULT_SITE_STYLE,
+        headingFont: customFontId('Libre Baskerville'),
+        customFonts: custom,
+      };
+      saveProject(saved);
+      const loaded = migrateProject(loadProject()!);
+      expect(loaded.style?.headingFont).toBe('custom:Libre Baskerville');
+      expect(loaded.style?.customFonts).toEqual(custom);
+      expect(siteCss(loaded.style)).toContain('family=Libre+Baskerville:wght@400;700');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

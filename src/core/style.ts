@@ -2,29 +2,137 @@
 // The look is Bootstrap's own primary color, set from one hex. There is no separate accent:
 // the primary drives links, buttons, the kicker, focus rings, and the preview chrome.
 import { SITE_CSS } from './site-css.ts';
-import { CORNER_RADII, FONT_IDS, type CornerRadius, type FontId, type SiteStyle } from './types.ts';
+import { CORNER_RADII, FONT_IDS, type CornerRadius, type CustomFont, type FontId, type FontRef, type SiteStyle } from './types.ts';
 
 const AA_RATIO = 4.5;
 const INK_LIGHT = '#ffffff';
 const INK_DARK = '#16181b';
 const SYSTEM_STACK = 'system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
 
+export type FontRole = 'heading' | 'body';
+
 export interface FontChoice {
-  id: FontId;
+  id: FontRef;
   label: string;
   /** CSS font-family value. */
   stack: string;
   /** Google Fonts css2 family query. Absent for fonts that ship with the device. */
   google?: string;
+  /** Display serifs are heading only; everything else can do either job. */
+  roles: FontRole | 'both';
 }
 
 export const FONT_OPTIONS: readonly FontChoice[] = [
-  { id: 'system', label: 'System sans', stack: SYSTEM_STACK },
-  { id: 'georgia', label: 'Georgia', stack: 'Georgia,"Times New Roman",serif' },
-  { id: 'source-sans', label: 'Source Sans', stack: '"Source Sans 3",system-ui,sans-serif', google: 'Source+Sans+3:wght@400;600;700' },
-  { id: 'source-serif', label: 'Source Serif', stack: '"Source Serif 4",Georgia,serif', google: 'Source+Serif+4:wght@400;600;700' },
-  { id: 'dm-sans', label: 'DM Sans', stack: '"DM Sans",system-ui,sans-serif', google: 'DM+Sans:wght@400;500;700' },
+  { id: 'system', label: 'System sans', stack: SYSTEM_STACK, roles: 'both' },
+  { id: 'georgia', label: 'Georgia', stack: 'Georgia,"Times New Roman",serif', roles: 'both' },
+  { id: 'inter', label: 'Inter', stack: '"Inter",system-ui,sans-serif', google: 'Inter:wght@400;600;700', roles: 'both' },
+  { id: 'source-sans', label: 'Source Sans', stack: '"Source Sans 3",system-ui,sans-serif', google: 'Source+Sans+3:wght@400;600;700', roles: 'both' },
+  { id: 'dm-sans', label: 'DM Sans', stack: '"DM Sans",system-ui,sans-serif', google: 'DM+Sans:wght@400;500;700', roles: 'both' },
+  { id: 'manrope', label: 'Manrope', stack: '"Manrope",system-ui,sans-serif', google: 'Manrope:wght@400;600;700', roles: 'both' },
+  { id: 'work-sans', label: 'Work Sans', stack: '"Work Sans",system-ui,sans-serif', google: 'Work+Sans:wght@400;600;700', roles: 'both' },
+  { id: 'open-sans', label: 'Open Sans', stack: '"Open Sans",system-ui,sans-serif', google: 'Open+Sans:wght@400;600;700', roles: 'both' },
+  { id: 'space-grotesk', label: 'Space Grotesk', stack: '"Space Grotesk",system-ui,sans-serif', google: 'Space+Grotesk:wght@400;600;700', roles: 'both' },
+  { id: 'source-serif', label: 'Source Serif', stack: '"Source Serif 4",Georgia,serif', google: 'Source+Serif+4:wght@400;600;700', roles: 'both' },
+  { id: 'lora', label: 'Lora', stack: '"Lora",Georgia,serif', google: 'Lora:wght@400;600;700', roles: 'both' },
+  { id: 'fraunces', label: 'Fraunces', stack: '"Fraunces",Georgia,serif', google: 'Fraunces:wght@400;600;700', roles: 'heading' },
+  { id: 'playfair-display', label: 'Playfair Display', stack: '"Playfair Display",Georgia,serif', google: 'Playfair+Display:wght@400;600;700', roles: 'heading' },
 ];
+
+/**
+ * A family name a person typed, cleaned up, or null when it cannot be one.
+ * Letters, numbers, spaces, and hyphens only, so the name is safe to put in
+ * a css2 query and a quoted font-family without further escaping.
+ */
+export function sanitizeCustomFontName(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const name = input.trim().replace(/\s+/g, ' ');
+  if (!name || name.length > 60) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(name)) return null;
+  return name.replace(/-+$/, '').trim() || null;
+}
+
+export function customFontId(name: string): FontRef {
+  return `custom:${name}`;
+}
+
+/** css2 family query for an added font, at the weights it actually has. */
+export function customFontQuery(font: CustomFont): string {
+  const family = font.name.replace(/ /g, '+');
+  return font.bold ? `${family}:wght@400;700` : `${family}:wght@400`;
+}
+
+/** The css2 stylesheet URL used to check that an added family exists. */
+export function customFontCssUrl(name: string, bold: boolean): string {
+  return `https://fonts.googleapis.com/css2?family=${customFontQuery({ name, bold })}&display=swap`;
+}
+
+function customFontChoice(font: CustomFont): FontChoice {
+  return {
+    id: customFontId(font.name),
+    label: font.name,
+    // The generic fallback is a guess: the app does not know whether an added
+    // family is a serif or a sans, so it falls back to the system sans.
+    stack: `"${font.name}",system-ui,sans-serif`,
+    google: customFontQuery(font),
+    roles: 'both',
+  };
+}
+
+/** Clean a stored custom-font library: real names only, no duplicates. */
+export function resolveCustomFonts(input: unknown): CustomFont[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: CustomFont[] = [];
+  for (const entry of input) {
+    if (!entry || typeof entry !== 'object') continue;
+    const name = sanitizeCustomFontName((entry as CustomFont).name);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push({ name, bold: (entry as CustomFont).bold === true });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+/** The choice a slot value refers to, curated or added, if it exists. */
+export function fontChoice(ref: unknown, customFonts: readonly CustomFont[] = []): FontChoice | undefined {
+  return FONT_OPTIONS.find((f) => f.id === ref)
+    ?? customFonts.map(customFontChoice).find((f) => f.id === ref);
+}
+
+/** Choices for one slot: curated fonts allowed in that role, then added fonts. */
+export function fontOptionsFor(role: FontRole, customFonts: readonly CustomFont[] = []): FontChoice[] {
+  return [
+    ...FONT_OPTIONS.filter((f) => f.roles === 'both' || f.roles === role),
+    ...customFonts.map(customFontChoice),
+  ];
+}
+
+export function isFontChoiceForRole(
+  ref: unknown, role: FontRole, customFonts: readonly CustomFont[] = [],
+): ref is FontRef {
+  return fontOptionsFor(role, customFonts).some((f) => f.id === ref);
+}
+
+/** True when either slot loads from Google Fonts, added fonts included. */
+export function styleUsesGoogleFont(input?: unknown): boolean {
+  const s = resolveStyle(input);
+  return [s.headingFont, s.bodyFont].some((ref) => fontChoice(ref, s.customFonts)?.google);
+}
+
+/**
+ * One css2 request with every curated family (plus added ones), so the style
+ * drawer's dropdown can preview each name in its own font. The builder loads
+ * this; a published site still loads only its two chosen fonts.
+ */
+export function builderGoogleFontsUrl(customFonts: readonly CustomFont[] = []): string {
+  const specs = [
+    ...FONT_OPTIONS.map((f) => f.google).filter((g): g is string => !!g),
+    ...customFonts.map(customFontQuery),
+  ];
+  const unique = [...new Set(specs)].sort();
+  return `https://fonts.googleapis.com/css2?${unique.map((g) => `family=${g}`).join('&')}&display=swap`;
+}
 
 /** Today's look: dark header band, blue primary (Bootstrap blue-600, a step
  *  darker than Bootstrap's primary blue), system font, soft corners. */
@@ -124,18 +232,28 @@ function hexOr(v: unknown, fallback: string): string {
 export function resolveStyle(input?: unknown): SiteStyle {
   const d = DEFAULT_SITE_STYLE;
   const src = input && typeof input === 'object' ? input as Partial<SiteStyle> & { accent?: unknown } : undefined;
+  const customFonts = resolveCustomFonts(src?.customFonts);
+  const fontFor = (role: FontRole, value: unknown, fallback: FontRef): FontRef =>
+    isFontChoiceForRole(value, role, customFonts) ? value : fallback;
   return {
     // Older saves stored the brand color as `accent`; it means the same thing.
     primary: hexOr(src?.primary ?? src?.accent, d.primary),
     background: hexOr(src?.background, d.background),
     text: hexOr(src?.text, d.text),
     header: hexOr(src?.header, d.header),
-    headingFont: isFontId(src?.headingFont) ? src.headingFont : d.headingFont,
-    bodyFont: isFontId(src?.bodyFont) ? src.bodyFont : d.bodyFont,
+    // A heading-only display serif in the body slot falls back to the default.
+    headingFont: fontFor('heading', src?.headingFont, d.headingFont),
+    bodyFont: fontFor('body', src?.bodyFont, d.bodyFont),
+    // Absent when empty, so older saves and the default look stay identical.
+    ...(customFonts.length ? { customFonts } : {}),
     radius: isRadius(src?.radius) ? src.radius : d.radius,
   };
 }
 
+/**
+ * Same look. The added-font library is not part of the look, so adding a font
+ * without using it does not unlight the active preset.
+ */
 export function sameStyle(a: SiteStyle, b: SiteStyle): boolean {
   return sameHex(a.primary, b.primary)
     && sameHex(a.background, b.background)
@@ -155,8 +273,8 @@ export function activePresetId(input?: unknown): StylePreset['id'] | null {
   return STYLE_PRESETS.find((p) => sameStyle(p.style, s))?.id ?? null;
 }
 
-export function fontStack(id: FontId): string {
-  return FONT_OPTIONS.find((f) => f.id === id)?.stack ?? SYSTEM_STACK;
+export function fontStack(ref: FontRef, customFonts: readonly CustomFont[] = []): string {
+  return fontChoice(ref, customFonts)?.stack ?? SYSTEM_STACK;
 }
 
 function linear(channel: number): number {
@@ -226,7 +344,7 @@ export function styleContrastWarnings(input?: unknown): string[] {
 
 function googleFontsImport(s: SiteStyle): string {
   const specs = [s.headingFont, s.bodyFont]
-    .map((id) => FONT_OPTIONS.find((f) => f.id === id)?.google)
+    .map((ref) => fontChoice(ref, s.customFonts)?.google)
     .filter((g): g is string => !!g);
   const unique = [...new Set(specs)].sort();
   if (!unique.length) return '';
@@ -309,8 +427,8 @@ function generateSiteCss(s: SiteStyle): string {
   let css = SITE_CSS;
   const text = sameHex(s.text, '#222222') ? '#222' : s.text;
   css = css.replace('color:#222', `color:${text}`);
-  if (fontStack(s.bodyFont) !== SYSTEM_STACK) {
-    css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont)}`);
+  if (fontStack(s.bodyFont, s.customFonts) !== SYSTEM_STACK) {
+    css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
   }
   if (!sameHex(s.background, '#ffffff')) {
     css = css.replace('body{padding-top:56px;', `body{background:${s.background};padding-top:56px;`);
@@ -330,7 +448,7 @@ function generateSiteCss(s: SiteStyle): string {
     }
   }
   if (s.headingFont !== 'system' || s.headingFont !== s.bodyFont) {
-    extra.push(`h1,h2,h3,.navbar-brand,.pc-headline{font-family:${fontStack(s.headingFont)}}`);
+    extra.push(`h1,h2,h3,.navbar-brand,.pc-headline{font-family:${fontStack(s.headingFont, s.customFonts)}}`);
   }
   if (s.radius !== 'soft') {
     const r = s.radius === 'square' ? '0' : '1rem';

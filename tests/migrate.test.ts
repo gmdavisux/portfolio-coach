@@ -81,3 +81,16 @@ describe('migrateProject moves reviseNotes into the steering answer', () => {
     expect(caseStudy(plain).answers.steering).toBeUndefined();
   });
 });
+
+describe('AI notes reviewed flag', () => {
+  it('survives save, reload, and migration once reviewed', () => {
+    const p = filledExample();
+    caseStudy(p).notesReviewed = true;
+    const back = migrateProject(JSON.parse(JSON.stringify(p)));
+    expect(caseStudy(back).notesReviewed).toBe(true);
+  });
+  it('is absent on older saves, which reads as not reviewed yet', () => {
+    const back = migrateProject(JSON.parse(JSON.stringify(filledExample())));
+    expect(caseStudy(back).notesReviewed).toBeUndefined();
+  });
+});

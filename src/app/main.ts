@@ -13,9 +13,9 @@ import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
-import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, canonicalHex, isFontId, isRadius, resolveStyle, siteCss, styleContrastWarnings } from '../core/style.ts';
+import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type SiteProject, type SiteStyle } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
@@ -46,6 +46,11 @@ let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
 let styleOpen = false;
+/** Which font picker list is open in the style drawer, if any. */
+let openFontPicker: 'headingFont' | 'bodyFont' | null = null;
+/** Feedback under the add-a-font field, kept across drawer re-renders. */
+let customFontMsg = '';
+let customFontBusy = false;
 interface CheckResult { errors: string[]; warnings: string[]; kept?: boolean; merged?: number }
 const results: Record<string, CheckResult> = {};
 const objectUrls: Record<string, string> = {};
@@ -461,10 +466,20 @@ function resultBlock(r: CheckResult): string {
   ${r.warnings.length ? `<div class="warnings"><strong>Heads up:</strong><ul>${r.warnings.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}`;
 }
 
+/** Assumptions and open questions, collapsed at the bottom of Build with AI.
+ *  A red badge marks them until the user opens the accordion once; applying
+ *  a new reply (build or revise) brings the badge back. */
 function aiNotes(d: PageDraft): string {
   const c = d.content!;
+  const total = c.assumptions.length + c.openQuestions.length;
+  if (!total) return '';
   const list = (title: string, xs: string[]) => xs.length ? `<div class="notes"><strong>${title}</strong><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-  return list('The AI assumed (check these before publishing):', c.assumptions) + list('Open questions you could answer later:', c.openQuestions);
+  const badge = d.notesReviewed ? '' : '<span class="notes-badge" data-testid="ai-notes-badge" aria-hidden="true">!</span><span class="visually-hidden">, not reviewed yet</span>';
+  return `<details class="ai-notes" data-testid="ai-notes" data-notes-for="${d.id}">
+    <summary>${badge}<span>AI assumptions and open questions</span><span class="ai-notes-count">${total}</span><span class="chev" aria-hidden="true"></span></summary>
+    ${list('The AI assumed (check these before publishing):', c.assumptions)}
+    ${list('Open questions you could answer later:', c.openQuestions)}
+  </details>`;
 }
 
 // ---------- the preview ----------
@@ -1108,6 +1123,9 @@ function publishPanel(): string {
   <div class="publish-view">
   <h1>Publish Site</h1>
   <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
+  <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
+    ? "Published pages load Bootstrap from jsDelivr and your fonts from Google, so visitors' browsers contact those services. System sans and Georgia avoid the Google request."
+    : "Published pages load Bootstrap from jsDelivr, so visitors' browsers contact that service."}</p>
   <section class="step">
     <h2>Site address</h2>
     <label class="q"><span class="qtext">Where the site will live, for the sitemap (for example https://yourname.github.io). Filled in for you when you publish.</span>
@@ -1146,6 +1164,71 @@ function styleButton(): string {
   return `<button type="button" class="ghost small" data-act="open-style" data-testid="site-style" aria-haspopup="dialog" aria-expanded="${styleOpen}">Site style</button>`;
 }
 
+type FontSlot = 'headingFont' | 'bodyFont';
+
+/**
+ * Font picker for one slot. A custom listbox, not a native select, because
+ * browsers do not honor font-family on native options: here the button and
+ * every name in the list are set in the font they name.
+ */
+function fontPickerHtml(slot: FontSlot, selected: FontRef, customFonts: SiteStyle['customFonts']): string {
+  const role: FontRole = slot === 'headingFont' ? 'heading' : 'body';
+  const label = slot === 'headingFont' ? 'Heading font' : 'Body font';
+  const options = fontOptionsFor(role, customFonts);
+  const current = options.find((f) => f.id === selected) ?? options[0];
+  const open = openFontPicker === slot;
+  return `<div class="font-picker" data-font-picker="${slot}">
+        <button type="button" class="font-picker-btn" data-act="font-picker" data-slot="${slot}" data-testid="style-${role}-font" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${label}: ${esc(current.label)}"><span class="font-picker-name" style="font-family:${esc(current.stack)}">${esc(current.label)}</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="font-list" role="listbox" aria-label="${label}"${open ? '' : ' hidden'}>${options.map((f) =>
+          `<button type="button" role="option" class="font-option${f.id === selected ? ' selected' : ''}" data-act="font-option" data-slot="${slot}" data-font="${esc(f.id)}" data-testid="style-${role}-font-option" aria-selected="${f.id === selected}" style="font-family:${esc(f.stack)}">${esc(f.label)}</button>`).join('')}</div>
+      </div>`;
+}
+
+/** Rebuild both pickers from the current style, keeping the open list open. */
+function syncFontPickers(): void {
+  const s = resolveStyle(project.style);
+  for (const slot of ['headingFont', 'bodyFont'] as const) {
+    const box = app.querySelector<HTMLElement>(`[data-font-picker="${slot}"]`);
+    if (box) box.outerHTML = fontPickerHtml(slot, s[slot], s.customFonts);
+  }
+}
+
+function closeFontPicker(refocus = false): void {
+  if (!openFontPicker) return;
+  const slot = openFontPicker;
+  openFontPicker = null;
+  syncFontPickers();
+  if (refocus) app.querySelector<HTMLElement>(`[data-font-picker="${slot}"] .font-picker-btn`)?.focus();
+}
+
+function openPicker(slot: FontSlot, focus: 'selected' | 'first' | 'last' = 'selected'): void {
+  openFontPicker = slot;
+  syncFontPickers();
+  const opts = [...app.querySelectorAll<HTMLElement>(`[data-font-picker="${slot}"] .font-option`)];
+  const target = focus === 'first' ? opts[0]
+    : focus === 'last' ? opts[opts.length - 1]
+    : opts.find((o) => o.getAttribute('aria-selected') === 'true') ?? opts[0];
+  target?.focus();
+  target?.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Load every curated family (plus added ones) into the builder once, so the
+ * dropdown previews render. One css2 request; the published site still loads
+ * only its two chosen fonts.
+ */
+function ensureBuilderFonts(): void {
+  const href = builderGoogleFontsUrl(resolveStyle(project.style).customFonts);
+  let link = document.querySelector<HTMLLinkElement>('link[data-pc-builder-fonts]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.dataset.pcBuilderFonts = '';
+    document.head.appendChild(link);
+  }
+  if (link.href !== href) link.href = href;
+}
+
 function styleDrawer(): string {
   if (!styleOpen) return '';
   const s = resolveStyle(project.style);
@@ -1153,9 +1236,6 @@ function styleDrawer(): string {
   const warnings = styleContrastWarnings(s);
   const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
     `<label class="style-field"><span>${label}</span><input type="text" class="style-hex" data-style-hex="${key}" value="${canonicalHex(s[key])}" data-testid="style-hex-${key}" aria-label="${label} hex value" spellcheck="false" autocomplete="off"><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
-  const fontOpts = (selected: SiteStyle['headingFont']) => FONT_OPTIONS.map((f) =>
-    `<option value="${f.id}"${f.id === selected ? ' selected' : ''}>${esc(f.label)}</option>`).join('');
-  const usesGoogleFont = FONT_OPTIONS.some((f) => f.google && (f.id === s.headingFont || f.id === s.bodyFont));
   const radiusBtn = (id: CornerRadius, label: string) =>
     `<button type="button" class="ghost small" data-act="style-radius" data-radius="${id}" data-testid="radius-${id}" aria-pressed="${s.radius === id}">${label}</button>`;
   return `
@@ -1174,11 +1254,20 @@ function styleDrawer(): string {
       ${color('text', 'Text color')}
       ${color('header', 'Header band color')}
       <p class="warn-small">The header band is the top bar, the home page band, and the footer.</p>
-      <label class="style-field"><span>Heading font</span>
-        <select data-style="headingFont" data-testid="style-heading-font" aria-label="Heading font">${fontOpts(s.headingFont)}</select></label>
-      <label class="style-field"><span>Body font</span>
-        <select data-style="bodyFont" data-testid="style-body-font" aria-label="Body font">${fontOpts(s.bodyFont)}</select></label>
-      <p class="warn-small${usesGoogleFont ? ' style-fonts-google' : ''}" data-testid="style-fonts-note">Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will contact Google. System fonts and Georgia don't.</p>
+      <div class="style-field"><span>Heading font</span>${fontPickerHtml('headingFont', s.headingFont, s.customFonts)}</div>
+      <div class="style-field"><span>Body font</span>${fontPickerHtml('bodyFont', s.bodyFont, s.customFonts)}</div>
+      <details class="style-add-font">
+        <summary>Add a Google font <span class="chev" aria-hidden="true"></span></summary>
+      <div class="style-custom-font">
+        <input type="text" data-custom-font-name data-testid="style-custom-font-name" placeholder="Libre Baskerville" aria-label="Google font family name" spellcheck="false" autocomplete="off">
+        <select data-custom-font-slot data-testid="style-custom-font-slot" aria-label="Use added font for">
+          <option value="headingFont">Headings</option>
+          <option value="bodyFont">Body</option>
+        </select>
+        <button type="button" class="ghost small" data-act="style-add-font" data-testid="style-add-font"${customFontBusy ? ' disabled' : ''}>${customFontBusy ? 'Checking…' : 'Add'}</button>
+      </div>
+      <p class="warn-small" data-testid="style-custom-font-msg" role="status">${esc(customFontMsg || 'Type the family name exactly as Google Fonts lists it.')}</p>
+      </details>
       <div class="style-label">Corners</div>
       <span class="btn-group" role="group" aria-label="Corners">
         ${radiusBtn('square', 'Square')}${radiusBtn('soft', 'Soft')}${radiusBtn('round', 'Round')}
@@ -1206,7 +1295,8 @@ function onStyleField(target: EventTarget | null): boolean {
     if (hex) setStyle({ ...cur, [key]: hex });
     return true;
   }
-  if (!isFontId(target.value)) return true;
+  const role: FontRole = key === 'headingFont' ? 'heading' : 'body';
+  if (!isFontChoiceForRole(target.value, role, cur.customFonts)) return true;
   setStyle({ ...cur, [key]: target.value });
   return true;
 }
@@ -1258,10 +1348,7 @@ function syncStyleControls(): void {
     const hexInput = app.querySelector<HTMLInputElement>(`[data-style-hex="${key}"]`);
     if (hexInput && hex && document.activeElement !== hexInput) hexInput.value = hex;
   }
-  const heading = app.querySelector<HTMLSelectElement>('[data-style=headingFont]');
-  const body = app.querySelector<HTMLSelectElement>('[data-style=bodyFont]');
-  if (heading) heading.value = s.headingFont;
-  if (body) body.value = s.bodyFont;
+  syncFontPickers();
   app.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.preset === active));
   });
@@ -1274,16 +1361,76 @@ function syncStyleControls(): void {
     box.hidden = warnings.length === 0;
     box.textContent = warnings.join(' ');
   }
-  const note = app.querySelector<HTMLElement>('[data-testid=style-fonts-note]');
-  if (note) {
-    const usesGoogle = FONT_OPTIONS.some((f) => f.google && (f.id === s.headingFont || f.id === s.bodyFont));
-    note.classList.toggle('style-fonts-google', usesGoogle);
+}
+
+function setCustomFontMsg(msg: string): void {
+  customFontMsg = msg;
+  const el = app.querySelector<HTMLElement>('[data-testid=style-custom-font-msg]');
+  if (el) el.textContent = msg;
+}
+
+/**
+ * Add any Google font by family name. The css2 stylesheet is the check: it
+ * answers only for families that exist, first at 400 and 700, then at 400
+ * alone for display families with no bold. No API key needed.
+ */
+async function addCustomFont(): Promise<void> {
+  if (customFontBusy) return;
+  const input = app.querySelector<HTMLInputElement>('[data-custom-font-name]');
+  const slotEl = app.querySelector<HTMLSelectElement>('[data-custom-font-slot]');
+  const slot = slotEl?.value === 'bodyFont' ? 'bodyFont' : 'headingFont';
+  const name = sanitizeCustomFontName(input?.value ?? '');
+  if (!name) {
+    setCustomFontMsg('Type a family name using letters, numbers, spaces, and hyphens, as Google Fonts lists it.');
+    return;
+  }
+  const cur = resolveStyle(project.style);
+  const curated = FONT_OPTIONS.find((f) => f.label.toLowerCase() === name.toLowerCase());
+  if (curated) {
+    const role: FontRole = slot === 'headingFont' ? 'heading' : 'body';
+    if (isFontChoiceForRole(curated.id, role, cur.customFonts)) {
+      setStyle({ ...cur, [slot]: curated.id });
+      setCustomFontMsg(`${curated.label} is already in the list. It is now your ${slot === 'headingFont' ? 'heading' : 'body'} font.`);
+    } else {
+      setCustomFontMsg(`${curated.label} is a heading font only, so it cannot be the body font.`);
+    }
+    return;
+  }
+  customFontBusy = true;
+  const button = app.querySelector<HTMLButtonElement>('[data-testid=style-add-font]');
+  if (button) { button.disabled = true; button.textContent = 'Checking…'; }
+  try {
+    let bold = true;
+    let res = await fetch(customFontCssUrl(name, true));
+    if (!res.ok) {
+      bold = false;
+      res = await fetch(customFontCssUrl(name, false));
+    }
+    if (!res.ok) {
+      setCustomFontMsg(`"${name}" was not found on Google Fonts. Check the spelling against the family name there.`);
+      return;
+    }
+    const customFonts = [
+      ...(cur.customFonts ?? []).filter((f) => f.name.toLowerCase() !== name.toLowerCase()),
+      { name, bold },
+    ];
+    setStyle({ ...cur, customFonts, [slot]: customFontId(name) });
+    ensureBuilderFonts();
+    if (input) input.value = '';
+    setCustomFontMsg(`Added ${name}. It is now your ${slot === 'headingFont' ? 'heading' : 'body'} font, and it stays in both lists.`);
+  } catch {
+    setCustomFontMsg('Could not reach Google Fonts to check that name. Check your connection and try again.');
+  } finally {
+    customFontBusy = false;
+    const btn = app.querySelector<HTMLButtonElement>('[data-testid=style-add-font]');
+    if (btn) { btn.disabled = false; btn.textContent = 'Add'; }
   }
 }
 
 function closeStyle(): void {
   if (!styleOpen) return;
   styleOpen = false;
+  openFontPicker = null;
   render();
   app.querySelector<HTMLElement>('[data-testid=site-style]')?.focus();
 }
@@ -1291,8 +1438,8 @@ function closeStyle(): void {
 function trapStyleFocus(e: KeyboardEvent): void {
   const drawer = app.querySelector<HTMLElement>('[data-testid=style-drawer]');
   if (!drawer) return;
-  const items = [...drawer.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')]
-    .filter((el) => !el.hasAttribute('disabled'));
+  const items = [...drawer.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary')]
+    .filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0);
   if (!items.length) return;
   const first = items[0];
   const last = items[items.length - 1];
@@ -1400,7 +1547,35 @@ function refreshPromptAndNav(d: PageDraft): void {
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
   if (styleOpen) {
-    if (e.key === 'Escape') { e.preventDefault(); closeStyle(); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (openFontPicker) closeFontPicker(true); else closeStyle();
+      return;
+    }
+    const pickerBtn = (e.target as HTMLElement).closest?.('[data-act=font-picker]') as HTMLElement | null;
+    if (pickerBtn && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      openPicker(pickerBtn.dataset.slot as FontSlot, e.key === 'ArrowDown' ? 'selected' : 'last');
+      return;
+    }
+    const fontOpt = (e.target as HTMLElement).closest?.('[data-act=font-option]') as HTMLElement | null;
+    if (fontOpt) {
+      const opts = [...fontOpt.parentElement!.querySelectorAll<HTMLElement>('.font-option')];
+      const i = opts.indexOf(fontOpt);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const next = e.key === 'Home' ? opts[0]
+          : e.key === 'End' ? opts[opts.length - 1]
+          : opts[(i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length];
+        next.focus();
+        next.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (e.key === 'Tab') { e.preventDefault(); closeFontPicker(true); return; }
+    }
+    if (e.key === 'Enter' && (e.target as HTMLElement).matches?.('[data-custom-font-name]')) {
+      e.preventDefault(); void addCustomFont(); return;
+    }
     if (e.key === 'Enter' && commitStyleHex(e.target)) { e.preventDefault(); return; }
     if (e.key === 'Tab') trapStyleFocus(e);
     return;
@@ -1458,6 +1633,17 @@ function scheduleReplyCheck(el: HTMLTextAreaElement): void {
   }, 0);
 }
 
+app.addEventListener('toggle', (e) => {
+  const el = e.target as HTMLElement;
+  if (!(el instanceof HTMLDetailsElement) || !el.classList.contains('ai-notes') || !el.open) return;
+  const d = project.pages.find((x) => x.id === el.dataset.notesFor);
+  if (!d || d.notesReviewed) return;
+  d.notesReviewed = true;
+  persist();
+  el.querySelector('[data-testid=ai-notes-badge]')?.remove();
+  el.querySelector('.visually-hidden')?.remove();
+}, true);
+
 app.addEventListener('paste', (e) => {
   const el = e.target as HTMLElement;
   if (el instanceof HTMLTextAreaElement && el.dataset.reply) scheduleReplyCheck(el);
@@ -1481,6 +1667,7 @@ function checkReply(d: PageDraft): void {
       r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
     const accept = () => {
       d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false;
+      d.notesReviewed = undefined;
       questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id);
     };
     if (d.content && d.manualEdits && !d.editedFields) {
@@ -1511,25 +1698,54 @@ render();
 app.addEventListener('click', async (e) => {
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
   closeInsertMenus();
+  if (openFontPicker && !(e.target as HTMLElement).closest('[data-font-picker]')) closeFontPicker();
   const el = (e.target as HTMLElement).closest('button');
   if (!el) return;
+  if (el.dataset.act === 'font-picker') {
+    const slot = el.dataset.slot as FontSlot;
+    if (openFontPicker === slot) closeFontPicker(true); else openPicker(slot);
+    return;
+  }
+  if (el.dataset.act === 'font-option') {
+    const slot = el.dataset.slot as FontSlot;
+    const role: FontRole = slot === 'headingFont' ? 'heading' : 'body';
+    const cur = resolveStyle(project.style);
+    openFontPicker = null;
+    if (el.dataset.font && isFontChoiceForRole(el.dataset.font, role, cur.customFonts)) {
+      setStyle({ ...cur, [slot]: el.dataset.font });
+    } else {
+      syncFontPickers();
+    }
+    app.querySelector<HTMLElement>(`[data-font-picker="${slot}"] .font-picker-btn`)?.focus();
+    return;
+  }
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
   if (el.dataset.act === 'open-style') {
     styleOpen = true;
+    openFontPicker = null;
+    ensureBuilderFonts();
     render();
     app.querySelector<HTMLElement>('[data-testid=style-drawer]')?.focus();
     return;
   }
   if (el.dataset.act === 'style-preset') {
     const preset = STYLE_PRESETS.find((p) => p.id === el.dataset.preset);
-    if (preset) setStyle({ ...preset.style });
+    if (preset) {
+      const { customFonts } = resolveStyle(project.style);
+      setStyle({ ...preset.style, ...(customFonts ? { customFonts } : {}) });
+    }
     return;
   }
   if (el.dataset.act === 'style-radius') {
     if (isRadius(el.dataset.radius)) setStyle({ ...resolveStyle(project.style), radius: el.dataset.radius });
     return;
   }
-  if (el.dataset.act === 'style-reset') { setStyle({ ...DEFAULT_SITE_STYLE }); return; }
+  if (el.dataset.act === 'style-add-font') { void addCustomFont(); return; }
+  if (el.dataset.act === 'style-reset') {
+    const { customFonts } = resolveStyle(project.style);
+    setStyle({ ...DEFAULT_SITE_STYLE, ...(customFonts ? { customFonts } : {}) });
+    return;
+  }
   if (el.dataset.go) {
     styleOpen = false;
     // Pages list only. The mode is left alone, so switching pages on Publish Site
@@ -1609,7 +1825,7 @@ app.addEventListener('click', async (e) => {
     case 'start-over':
       if (!d?.content || !confirm("Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) return;
       d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-      d.acceptedAnswers = undefined; d.answersUnlocked = undefined; delete results[d.id];
+      d.acceptedAnswers = undefined; d.answersUnlocked = undefined; d.notesReviewed = undefined; delete results[d.id];
       questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);
       mode = 'build'; persist(); render();
       break;

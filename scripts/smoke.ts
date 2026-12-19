@@ -243,7 +243,14 @@ try {
   await pasteReply(caseStudyReplyWithLegacyNewRow());
   await page.getByTestId('ok').waitFor();
   assert(!(await page.locator('.warnings, .errors, .ok').allInnerTexts()).join('\n').includes('newRow'), 'a leftover newRow in the reply is not shown as an error or warning');
-  assert(await page.getByText('The AI assumed').isVisible(), 'assumptions are shown before publishing');
+  assert(await page.getByTestId('ai-notes').isVisible(), 'AI notes sit in an accordion at the bottom of Build with AI');
+  assert(await page.getByTestId('ai-notes-badge').isVisible(), 'unreviewed AI notes carry the red badge');
+  assert(!(await page.getByText('The AI assumed').isVisible()), 'assumptions start collapsed');
+  await page.getByTestId('ai-notes').locator('summary').click();
+  assert(await page.getByText('The AI assumed').isVisible(), 'expanding shows the assumptions before publishing');
+  assert(await page.getByText('Open questions you could answer later').isVisible(), 'expanding shows the open questions too');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=ai-notes-badge]').length === 0);
+  assert((await page.getByTestId('ai-notes-badge').count()) === 0, 'expanding marks the notes reviewed and clears the badge');
   assert(!(await page.getByTestId('mode-settings').isDisabled()), 'Page settings is on');
   await page.frameLocator('[data-testid=preview]').getByRole('heading', { level: 1 }).waitFor();
   step('the sample reply validates, the preview appears on the right, and Page settings turns on');
@@ -318,6 +325,7 @@ try {
   await page.reload();
   assert(await drawerOpen(), 'open is remembered');
   await page.getByTestId('nav-caseStudy').click();
+  assert((await page.getByTestId('ai-notes-badge').count()) === 0, 'reviewed AI notes stay reviewed across reloads');
   step('drawer: button by keyboard, « » label, Escape, Site style reachable when closed, remembered across reloads');
 
   // Page settings: replace an image (twice: second pick replaces the first in place)
@@ -627,9 +635,28 @@ try {
   });
   await frame.getByRole('heading', { level: 1 }).waitFor();
   step('Site style drawer opens and takes focus');
-  assert((await page.getByTestId('style-fonts-note').textContent() ?? '').includes("visitors' browsers will contact Google"), 'Google Fonts note is in the drawer');
-
+  assert((await page.getByTestId('style-fonts-note').count()) === 0, 'no CDN note in the style drawer');
+  // Font picker: names preview in their own font, role filtering holds.
+  await page.getByTestId('style-heading-font').click();
+  const fraunces = page.getByTestId('style-heading-font-option').filter({ hasText: 'Fraunces' });
+  await fraunces.waitFor();
+  assert((await fraunces.getAttribute('style') ?? '').includes('Fraunces'), 'picker names are set in their own font');
+  await fraunces.click();
   let look = await previewStyle();
+  assert(look.css.includes('Fraunces'), 'picking Fraunces loads it in the preview');
+  assert((await page.getByTestId('style-heading-font').textContent() ?? '').includes('Fraunces'), 'picker button shows the chosen font');
+  await page.getByTestId('style-body-font').click();
+  await page.getByTestId('style-body-font-option').first().waitFor();
+  assert((await page.getByTestId('style-body-font-option').filter({ hasText: 'Fraunces' }).count()) === 0, 'heading-only fonts stay out of the body list');
+  await page.keyboard.press('Escape');
+  assert(await page.getByTestId('style-drawer').isVisible(), 'Escape closes the font list, not the drawer');
+  // Add a Google font starts collapsed.
+  assert(!(await page.getByTestId('style-custom-font-name').isVisible()), 'add-a-font starts collapsed');
+  await page.locator('.style-add-font summary').click();
+  assert(await page.getByTestId('style-custom-font-name').isVisible(), 'add-a-font expands from its summary');
+  step('drawer: font picker previews, role filtering, collapsed add-a-font');
+
+  look = await previewStyle();
   assert(look.primary === '#0a58ca', `a new project starts on the blue primary (${look.primary})`);
   await page.getByTestId('preset-warm').click();
   look = await previewStyle();
@@ -687,6 +714,8 @@ try {
   await publishMode();
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
   assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview while publishing');
+  const cdnNote = await page.getByTestId('publish-cdn-note').textContent() ?? '';
+  assert(cdnNote.includes('Bootstrap from jsDelivr'), 'publish panel carries the calm CDN note');
   await page.locator('[data-setting=siteUrl]').fill('https://dana-example.github.io');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zipPath = join(ART, 'portfolio-site.zip');

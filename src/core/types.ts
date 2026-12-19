@@ -168,6 +168,9 @@ export interface PageDraft {
   reviseNotes?: string;
   /** Fields where a revised AI reply differs from a hand edit; the hand edit was kept. */
   conflicts?: Conflict[];
+  /** True once the user has opened the AI assumptions and open questions.
+   *  Absent means not reviewed yet; a new applied reply clears it. */
+  notesReviewed?: boolean;
 }
 
 export interface SiteSettings {
@@ -190,8 +193,21 @@ export interface SiteSettings {
 }
 
 /** Free fonts offered in Site style. System stacks need no download. */
-export const FONT_IDS = ['system', 'georgia', 'source-sans', 'source-serif', 'dm-sans'] as const;
+export const FONT_IDS = [
+  'system', 'georgia', 'inter', 'source-sans', 'dm-sans', 'manrope', 'work-sans',
+  'open-sans', 'space-grotesk', 'source-serif', 'lora', 'fraunces', 'playfair-display',
+] as const;
 export type FontId = (typeof FONT_IDS)[number];
+
+/** A Google font the person added by name. Bold records whether the family
+ *  actually has a 700 weight; some display families only ship regular. */
+export interface CustomFont {
+  name: string;
+  bold: boolean;
+}
+
+/** A font slot holds a curated id, or `custom:<family name>` for an added font. */
+export type FontRef = FontId | `custom:${string}`;
 
 export const CORNER_RADII = ['square', 'soft', 'round'] as const;
 export type CornerRadius = (typeof CORNER_RADII)[number];
@@ -210,8 +226,10 @@ export interface SiteStyle {
   text: string;
   /** Top bar, home-page band, and footer. */
   header: string;
-  headingFont: FontId;
-  bodyFont: FontId;
+  headingFont: FontRef;
+  bodyFont: FontRef;
+  /** Google fonts added by name, kept as a small library for both slots. */
+  customFonts?: CustomFont[];
   radius: CornerRadius;
 }
 
