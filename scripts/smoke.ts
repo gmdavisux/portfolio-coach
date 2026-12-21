@@ -150,6 +150,16 @@ try {
   assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
   step('answers produce the prompt');
 
+  // Present as: switching audience rewords questions and reframes the prompt.
+  await page.getByTestId('present-as-either').click();
+  assert(await page.getByTestId('questions-body').getByText('Organization and industry').isVisible(), 'either wording replaces Client and industry');
+  assert((await page.getByTestId('prompt').inputValue()).includes('open to employment or consulting'), 'either prompt carries deliberate neutrality');
+  await page.getByTestId('present-as-employee').click();
+  assert(await page.getByTestId('questions-body').getByText('Company or team').isVisible(), 'employee wording replaces Client and industry');
+  await page.getByTestId('present-as-consultant').click();
+  assert(await page.getByTestId('questions-body').getByText('Client and industry').isVisible(), 'consultant wording returns');
+  step('present as switch rewords questions and prompt');
+
   // Step 2 prompt: faded clipped preview, Show more expands, Show less collapses.
   assert(await page.getByTestId('prompt-more').isVisible(), 'the prompt preview offers Show more');
   assert((await page.getByTestId('prompt-more').innerText()).includes('Show more'), 'the toggle reads Show more while clipped');
@@ -1502,7 +1512,7 @@ try {
   await openDrawer();
   assert((await page.getByTestId('drawer').locator('.pname', { hasText: 'Acme Redesign' }).count()) === 1, 'setting the title renames the page in the sidebar menu list');
   assert((await page.locator('.ctl-name').innerText()) === 'Acme Redesign', 'setting the title renames the drawer heading live');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Acme Redesign \u00b7 page', 'setting the title renames the header bar live');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Acme Redesign', 'setting the title renames the header bar live');
   step('a title typed on a new case study renames it in the menu and its web address');
 
   // Remove this case study from Page settings (built), then an unbuilt one too.

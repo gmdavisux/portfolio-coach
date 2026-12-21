@@ -1,15 +1,39 @@
 // Builds the copy-and-paste prompt from the Notion plan's v0 template.
-import { QUESTIONS, PAGE_TYPE_LABEL, workTypeOf } from './questions.ts';
-import type { PageDraft, Removal, SiteProject } from './types.ts';
+import { pageTypeLabel, presentAsOf, questionsFor, workTypeOf } from './questions.ts';
+import type { PageDraft, PresentAs, Removal, SiteProject } from './types.ts';
 import { fieldLabel } from './merge.ts';
 import { pagePath } from './paths.ts';
 
 export const MAX_CLARIFYING_QUESTIONS = 3;
 export const NOT_PROVIDED = 'Not provided.';
 
-const INTRO = `You are writing website copy for this kind of work: {{workType}}.
-The audience is prospective clients, not hiring managers, unless the
-answers say otherwise.
+const AUDIENCE: Record<PresentAs, string> = {
+  consultant: `The audience is prospective clients, not hiring managers, unless the
+answers say otherwise. Speak to someone deciding whether to hire this
+person for a project: services, engagement outcomes, and how to start.`,
+  employee: `The audience is hiring managers, not prospective clients, unless the
+answers say otherwise. Speak to someone deciding whether to interview
+this person for a role: fit for the team, impact in past roles, and
+what they would bring to the next one.`,
+  either: `The person is open to employment or consulting. Write so both a
+hiring manager and a prospective client feel spoken to. This neutrality
+must be deliberate, not vague: avoid language that commits to either
+arrangement, such as "clients," "your team," "engagements," or "the
+role." Lead with the work, the problems solved, and the results, and
+let the reader imagine the arrangement.`,
+};
+
+const CTA: Record<PresentAs, string> = {
+  consultant: 'Calls to action invite starting a project or a conversation about one.',
+  employee: 'Calls to action invite a conversation about a role or an interview.',
+  either: 'Calls to action stay neutral: getting in touch, starting a conversation. Never "hire me for your project" and never "consider me for your team."',
+};
+
+function intro(project: SiteProject): string {
+  const presentAs = presentAsOf(project);
+  return `You are writing website copy for this kind of work: ${workTypeOf(project)}.
+${AUDIENCE[presentAs]}
+${CTA[presentAs]}
 
 Tone: plain, specific, and confident. Short sentences. Lead with the
 problem and the result. Use the person's own words where they are
@@ -21,13 +45,24 @@ Facts: Use only the answers below. Never invent names, clients, dates,
 awards, tools, materials, or numbers. If something needed for a strong
 line is missing, do not guess. Put it in "openQuestions" or
 "assumptions," and write the copy so it still works without the missing
-fact. If a number was not in the answers, do not add one.`;
+fact. If a number was not in the answers, do not add one.
+
+Story: The strongest trait to showcase is uncovering or reframing the
+problem: finding the need behind the need, and solving the right
+problem. When the answers describe what the real problem turned out to
+be, make that discovery the turning point of the story: the problem as
+first stated, what was uncovered, the reframed problem, then the
+solution. Feature measurable results early, in the opening lines or the
+facts strip, not buried at the end. Put the strongest numbers in
+"facts" as label and value pairs so they scan at a glance. Only use
+numbers that appear in the answers.`;
+}
 
 const CLARIFY = `You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
 in ordinary language, if and only if an answer is ambiguous or a
 required fact for honest copy is missing. Do not ask questions you can
 leave as openQuestions in the final block. After those questions are
-answered — or if you do not need any — output the page.`;
+answered, or if you do not need any, output the page.`;
 
 /** Output and copy rules shared by the first prompt and the revise prompt. */
 export const OUTPUT_RULES = `Final output rules:
@@ -78,7 +113,7 @@ sections (array of {id, heading, body, width}; heading may be null;
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
-  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery" —
+  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery",
     just that one word, in lowercase, with no other text.
     "hero" = large image at the top of the page;
     "inline" = sits with a section;
@@ -113,7 +148,7 @@ Example of one image object (copy this shape):
   "optional": false
 }`;
 
-export const PROMPT_TEMPLATE = `${INTRO}
+export const PROMPT_TEMPLATE = `{{intro}}
 
 ${CLARIFY}
 
@@ -132,8 +167,8 @@ for other pages, use only if needed for context):
 
 ${SCHEMA_TEXT}`;
 
-export function answersBlock(page: PageDraft): string {
-  return QUESTIONS[page.pageType]
+export function answersBlock(page: PageDraft, presentAs: PresentAs = 'consultant'): string {
+  return questionsFor(page.pageType, presentAs)
     .map((x) => {
       const v = (page.answers[x.id] ?? '').trim();
       const tag = x.required ? 'required' : 'optional';
@@ -148,7 +183,7 @@ export function existingPagesBlock(page: PageDraft, project: SiteProject): strin
   return others
     .map((p) => {
       const c = p.content!;
-      return `- ${PAGE_TYPE_LABEL[c.pageType]}: ${c.title} (/${pagePath(c)}) — ${c.metaDescription}`;
+      return `- ${pageTypeLabel(c.pageType, presentAsOf(project))}: ${c.title} (/${pagePath(c)}): ${c.metaDescription}`;
     })
     .join('\n');
 }
@@ -167,22 +202,32 @@ const fill = (tpl: string, vars: Record<string, string>) =>
 export function buildPrompt(page: PageDraft, project: SiteProject): string {
   const { siteName, consultantName } = siteIdentity(project);
   return fill(PROMPT_TEMPLATE, {
+    intro: intro(project),
     maxClarifyingQuestions: String(MAX_CLARIFYING_QUESTIONS),
     pageType: page.pageType,
     siteName,
     consultantName,
     workType: workTypeOf(project),
-    answersBlock: answersBlock(page),
+    answersBlock: answersBlock(page, presentAsOf(project)),
     existingPagesBlock: existingPagesBlock(page, project),
   });
 }
 
 /** Answers that changed since the page copy was accepted, as [question label, was, now]. */
-export function changedAnswers(page: PageDraft): [string, string, string][] {
+export function changedAnswers(page: PageDraft, project?: SiteProject): [string, string, string][] {
   const before = page.acceptedAnswers ?? page.answers;
-  return QUESTIONS[page.pageType]
+  const presentAs = project ? presentAsOf(project) : 'consultant';
+  const out = questionsFor(page.pageType, presentAs)
     .map((x): [string, string, string] => [x.label, (before[x.id] ?? '').trim(), (page.answers[x.id] ?? '').trim()])
     .filter(([, was, now]) => was !== now);
+  // Switching who the site presents as reframes every page, so it counts
+  // as a changed answer for pages whose copy was accepted under another
+  // audience. Older saves have no acceptedPresentAs; migration fills it.
+  if (project && page.content && page.acceptedPresentAs && page.acceptedPresentAs !== presentAs) {
+    const label = (v: PresentAs) => v === 'either' ? 'Open to either' : v === 'employee' ? 'Employee' : 'Consultant';
+    out.unshift(['Present as', label(page.acceptedPresentAs), label(presentAs)]);
+  }
+  return out;
 }
 
 function removedLines(removed: Removal[] = []): string {
@@ -200,9 +245,9 @@ export function buildRevisePrompt(page: PageDraft, project: SiteProject): string
   const { siteName, consultantName } = siteIdentity(project);
   const c = page.content;
   const edited = (page.editedFields ?? []).filter((x) => x);
-  const changes = changedAnswers(page);
+  const changes = changedAnswers(page, project);
   const show = (v: string) => (v ? v : NOT_PROVIDED);
-  return fill(`${INTRO}
+  return fill(`{{intro}}
 
 You already wrote this page. Please revise it. The current version is
 below, including changes the person made by hand.
@@ -246,6 +291,7 @@ Rules for the revision:
   questions; list anything missing in "openQuestions".
 
 ${SCHEMA_TEXT}`, {
+    intro: intro(project),
     pageType: page.pageType,
     siteName,
     consultantName,
@@ -254,6 +300,6 @@ ${SCHEMA_TEXT}`, {
     editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
     removedBlock: removedLines(page.removed),
     changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',
-    answersBlock: answersBlock(page),
+    answersBlock: answersBlock(page, presentAsOf(project)),
   });
 }

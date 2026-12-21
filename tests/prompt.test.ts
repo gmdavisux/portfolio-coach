@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildPrompt } from '../src/core/prompt.ts';
+import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { migrateProject } from '../src/core/migrate.ts';
-import { DEFAULT_WORK_TYPE, missingRequired, QUESTIONS } from '../src/core/questions.ts';
+import { DEFAULT_WORK_TYPE, missingRequired, presentAsOf, questionsFor, QUESTIONS } from '../src/core/questions.ts';
 
 describe('questions', () => {
   it('has the v0 question counts and required flags from the plan', () => {
     expect(QUESTIONS.home.length).toBe(7);
     expect(QUESTIONS.about.length).toBe(9);
-    expect(QUESTIONS.caseStudy.length).toBe(16);
+    expect(QUESTIONS.caseStudy.length).toBe(17);
     expect(QUESTIONS.contact.length).toBe(6);
     expect(QUESTIONS.caseStudy.filter((q) => q.required).map((q) => q.id))
       .toEqual(['projectName', 'client', 'problem', 'role', 'outcome', 'imagesHave']);
@@ -103,5 +103,77 @@ describe('work type in the prompt', () => {
     const p = buildPrompt(home, loaded);
     expect(p).toContain(`this kind of work: ${DEFAULT_WORK_TYPE}`);
     expect(migrateProject(loaded)).toEqual(loaded); // safe to run again
+  });
+});
+
+describe('present as', () => {
+  it('defaults older saves to consultant and rewords questions per audience', () => {
+    const project = exampleProject();
+    expect(presentAsOf(project)).toBe('consultant');
+    const text = (pt: 'home'|'about'|'caseStudy'|'contact', id: string, as: 'employee'|'consultant'|'either') =>
+      questionsFor(pt, as).find((q) => q.id === id)!.text;
+    expect(text('home', 'wantedClients', 'consultant')).toBe('Clients wanted');
+    expect(text('home', 'wantedClients', 'employee')).toBe('Roles you want');
+    expect(text('home', 'wantedClients', 'either')).toBe('Who you want to work with');
+    expect(text('about', 'services', 'employee')).toBe('What you bring');
+    expect(text('about', 'services', 'either')).toBe('What you do best');
+    expect(text('contact', 'howStart', 'employee')).toBe('What you are looking for next');
+    expect(text('caseStudy', 'client', 'either')).toBe('Organization and industry');
+    // Same ids in every audience, so answers survive a switch.
+    for (const as of ['employee', 'either'] as const)
+      expect(questionsFor('caseStudy', as).map((q) => q.id)).toEqual(QUESTIONS.caseStudy.map((q) => q.id));
+  });
+
+  it('puts reframe after the stated problem and results right after outcome', () => {
+    const ids = QUESTIONS.caseStudy.map((q) => q.id);
+    expect(ids.indexOf('reframe')).toBe(ids.indexOf('problem') + 1);
+    expect(ids.indexOf('results')).toBe(ids.indexOf('outcome') + 1);
+    expect(QUESTIONS.caseStudy.find((q) => q.id === 'reframe')!.required).toBe(false);
+  });
+
+  it('writes the audience paragraph and story rules into the prompt', () => {
+    const project = exampleProject();
+    const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
+    expect(buildPrompt(cs, project)).toContain('The audience is prospective clients');
+    project.settings.presentAs = 'employee';
+    expect(buildPrompt(cs, project)).toContain('The audience is hiring managers');
+    project.settings.presentAs = 'either';
+    const p = buildPrompt(cs, project);
+    expect(p).toContain('open to employment or consulting');
+    expect(p).toContain('neutrality');
+    expect(p).toContain('need behind the need');
+    expect(p).toContain('turning point of the story');
+    expect(p).toContain('Feature measurable results early');
+    expect(p).toContain('What you discovered the real problem was (optional):');
+    expect(p).not.toContain('\u2014');
+  });
+
+  it('counts an audience switch as a changed answer on built pages', () => {
+    const project = migrateProject(exampleProject());
+    const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
+    const r = extractHandback(EXAMPLE_REPLIES.caseStudy);
+    if (!r.ok) throw new Error('example invalid');
+    cs.content = r.page;
+    cs.acceptedAnswers = { ...cs.answers };
+    cs.acceptedPresentAs = 'consultant';
+    expect(changedAnswers(cs, project)).toEqual([]);
+    project.settings.presentAs = 'either';
+    expect(changedAnswers(cs, project)).toEqual([['Present as', 'Consultant', 'Open to either']]);
+    expect(buildRevisePrompt(cs, project)).toContain('Present as');
+  });
+
+  it('migration keeps problem answers, drops a bogus presentAs, and records accepted audience', () => {
+    const raw = exampleProject();
+    const cs = raw.pages.find((p) => p.pageType === 'caseStudy')!;
+    const r = extractHandback(EXAMPLE_REPLIES.caseStudy);
+    if (!r.ok) throw new Error('example invalid');
+    cs.content = r.page;
+    (raw.settings as unknown as Record<string, unknown>).presentAs = 'rockstar';
+    const loaded = migrateProject(raw);
+    expect(loaded.settings.presentAs).toBeUndefined();
+    const lcs = loaded.pages.find((p) => p.pageType === 'caseStudy')!;
+    expect(lcs.answers.problem).toBe(cs.answers.problem);
+    expect(lcs.acceptedPresentAs).toBe('consultant');
+    expect(migrateProject(loaded)).toEqual(loaded);
   });
 });

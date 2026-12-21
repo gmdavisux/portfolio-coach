@@ -1,4 +1,4 @@
-import { QUESTIONS, PAGE_TYPE_LABEL, missingRequired, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
+import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questionsFor, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback, looksLikeReply } from '../core/extract.ts';
 import { buildSite, cardImageIndex, renderPage } from '../core/render.ts';
@@ -15,7 +15,7 @@ import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { clearProject, drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
@@ -67,6 +67,8 @@ const questionsOpen = new Map<string, boolean>();
 /** The shared work-type setting as it was when a page's answers were unlocked,
  *  so Cancel Edit can put it back. Keyed by draft id, session only. */
 const workTypeAtUnlock = new Map<string, string>();
+/** Present as when a page's answers were unlocked, restored by Cancel Edit. */
+const presentAsAtUnlock = new Map<string, PresentAs | undefined>();
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
@@ -120,7 +122,7 @@ function imagesBySlug(): ImageStore {
 
 function pageName(d: PageDraft): string {
   if (d.pageType === 'caseStudy') return d.content?.navLabel || d.answers.projectName?.trim() || 'New case study';
-  return PAGE_TYPE_LABEL[d.pageType];
+  return pageTypeLabel(d.pageType, presentAsOf(project));
 }
 
 /** Slugs already in use, so a new blank page gets a unique one. */
@@ -144,7 +146,7 @@ function ensureContent(d: PageDraft): PortfolioPageV1 {
 const UNEDITED_INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
 
 function status(d: PageDraft): { cls: string; text: string } {
-  if (d.content && changedAnswers(d).length) return { cls: 'mid', text: 'Answers changed' };
+  if (d.content && changedAnswers(d, project).length) return { cls: 'mid', text: 'Answers changed' };
   if (d.content) return { cls: 'done', text: d.manualEdits ? 'Page ready (edited)' : 'Page ready' };
   if (missingRequired(d.pageType, d.answers).length) return { cls: 'todo', text: 'Answer questions' };
   return { cls: 'mid', text: 'Prompt ready' };
@@ -324,7 +326,7 @@ function stageBar(d: PageDraft | undefined): string {
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
+  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d, project).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
@@ -335,13 +337,13 @@ function stageHtml(d: PageDraft): string {
 
 const BUILD_INTRO: Record<PageType, string> = {
   home: 'Your name, what you do, and who for. The home page also lists your case studies automatically.',
-  about: 'Who you are, who you help, and what you offer. About and Services stay on one page.',
+  about: 'Who you are, who you help, and what you offer, all on one page.',
   caseStudy: 'This is the heart of the portfolio. Answer what you can and skip what you do not have. Never invent a number to fill a blank.',
   contact: 'How people reach you. Your email becomes a big button on the page.',
 };
 
 function buildPanel(d: PageDraft): string {
-  const qs = QUESTIONS[d.pageType];
+  const qs = questionsFor(d.pageType, presentAsOf(project));
   const missing = missingRequired(d.pageType, d.answers);
   const res = results[d.id];
   const isLocked = locked(d);
@@ -367,6 +369,11 @@ function buildPanel(d: PageDraft): string {
       <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked ? ' disabled' : ''}>
       <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
     </label>
+    <div class="q">
+      <span class="qtext">Present as</span>
+      <div class="seg" role="group" aria-label="Present as">${PRESENT_AS_OPTIONS.map((o) => `<button type="button" data-act="present-as" data-value="${o.id}" data-testid="present-as-${o.id}" aria-pressed="${presentAsOf(project) === o.id}"${isLocked ? ' disabled' : ''}>${o.label}</button>`).join('')}</div>
+      <span class="qhelp">Who the site speaks to. Switching rewords the questions and reframes the copy on the next revise. Your answers stay.</span>
+    </div>
     <form class="questions" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
@@ -404,7 +411,7 @@ function buildPanel(d: PageDraft): string {
 /** Shown when answers changed after the page was written. */
 function staleNotice(d: PageDraft, withButton = true): string {
   if (!d.content) return '';
-  const n = changedAnswers(d).length;
+  const n = changedAnswers(d, project).length;
   if (!n) return '';
   return `<div class="notice stale" data-testid="stale">You changed ${n === 1 ? 'an answer' : `${n} answers`} since the AI wrote this page, so the page may be out of date.
     ${withButton ? '<button type="button" class="small" data-act="goto-revise">Revise with AI</button>' : 'Use <em>Revise with AI</em> below to update it.'}</div>`;
@@ -438,7 +445,7 @@ function conflictsBlock(d: PageDraft): string {
 
 /** Compact prompt in the subbar when changed answers leave the page out of date. */
 function reviseBar(d: PageDraft): string {
-  const stale = changedAnswers(d).length > 0;
+  const stale = changedAnswers(d, project).length > 0;
   return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
     <button type="button" class="small${stale ? '' : ' ghost'}" data-act="goto-revise" data-testid="goto-revise">Revise with AI</button></div>`;
 }
@@ -1539,7 +1546,7 @@ function refreshPromptAndNav(d: PageDraft): void {
   if (stale) stale.innerHTML = staleNotice(d);
   const revise = app.querySelector('[data-slot=revise-bar]');
   if (revise) {
-    revise.innerHTML = changedAnswers(d).length ? reviseBar(d) : '';
+    revise.innerHTML = changedAnswers(d, project).length ? reviseBar(d) : '';
     fitPreview();
   }
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
@@ -1683,9 +1690,9 @@ function checkReply(d: PageDraft): void {
     if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
       r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
     const accept = () => {
-      d.acceptedAnswers = { ...d.answers }; d.answersUnlocked = false;
+      d.acceptedAnswers = { ...d.answers }; d.acceptedPresentAs = presentAsOf(project); d.answersUnlocked = false;
       d.notesReviewed = undefined;
-      questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id);
+      questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
     };
     if (d.content && d.manualEdits && !d.editedFields) {
       // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
@@ -1809,7 +1816,7 @@ app.addEventListener('click', async (e) => {
     case 'example': {
       if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear();
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear();
       project = migrateProject(exampleProject());
       const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
       cs.rawReply = EXAMPLE_REPLIES.caseStudy;
@@ -1824,7 +1831,7 @@ app.addEventListener('click', async (e) => {
     case 'reset':
       if (!confirm('Delete all answers, pages and images in this browser?')) return;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear();
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear();
       project = blank();
       images = {};
       await imageDb.clear().catch(() => {});
@@ -1846,13 +1853,13 @@ app.addEventListener('click', async (e) => {
     case 'start-over':
       if (!d?.content || !confirm("Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) return;
       d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-      d.acceptedAnswers = undefined; d.answersUnlocked = undefined; d.notesReviewed = undefined; delete results[d.id];
-      questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id);
+      d.acceptedAnswers = undefined; d.acceptedPresentAs = undefined; d.answersUnlocked = undefined; d.notesReviewed = undefined; delete results[d.id];
+      questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
       mode = 'build'; persist(); render();
       break;
     case 'remove-case':
       if (!d || !confirm(`Remove "${pageName(d)}"? Its answers and copy will be deleted.`)) return;
-      questionsOpen.delete(d.id); workTypeAtUnlock.delete(d.id);
+      questionsOpen.delete(d.id); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
       project.pages = project.pages.filter((p) => p.id !== d.id);
       for (const k of Object.keys(images)) if (k.startsWith(`${d.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
       persist();
@@ -1860,6 +1867,15 @@ app.addEventListener('click', async (e) => {
       mode = 'build';
       render();
       break;
+    case 'present-as': {
+      const v = el.dataset.value as PresentAs;
+      if (!d || presentAsOf(project) === v) break;
+      project.settings.presentAs = v;
+      persist();
+      renderControls();
+      app.querySelector<HTMLElement>(`[data-testid=present-as-${v}]`)?.focus();
+      break;
+    }
     case 'toggle-questions':
       if (!d) return;
       questionsOpen.set(d.id, !questionsShown(d));
@@ -1868,7 +1884,7 @@ app.addEventListener('click', async (e) => {
       break;
     case 'unlock':
       if (!d) return;
-      workTypeAtUnlock.set(d.id, project.settings.workType ?? '');
+      workTypeAtUnlock.set(d.id, project.settings.workType ?? ''); presentAsAtUnlock.set(d.id, project.settings.presentAs);
       d.answersUnlocked = true;
       persist();
       render();
@@ -1880,6 +1896,7 @@ app.addEventListener('click', async (e) => {
       if (d.acceptedAnswers) d.answers = { ...d.acceptedAnswers };
       const wt = workTypeAtUnlock.get(d.id);
       if (wt !== undefined) { project.settings.workType = wt; workTypeAtUnlock.delete(d.id); }
+      if (presentAsAtUnlock.has(d.id)) { project.settings.presentAs = presentAsAtUnlock.get(d.id); presentAsAtUnlock.delete(d.id); }
       d.answersUnlocked = false;
       persist();
       render();
@@ -1890,8 +1907,12 @@ app.addEventListener('click', async (e) => {
       mode = 'build';
       setDrawer(true);
       renderControls();
-      document.getElementById('revise')?.scrollIntoView();
-      app.querySelector<HTMLElement>('[data-testid=copy-revise]')?.focus();
+      // Scroll only the drawer, never the outer document: scrollIntoView
+      // drags the fixed-height shell up and blanks the bottom half.
+      const reviseEl = document.getElementById('revise');
+      const scroller = reviseEl?.closest<HTMLElement>('.ctl-scroll');
+      if (reviseEl && scroller) scroller.scrollTop += reviseEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      app.querySelector<HTMLElement>('[data-testid=copy-revise]')?.focus({ preventScroll: true });
       break;
     case 'keep-all':
       if (d) { d.conflicts = []; persist(); render(); }

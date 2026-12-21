@@ -162,6 +162,9 @@ export interface PageDraft {
   editedFields?: string[];
   /** The answers as they were when the current page copy was accepted (to show what changed). */
   acceptedAnswers?: Record<string, string>;
+  /** The Present as setting when the current page copy was accepted, so
+   *  switching audience raises the same out-of-date notice as an answer change. */
+  acceptedPresentAs?: PresentAs;
   /** Answers are read-only once the AI has written the page, unless the user unlocks them. */
   answersUnlocked?: boolean;
   /** Older saves only: steering note from the Revise step, migrated into answers.steering on load. */
@@ -173,6 +176,10 @@ export interface PageDraft {
   notesReviewed?: boolean;
 }
 
+/** Who the site speaks to: a hiring manager, a prospective client, or both. */
+export type PresentAs = 'employee' | 'consultant' | 'either';
+export const PRESENT_AS: readonly PresentAs[] = ['employee', 'consultant', 'either'];
+
 export interface SiteSettings {
   /** Public base URL, used for the sitemap and canonical links, e.g. https://jane.github.io */
   siteUrl: string;
@@ -181,6 +188,11 @@ export interface SiteSettings {
    * Missing or blank on older saves means the default, "Industrial design consulting".
    */
   workType?: string;
+  /**
+   * Who the site presents as. Missing on older saves means 'consultant',
+   * which is what the prompt assumed before this setting existed.
+   */
+  presentAs?: PresentAs;
   /**
    * Site-wide words edited in the preview. Missing or blank means derive:
    * ownerName from the Home name answer, siteName from the Home site-name
