@@ -124,7 +124,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .advice li{margin-bottom:.3rem}
 .advice-notes{margin:0 0 1rem}
 .advice-notes .advice{padding:.4rem .5rem .4rem 1.7rem}
-.info-icon{display:inline-flex;align-items:center;justify-content:center;width:1.05em;height:1.05em;border:1.5px solid currentColor;border-radius:50%;font-family:Georgia,serif;font-style:italic;font-weight:700;font-size:.85em;line-height:1;vertical-align:-.12em;margin-right:.35em}
+.info-icon{display:inline-flex;align-items:center;justify-content:center;width:1.05em;height:1.05em;border:1.5px solid currentColor;border-radius:50%;font-style:italic;font-weight:700;font-size:.85em;line-height:1;vertical-align:-.12em;margin-right:.35em}
 .advice-sub{font-size:.95rem;margin:.8rem 0 .2rem}
 .advice-notes .advice-sub{padding:0 .5rem}
 .step-questions .qtext{font-weight:600}
@@ -422,6 +422,12 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .lock-note{border-radius:10px;background:#fdf3e0;border:1px solid #ecd9ae}
 .lock-note button{background:var(--surface)}
 .revise-bar{border-radius:9px;background:var(--surface-2);border-color:var(--line-2)}
+.revise-bar button.small,.lock-note button.small{color:#fff;background:var(--primary);border-color:var(--primary);font-weight:700}
+.revise-bar button.small:hover:not(:disabled),.lock-note button.small:hover:not(:disabled){color:#fff;background:var(--primary-d);border-color:var(--primary-d)}
+.revise-bar button.small:active:not(:disabled),.lock-note button.small:active:not(:disabled){color:#fff;background:var(--primary-dd);border-color:var(--primary-dd)}
+.revise-bar button.small.ghost{color:var(--primary-d);background:var(--surface);border-color:var(--primary)}
+.revise-bar button.small.ghost:hover:not(:disabled){color:var(--primary-dd);background:var(--tint);border-color:var(--primary-d)}
+.revise-bar button.small.ghost:active:not(:disabled){color:var(--primary-dd);background:var(--tint-2);border-color:var(--primary-d)}
 /* Style drawer, block panel, modal */
 .style-drawer{padding:16px 18px 20px;box-shadow:-10px 0 28px rgba(20,30,45,.12)}
 .style-drawer select,.style-hex{padding:8px 10px;min-height:38px}
@@ -444,3 +450,9 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .tools li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink-2)}
 .tool-ico{flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--primary-d);font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
 .advice-notes .tools{padding:.4rem .5rem .4rem}
+
+/* Connected modes (Robot/Nerd): Change/Save fixed width, connected line */
+.draft-toggle-btn{width:4.75rem;text-align:center}
+.draft-save-help{margin:.6rem 0 0;color:var(--muted);font-size:.9rem;text-align:right}
+.connected-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 0 1rem;padding:.5rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600;color:var(--ink-2)}
+.connected-line button{flex:none}

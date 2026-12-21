@@ -5,6 +5,8 @@ import type { ImageFile, SiteProject } from '../core/types.ts';
 const PROJECT_KEY = 'portfolio-coach.project.v1';
 const TOKEN_KEY = 'portfolio-coach.github-token';
 const PUBLISH_KEY = 'portfolio-coach.publish-target';
+const GEMINI_KEY = 'portfolio-coach.gemini-key';
+const OLLAMA_KEY = 'portfolio-coach.ollama';
 
 export function loadProject(): SiteProject | null {
   try {
@@ -25,6 +27,28 @@ export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY) ?? '',
   set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
   clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+
+/** The Gemini API key, browser only, same pattern as the GitHub token. */
+export const geminiKeyStore = {
+  get: () => localStorage.getItem(GEMINI_KEY) ?? '',
+  set: (k: string) => localStorage.setItem(GEMINI_KEY, k),
+  clear: () => localStorage.removeItem(GEMINI_KEY),
+};
+
+export interface OllamaChoice { address: string; model: string }
+/** The local Ollama address and model the person picked, browser only. */
+export const ollamaStore = {
+  get: (): OllamaChoice => {
+    try {
+      const v = JSON.parse(localStorage.getItem(OLLAMA_KEY) ?? '{}') as Partial<OllamaChoice>;
+      return { address: v.address ?? '', model: v.model ?? '' };
+    } catch {
+      return { address: '', model: '' };
+    }
+  },
+  set: (v: OllamaChoice) => localStorage.setItem(OLLAMA_KEY, JSON.stringify(v)),
+  clear: () => localStorage.removeItem(OLLAMA_KEY),
 };
 
 export interface PublishTarget { owner: string; repo: string; branch: string; enablePages: boolean }

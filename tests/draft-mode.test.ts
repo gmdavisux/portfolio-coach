@@ -59,7 +59,7 @@ describe('draft mode migration', () => {
     expect(migrateProject(known).settings.draftMode).toBe('manual');
 
     const unknown = project();
-    (unknown.settings as { draftMode?: string }).draftMode = 'api';
+    (unknown.settings as { draftMode?: string }).draftMode = 'smart';
     expect(migrateProject(unknown).settings.draftMode).toBeUndefined();
   });
 
@@ -67,11 +67,21 @@ describe('draft mode migration', () => {
     expect(migrateProject(project()).settings.draftMode).toBeUndefined();
   });
 
-  it('isDraftMode knows only the modes that work today', () => {
+  it('isDraftMode knows the four modes that work today', () => {
     expect(isDraftMode('paste')).toBe(true);
+    expect(isDraftMode('api')).toBe(true);
+    expect(isDraftMode('local')).toBe(true);
     expect(isDraftMode('manual')).toBe(true);
-    expect(isDraftMode('api')).toBe(false);
-    expect(isDraftMode('local')).toBe(false);
+    expect(isDraftMode('smart')).toBe(false);
     expect(isDraftMode(undefined)).toBe(false);
+  });
+
+  it('keeps saved api and local choices through migration', () => {
+    for (const mode of ['api', 'local'] as const) {
+      const p = project();
+      p.settings.draftMode = mode;
+      expect(migrateProject(p).settings.draftMode).toBe(mode);
+      expect(draftModeOf(p)).toBe(mode);
+    }
   });
 });

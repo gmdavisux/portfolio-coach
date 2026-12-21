@@ -18,7 +18,8 @@ import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builde
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
 import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
-import { drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
+import { drawerStore, geminiKeyStore, imageDb, loadProject, ollamaStore, publishTargetStore, saveProject, tokenStore } from './store.ts';
+import { AiError, GEMINI_MODEL, OLLAMA_DEFAULT_ADDRESS, geminiGenerate, normalizeOllamaAddress, ollamaGenerate, ollamaListModels, validateGeminiKey } from '../core/ai-transport.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 
 // ---------------- state ----------------
@@ -76,6 +77,12 @@ let draftCardOpen = false;
 /** The radio selected in the expanded card. At the gate this is only a
  *  pending pick until Continue saves it; paste is preselected. */
 let pendingDraftMode: DraftMode = 'paste';
+/** Connected modes, session only: setup feedback, busy flags, failures. */
+let connectError = '';
+let connectBusy = false;
+let ollamaModels: string[] | null = null;
+let aiBusyId = '';
+const aiFailure: Record<string, string> = {};
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
@@ -344,12 +351,22 @@ function stageHtml(d: PageDraft): string {
 
 const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string; short: string }[] = [
   {
-    id: 'paste', label: 'Paste my facts into an AI', badge: 'Default mode',
+    id: 'paste', label: 'Paste my facts into an AI', badge: 'Copypasta mode',
     help: 'An AI writes a draft from your answers. You can manually edit everything afterward.',
     short: 'AI drafts it. Edit anything yourself afterward.',
   },
   {
-    id: 'manual', label: 'Write it myself', badge: 'Human mode',
+    id: 'api', label: 'Connect with an API key', badge: 'Robot mode',
+    help: 'Gemini drafts inside this app with a free key. You can manually edit everything afterward.',
+    short: 'Gemini drafts it here. Edit anything yourself afterward.',
+  },
+  {
+    id: 'local', label: 'Use AI on this computer', badge: 'Nerd mode',
+    help: 'A local model in Ollama drafts it; answers stay on this computer. You can manually edit everything afterward.',
+    short: 'Your local model drafts it. Edit anything yourself afterward.',
+  },
+  {
+    id: 'manual', label: 'Write it myself', badge: 'Animal mode',
     help: 'You write the pages yourself. You can switch to an AI draft anytime.',
     short: 'You write it. Switch to an AI draft anytime.',
   },
@@ -370,7 +387,7 @@ function draftModeCard(): string {
     return `<section class="draft-card" data-testid="draft-mode-card">
       <div class="draft-top">
         <span class="draft-question">How do you plan to draft text?</span>
-        <button type="button" class="ghost small" data-act="draft-change" data-testid="draft-change" aria-expanded="false" aria-controls="draft-mode-options">Change</button>
+        <button type="button" class="ghost small draft-toggle-btn" data-act="draft-change" data-testid="draft-change" aria-expanded="false" aria-controls="draft-mode-options">Change</button>
       </div>
       <div class="draft-body">
         <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
@@ -379,11 +396,11 @@ function draftModeCard(): string {
     </section>`;
   }
   const gate = !chosen;
-  const selected = gate ? pendingDraftMode : chosen;
+  const selected = pendingDraftMode;
   return `<section class="draft-card" data-testid="draft-mode-card">
     <div class="draft-top">
       <span class="draft-question" id="draft-mode-question">How do you plan to draft text?</span>
-      ${gate ? '' : '<button type="button" class="ghost small" data-act="draft-hide" data-testid="draft-hide" aria-expanded="true" aria-controls="draft-mode-options">Hide</button>'}
+      <button type="button" class="ghost small draft-toggle-btn" data-act="draft-save" data-testid="draft-save" aria-expanded="true" aria-controls="draft-mode-options">Save</button>
     </div>
     <div class="draft-body">
       <fieldset class="draft-fieldset" id="draft-mode-options" aria-labelledby="draft-mode-question">
@@ -395,8 +412,8 @@ function draftModeCard(): string {
           <span class="draft-help">${o.help}</span>
         </span>
       </label>`).join('')}
-      ${gate ? `<button type="button" data-act="draft-continue" data-testid="draft-continue">Continue with ${draftOption(pendingDraftMode).label}</button>` : ''}
       </fieldset>
+      ${gate ? '<p class="draft-save-help">Save to continue</p>' : ''}
     </div>
   </section>`;
 }
@@ -431,27 +448,18 @@ function writingAdvice(open: boolean): string {
   </details>`;
 }
 
-/** Human mode: no questions, the advice open. */
+/** Animal mode: no questions, the advice open. */
 function manualPanel(): string {
   return writingAdvice(true);
 }
 
-function buildPanel(d: PageDraft): string {
-  const chosen = draftModeOf(project);
-  // First run: the choice is required before any panel content loads below.
-  if (!chosen) return draftModeCard();
-  if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
+function questionsSection(d: PageDraft, num: number, disabled = false): string {
   const qs = questionsFor(d.pageType, presentAsOf(project));
-  const missing = missingRequired(d.pageType, d.answers);
-  const res = results[d.id];
   const isLocked = locked(d);
   const open = questionsShown(d);
   return `
-  ${draftModeCard()}
-  ${writingAdvice(false)}
-
   <section class="step step-questions">
-    <h2 class="acc-head"><span class="num">1</span> Questions <span class="acc-status" data-testid="questions-status">${d.content ? 'Completed' : 'To answer'}</span>
+    <h2 class="acc-head"><span class="num">${num}</span> Questions <span class="acc-status" data-testid="questions-status">${d.content ? 'Completed' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
     <p class="q-intro">Answer a few questions. The AI uses them to draft this page.</p>
@@ -465,12 +473,12 @@ function buildPanel(d: PageDraft): string {
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
       <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
-      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked ? ' disabled' : ''}>
+      <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked || disabled ? ' disabled' : ''}>
       <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
     </label>
     <div class="q">
       <span class="qtext">Present as</span>
-      <div class="seg" role="group" aria-label="Present as">${PRESENT_AS_OPTIONS.map((o) => `<button type="button" data-act="present-as" data-value="${o.id}" data-testid="present-as-${o.id}" aria-pressed="${presentAsOf(project) === o.id}"${isLocked ? ' disabled' : ''}>${o.label}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Present as">${PRESENT_AS_OPTIONS.map((o) => `<button type="button" data-act="present-as" data-value="${o.id}" data-testid="present-as-${o.id}" aria-pressed="${presentAsOf(project) === o.id}"${isLocked || disabled ? ' disabled' : ''}>${o.label}</button>`).join('')}</div>
       <span class="qhelp">Who the site speaks to. Switching rewords the questions and reframes the copy on the next revise. Your answers stay.</span>
     </div>
     <form class="questions" data-form="${d.id}">
@@ -478,13 +486,123 @@ function buildPanel(d: PageDraft): string {
         <label class="q">
           <span class="qtext">${esc(q.text)} <span class="${q.required ? 'req' : 'opt'}">${q.required ? 'Required' : 'Optional'}</span></span>
           ${q.multiline
-            ? `<textarea name="${q.id}" rows="3"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
-            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
+            ? `<textarea name="${q.id}" rows="3"${isLocked || disabled ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
+            : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked || disabled ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
           ${q.help ? `<span class="qhelp">${esc(q.help)}</span>` : ''}
         </label>`).join('')}
     </form>
     </div>
   </section>
+  `;
+}
+
+/** True when the chosen connected mode has what it needs to draft. */
+function aiConnected(mode: DraftMode): boolean {
+  if (mode === 'api') return !!geminiKeyStore.get();
+  if (mode === 'local') return !!ollamaStore.get().model;
+  return false;
+}
+
+function connectedLine(mode: DraftMode): string {
+  const what = mode === 'api' ? `Connected to Gemini (${GEMINI_MODEL})` : `Connected to Ollama (${esc(ollamaStore.get().model)})`;
+  return `<p class="connected-line" data-testid="connected-line"><span>${what}</span>
+    <button type="button" class="ghost small" data-act="ai-disconnect" data-testid="ai-disconnect">Disconnect</button></p>`;
+}
+
+function robotSetup(): string {
+  return `<section class="step" data-testid="robot-setup">
+    <h2><span class="num">1</span> Connect Gemini</h2>
+    <p>Get a free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>, then paste it here. No card needed.</p>
+    <label class="q"><span class="qtext">Gemini API key</span>
+      <input type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your key"></label>
+    <ul class="advice">
+      <li>Your key is stored only in this browser and sent only to Google. Portfolio Coach has no server.</li>
+      <li>Drafting a page sends your answers to Google Gemini.</li>
+      <li>The free tier costs nothing and needs no card. On the free tier, Google may use what you send to improve its products.</li>
+      <li>You can disconnect and erase the key at any time. Your pages stay.</li>
+    </ul>
+    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
+    <div class="row"><button type="button" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking the key…' : 'Connect'}</button></div>
+  </section>`;
+}
+
+function nerdSetup(): string {
+  const saved = ollamaStore.get();
+  const address = saved.address || OLLAMA_DEFAULT_ADDRESS;
+  return `<section class="step" data-testid="nerd-setup">
+    <h2><span class="num">1</span> Connect Ollama</h2>
+    <p>Drafting runs on a model in Ollama on this computer. Your answers never leave this computer.</p>
+    <label class="q"><span class="qtext">Ollama address</span>
+      <input data-testid="ollama-address" value="${esc(address)}" autocomplete="off"></label>
+    <div class="row"><button type="button" data-act="ollama-check" data-testid="ollama-check"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Check connection'}</button></div>
+    ${ollamaModels ? (ollamaModels.length ? `<label class="q"><span class="qtext">Model</span>
+      <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+    <div class="row"><button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button></div>`
+      : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}
+    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
+    <p class="qhelp">If the check cannot reach Ollama: make sure Ollama is running. When this page is not on localhost, Ollama also needs this page allowed: set OLLAMA_ORIGINS to ${esc(location.origin)} in Ollama’s environment, then restart Ollama.</p>
+  </section>`;
+}
+
+function aiFailureBlock(d: PageDraft): string {
+  const msg = aiFailure[d.id];
+  if (!msg) return '';
+  return `<div class="errors" data-testid="ai-failure"><strong>That draft did not happen.</strong>
+    <p>${esc(msg)}</p>
+    <p>Nothing is lost. Your answers and page are as they were.</p>
+    <div class="row"><button type="button" class="ghost small" data-act="fallback-paste" data-testid="fallback-paste">Use Copypasta mode instead</button></div></div>`;
+}
+
+/** Connected drafting step: one button, same prompt, same checker. */
+function aiDraftStep(d: PageDraft, mode: DraftMode): string {
+  const missing = missingRequired(d.pageType, d.answers);
+  const busy = aiBusyId === d.id;
+  const res = results[d.id];
+  const verb = d.content ? 'Revise the draft' : 'Draft this page';
+  return `<section class="step" id="revise">
+    <h2><span class="num">2</span> ${verb}</h2>
+    <p>${d.content
+      ? 'The AI drafts a new version of this page, or catches up with changed answers. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
+      : 'The AI writes a draft from your answers. It may still leave open questions, listed below the draft.'}</p>
+    ${missing.length && !d.content ? `<div class="notice">Answer the required questions first: ${missing.map((q) => esc(q.label)).join(', ')}.</div>` : ''}
+    <div class="row"><button type="button" data-act="ai-draft" data-testid="ai-draft"${busy || (missing.length && !d.content) ? ' disabled' : ''}>${busy ? 'Drafting…' : verb}</button>
+    ${busy ? '<span aria-live="polite">Working. This can take a minute.</span>' : ''}</div>
+    ${aiFailureBlock(d)}
+    ${res ? resultBlock(res) : ''}
+    ${conflictsBlock(d)}
+    ${d.content ? aiNotes(d) : ''}
+  </section>`;
+}
+
+function buildPanel(d: PageDraft): string {
+  const chosen = draftModeOf(project);
+  // First run: the choice is required before any panel content loads below.
+  if (!chosen) return draftModeCard();
+  if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
+  const missing = missingRequired(d.pageType, d.answers);
+  const res = results[d.id];
+  if (chosen === 'api' || chosen === 'local') {
+    if (!aiConnected(chosen)) {
+      // Setup before questions; the questions wait, disabled, below it.
+      return `
+  ${draftModeCard()}
+  ${writingAdvice(false)}
+  ${chosen === 'api' ? robotSetup() : nerdSetup()}
+  ${questionsSection(d, 2, true)}
+`;
+    }
+    return `
+  ${draftModeCard()}
+  ${connectedLine(chosen)}
+  ${writingAdvice(false)}
+  ${questionsSection(d, 1)}
+  <div data-slot="ai-draft">${aiDraftStep(d, chosen)}</div>
+`;
+  }
+  return `
+  ${draftModeCard()}
+  ${writingAdvice(false)}
+  ${questionsSection(d, 1)}
 
   ${d.content ? reviseStep(d) : `<section class="step">
     <h2><span class="num">2</span> Copy the prompt to draft this page</h2>
@@ -899,10 +1017,14 @@ function wirePreview(frame: HTMLIFrameElement): void {
       }
       return;
     }
-    const brk = target.closest<HTMLElement>('[data-pc-break]');
-    if (brk && blockOf(brk)) {
-      const blk = blockOf(brk)!;
-      relayout(setBlockBreak(content(), refOf(blk), brk.dataset.pcBreak === 'add'), `${blockSel(blk)} [data-pc-break]`);
+    const brk = target.closest<HTMLElement>('[data-pc-break-toggle]');
+    if (brk) {
+      const ref: BlockRef = brk.dataset.pcBreakSection !== undefined
+        ? { kind: 'text', sectionIndex: Number(brk.dataset.pcBreakSection) }
+        : { kind: 'image', imageIndex: Number(brk.dataset.pcBreakImage) };
+      closeInsertMenus(doc);
+      relayout(setBlockBreak(content(), ref, brk.dataset.pcBreakToggle === 'add'),
+        ref.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]` : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`);
       return;
     }
     const gone = target.closest<HTMLElement>('[data-pc-break-remove]')?.closest<HTMLElement>('[data-pc-break-section], [data-pc-break-image]');
@@ -1615,22 +1737,9 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.name === 'draft-mode' && isDraftMode(el.value)) {
-    if (!draftModeOf(project)) {
-      // Gate: the pick is pending until Continue. Only the button renames,
-      // so focus stays on the radio the person just chose.
-      pendingDraftMode = el.value;
-      const btn = app.querySelector('[data-testid=draft-continue]');
-      if (btn) btn.textContent = `Continue with ${draftOption(pendingDraftMode).label}`;
-    } else {
-      // Change was open: picking a radio switches the site-wide mode and
-      // collapses the card. Answers, copy, and hand edits are untouched.
-      project.settings.draftMode = el.value;
-      pendingDraftMode = el.value;
-      draftCardOpen = false;
-      persist();
-      renderControls();
-      app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
-    }
+    // Pending until Save, at the gate and under Change alike. Focus stays
+    // on the radio the person just chose; nothing re-renders.
+    pendingDraftMode = el.value;
     return;
   }
   if (el.dataset.img && el.files?.[0]) {
@@ -1667,6 +1776,9 @@ function refreshPromptAndNav(d: PageDraft): void {
     revise.innerHTML = changedAnswers(d, project).length ? reviseBar(d) : '';
     fitPreview();
   }
+  const aiSlot = app.querySelector('[data-slot=ai-draft]');
+  const aiMode = draftModeOf(project);
+  if (aiSlot && (aiMode === 'api' || aiMode === 'local') && aiBusyId !== d.id) aiSlot.innerHTML = aiDraftStep(d, aiMode);
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
   const slot = app.querySelector('[data-slot=prompt]');
@@ -1797,7 +1909,12 @@ app.addEventListener('drop', (e) => {
 
 /** Check the pasted reply and build or update the page. Fired by paste, not a button. */
 function checkReply(d: PageDraft): void {
-  const reply = app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value;
+  acceptReply(d, app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value);
+}
+
+/** The one accept path, shared by paste and connected modes: check the reply
+ *  and build or update the page. Returns true when the reply was usable. */
+function acceptReply(d: PageDraft, reply: string): boolean {
   d.rawReply = reply;
   const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
   const r = extractHandback(reply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
@@ -1832,9 +1949,32 @@ function checkReply(d: PageDraft): void {
     } else {
       d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
     }
+  }
+  persist();
+  render();
+  return r.ok;
 }
-persist();
-render();
+
+async function runAiDraft(d: PageDraft): Promise<void> {
+  const mode = draftModeOf(project);
+  if ((mode !== 'api' && mode !== 'local') || aiBusyId) return;
+  aiBusyId = d.id;
+  delete aiFailure[d.id];
+  renderControls();
+  try {
+    const prompt = d.content ? buildRevisePrompt(d, project) : buildPrompt(d, project);
+    const reply = mode === 'api'
+      ? await geminiGenerate(geminiKeyStore.get(), prompt)
+      : await ollamaGenerate(ollamaStore.get().address || OLLAMA_DEFAULT_ADDRESS, ollamaStore.get().model, prompt);
+    if (!acceptReply(d, reply)) {
+      aiFailure[d.id] = 'The AI reply did not pass the checker, so nothing was applied. The problems are listed above. Trying again spends another request.';
+    }
+  } catch (e) {
+    aiFailure[d.id] = e instanceof AiError ? e.message : 'Something went wrong while drafting. Try again.';
+  } finally {
+    aiBusyId = '';
+    renderControls();
+  }
 }
 
 app.addEventListener('click', async (e) => {
@@ -1998,9 +2138,10 @@ app.addEventListener('click', async (e) => {
       mode = 'build';
       render();
       break;
-    case 'draft-continue':
+    case 'draft-save':
       project.settings.draftMode = pendingDraftMode;
       draftCardOpen = false;
+      connectError = '';
       persist();
       renderControls();
       app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
@@ -2011,10 +2152,59 @@ app.addEventListener('click', async (e) => {
       renderControls();
       app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
       break;
-    case 'draft-hide':
-      draftCardOpen = false;
+    case 'gemini-connect': {
+      const key = app.querySelector<HTMLInputElement>('[data-testid=gemini-key]')?.value.trim() ?? '';
+      if (!key) { connectError = 'Paste your Gemini key first.'; renderControls(); break; }
+      connectBusy = true; connectError = ''; renderControls();
+      try {
+        await validateGeminiKey(key);
+        geminiKeyStore.set(key);
+      } catch (err) {
+        connectError = err instanceof AiError ? err.message : 'That key did not check out. Nothing was saved.';
+      } finally {
+        connectBusy = false;
+        renderControls();
+      }
+      break;
+    }
+    case 'ollama-check': {
+      const address = normalizeOllamaAddress(app.querySelector<HTMLInputElement>('[data-testid=ollama-address]')?.value ?? '');
+      connectBusy = true; connectError = ''; renderControls();
+      try {
+        ollamaModels = await ollamaListModels(address);
+        ollamaStore.set({ address, model: ollamaStore.get().model });
+      } catch (err) {
+        ollamaModels = null;
+        connectError = err instanceof AiError ? err.message : 'Could not reach Ollama.';
+      } finally {
+        connectBusy = false;
+        renderControls();
+      }
+      break;
+    }
+    case 'ollama-use': {
+      const address = normalizeOllamaAddress(app.querySelector<HTMLInputElement>('[data-testid=ollama-address]')?.value ?? '');
+      const model = app.querySelector<HTMLSelectElement>('[data-testid=ollama-model]')?.value ?? '';
+      if (model) { ollamaStore.set({ address, model }); connectError = ''; renderControls(); }
+      break;
+    }
+    case 'ai-disconnect': {
+      const mode = draftModeOf(project);
+      if (mode === 'api') geminiKeyStore.clear();
+      if (mode === 'local') { ollamaStore.clear(); ollamaModels = null; }
+      connectError = '';
       renderControls();
-      app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+      break;
+    }
+    case 'ai-draft':
+      if (d) await runAiDraft(d);
+      break;
+    case 'fallback-paste':
+      project.settings.draftMode = 'paste';
+      pendingDraftMode = 'paste';
+      draftCardOpen = false;
+      persist();
+      renderControls();
       break;
     case 'present-as': {
       const v = el.dataset.value as PresentAs;

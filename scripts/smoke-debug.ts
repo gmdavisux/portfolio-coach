@@ -61,19 +61,25 @@ try {
 
   // First-run gate: the draft mode choice is required before panel content loads.
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
-  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Paste my facts into an AI'), 'paste is preselected at the gate');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'paste is preselected at the gate');
+  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'the gate button reads Save');
+  assert(await page.getByText('Save to continue').isVisible(), 'the gate shows Save to continue help');
   assert((await page.getByTestId('questions-body').count()) === 0, 'no questions load below the gate');
   await page.getByTestId('draft-mode-manual').click();
-  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Write it myself'), 'Continue names the selected choice');
-  await page.getByTestId('draft-continue').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('human mode'), 'the collapsed card reflects Human mode');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'picking a radio at the gate only pends until Save');
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'the collapsed card reflects Animal mode');
   assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
   assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
   assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
+  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'expanded card button reads Save');
+  assert((await page.getByText('Save to continue').count()) === 0, 'no Save to continue help when changing later');
   await page.getByTestId('draft-mode-paste').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('default mode'), 'picking a radio switches mode and collapses the card');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'picking a radio only pends until Save');
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Save switches mode and collapses the card');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
   assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
   step('first-run gate, manual mode, and mode switch work');
@@ -1594,7 +1600,7 @@ try {
   assert((await page.locator('[data-act="reset"]').innerText()) === 'New site', 'the top bar button reads New site');
   await page.locator('[data-act="reset"]').click();
   assert(dialogs.at(-1) === 'Delete all answers, pages and images in this browser?', 'New site confirmation names the loss');
-  await page.getByTestId('draft-continue').waitFor();
+  await page.getByTestId('draft-save').waitFor();
   assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1607,7 +1613,7 @@ try {
   }), 'saved project after New site is the blank starter site');
   await page.reload();
   await page.getByText('Portfolio Coach').first().waitFor();
-  await page.getByTestId('draft-continue').waitFor();
+  await page.getByTestId('draft-save').waitFor();
   assert((await page.locator('.pages .pname').count()) === 4, 'after reload the starter pages remain');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1616,6 +1622,67 @@ try {
   });
   step('New site removes the old case studies from the work list, even after reload');
 
+
+
+  // Connected modes, with both providers mocked by route interception.
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const key = req.headers()['x-goog-api-key'];
+    if (key !== 'good-key') return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } }) });
+    if (req.method() === 'GET') return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ name: 'models/gemini-3.5-flash-lite' }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: EXAMPLE_REPLIES.home }] } }] }) });
+  });
+  await page.route('http://localhost:11434/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.url().endsWith('/api/tags')) return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ models: [{ name: 'test-model:latest' }] }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: { role: 'assistant', content: EXAMPLE_REPLIES.home } }) });
+  });
+  await page.getByTestId('draft-mode-api').click();
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode');
+  await page.getByTestId('robot-setup').waitFor();
+  assert(await page.locator('[data-form] [name=name]').isDisabled(), 'questions wait disabled until Gemini connects');
+  await page.getByTestId('gemini-key').fill('bad-key');
+  await page.getByTestId('gemini-connect').click();
+  await page.getByTestId('connect-error').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'a rejected key is not saved');
+  await page.getByTestId('gemini-key').fill('good-key');
+  await page.getByTestId('gemini-connect').click();
+  await page.getByTestId('connected-line').waitFor();
+  assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
+  for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
+    const field = page.locator(`[data-form] [name=${name}]`);
+    if (await field.count()) await field.fill(value);
+  }
+  await page.getByTestId('ai-draft').click();
+  await page.getByTestId('ok').waitFor();
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return !!p.pages.find((x: { pageType: string }) => x.pageType === 'home').content;
+  }), 'connected Gemini draft built the Home page through the checker');
+  await page.getByTestId('ai-disconnect').click();
+  await page.getByTestId('robot-setup').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'disconnect erases the key');
+  step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
+
+  await page.getByTestId('draft-change').click();
+  await page.getByTestId('draft-mode-local').click();
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('nerd mode'), 'collapsed card reflects Nerd mode');
+  await page.getByTestId('nerd-setup').waitFor();
+  await page.getByTestId('ollama-check').click();
+  await page.getByTestId('ollama-model').waitFor();
+  await page.getByTestId('ollama-use').click();
+  await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('ai-draft').click();
+  await page.getByTestId('ok').waitFor();
+  await page.getByTestId('ai-disconnect').click();
+  await page.getByTestId('nerd-setup').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.ollama')), 'disconnect erases the Ollama choice');
+  step('Nerd mode: check lists models, pick, revise, disconnect erases choice');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

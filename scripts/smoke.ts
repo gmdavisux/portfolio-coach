@@ -61,19 +61,25 @@ try {
 
   // First-run gate: the draft mode choice is required before panel content loads.
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
-  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Paste my facts into an AI'), 'paste is preselected at the gate');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'paste is preselected at the gate');
+  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'the gate button reads Save');
+  assert(await page.getByText('Save to continue').isVisible(), 'the gate shows Save to continue help');
   assert((await page.getByTestId('questions-body').count()) === 0, 'no questions load below the gate');
   await page.getByTestId('draft-mode-manual').click();
-  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Write it myself'), 'Continue names the selected choice');
-  await page.getByTestId('draft-continue').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('human mode'), 'the collapsed card reflects Human mode');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'picking a radio at the gate only pends until Save');
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'the collapsed card reflects Animal mode');
   assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
   assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
   assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
+  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'expanded card button reads Save');
+  assert((await page.getByText('Save to continue').count()) === 0, 'no Save to continue help when changing later');
   await page.getByTestId('draft-mode-paste').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('default mode'), 'picking a radio switches mode and collapses the card');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'picking a radio only pends until Save');
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Save switches mode and collapses the card');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
   assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
   step('first-run gate, manual mode, and mode switch work');
@@ -1262,21 +1268,27 @@ try {
   assert(shared !== null, 'the example has two text blocks sharing a row to put a break between');
   const target = frame.locator(`[data-pc-block="text"][data-pc-section="${shared}"]`);
   const marker = frame.locator('.pc-break');
-  assert((await marker.count()) === 0 && (await frame.getByRole('button', { name: 'Remove break' }).count()) === 0, 'no break marker before one is added');
+  assert((await marker.count()) === 0, 'no break marker before one is added');
   await target.hover();
-  assert((await target.locator('[data-pc-break="add"]').getAttribute('aria-label')) === 'Add break before', 'the hover toolbar has an Add break before button (an icon; the label is its accessible name)');
-  await target.locator('[data-pc-break]').click();
+  assert((await target.locator('[data-pc-break]').count()) === 0, 'the hover toolbar has no break button');
+  // Add the break from Options (mid-row); the insert menu toggles at row boundaries.
+  await target.locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  await page.getByTestId('panel-break').check();
+  await page.keyboard.press('Escape');
   await marker.waitFor();
   assert((await rowCount()) === rowsBefore + 1, 'adding a break splits the row in two');
-  assert(await marker.isVisible() && ((await marker.boundingBox())?.height ?? 0) > 10, 'the break marker is visible in Preview');
-  assert((await marker.innerText()).includes('Row break'), 'the marker says Row break');
-  assert(await marker.evaluate((el, sec) => el.nextElementSibling?.matches('.pc-row') && !!el.nextElementSibling.querySelector(`[data-pc-section="${sec}"]`), shared), 'the marker sits just above the row the broken block now starts');
-  assert(((await target.locator('[data-pc-break]').getAttribute('aria-label')) === 'Remove break') && (await target.locator('[data-pc-break]').getAttribute('data-pc-break')) === 'remove' && (await target.locator('[data-pc-break]').getAttribute('aria-pressed')) === 'true', 'the toolbar button now offers Remove break');
+  assert(((await marker.boundingBox())?.height ?? 0) >= 38, 'the break marker overlays the full row gap');
+  assert((await marker.evaluate((el) => getComputedStyle(el).opacity)) === '0', 'the break marker is invisible at rest');
+  assert(!(await marker.innerText()).includes('Row break'), 'the marker has no text label');
+  await target.hover();
+  assert((await marker.evaluate((el) => getComputedStyle(el).opacity)) === '1', 'hovering the row shows the break marker');
+  assert(await marker.evaluate((el, sec) => !!el.closest('.pc-rowwrap')?.querySelector(`.pc-row [data-pc-section="${sec}"]`), shared), 'the marker overlays the gap above the row the broken block now starts');
   await marker.scrollIntoViewIfNeeded();
-  await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140)); // leave room above the marker
+  await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140));
   await target.hover();
   await page.screenshot({ path: join(ART, 'break-added.png') });
-  step('Break: Add break before splits a shared row and shows a visible marker');
+  step('Break: Options splits a shared row; marker is a hover-only gap overlay');
 
   await publishMode();
   const [dlb] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
@@ -1291,8 +1303,8 @@ try {
   await buildMode();
   await marker.waitFor();
 
-  await marker.getByRole('button', { name: /^Remove break before/ }).focus(); // keyboard
-  assert((await marker.getByRole('button').getAttribute('aria-label'))!.startsWith('Remove break before '), 'Remove break has an aria-label naming the block');
+  await marker.getByRole('button', { name: /^Remove row break before/ }).focus(); // keyboard
+  assert((await marker.getByRole('button').getAttribute('aria-label'))!.startsWith('Remove row break before '), 'the icon button has an aria-label naming the block');
   await page.keyboard.press('Enter');
   await marker.waitFor({ state: 'detached' });
   // The marker detaches when the old preview document is discarded, before the new
@@ -1307,12 +1319,12 @@ try {
     return frame?.contentDocument?.activeElement?.getAttribute('data-pc-section') === sec;
   }, shared);
   assert(await frame.locator('body').evaluate((b, sec) => b.ownerDocument.activeElement?.getAttribute('data-pc-section') === sec, shared), 'keyboard focus lands on the block after Remove break');
-  await target.locator('[data-pc-break="add"]').waitFor({ state: 'attached' });
+  assert((await target.locator('[data-pc-break]').count()) === 0, 'still no toolbar break button after removal');
   await target.scrollIntoViewIfNeeded();
   await frame.locator('body').evaluate((b) => b.ownerDocument.defaultView!.scrollBy(0, -140));
   await target.hover();
   await page.screenshot({ path: join(ART, 'break-removed.png') });
-  step('Break: Remove break (by keyboard, no confirm) undoes it');
+  step('Break: the marker icon button (by keyboard, no confirm) undoes it');
 
   await target.locator('[data-pc-open]').click();
   await panelBox.waitFor();
@@ -1325,6 +1337,23 @@ try {
   await marker.waitFor();
   await page.keyboard.press('Escape');
   step('Break: Options adds and removes it too');
+
+  // The insert menu at that boundary offers Remove row break, and it works.
+  const breakZone = frame.locator(`.pc-insert:has([data-pc-break-toggle="remove"][data-pc-break-section="${shared}"])`);
+  await breakZone.hover();
+  await breakZone.locator('[data-pc-insert-btn]').click();
+  assert(await breakZone.locator('[data-pc-break-toggle="remove"]').isVisible(), 'the insert menu offers Remove row break at a break boundary');
+  await breakZone.locator('[data-pc-break-toggle="remove"]').click();
+  await marker.waitFor({ state: 'detached' });
+  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('.pc-row').length ?? 0) === n, rowsBefore);
+  assert((await rowCount()) === rowsBefore, 'Remove row break in the insert menu merges the row back');
+  // Re-add from Options so the saved/reload checks below still see a break.
+  await target.locator('[data-pc-open]').click();
+  await panelBox.waitFor();
+  await page.getByTestId('panel-break').check();
+  await marker.waitFor();
+  await page.keyboard.press('Escape');
+  step('Break: insert menu toggles the row break at its boundary');
 
   assert((await saved()).sections[Number(shared)].breakBefore === true, 'the break is saved');
   await page.reload();
@@ -1595,7 +1624,7 @@ try {
   assert((await page.locator('[data-act="reset"]').innerText()) === 'New site', 'the top bar button reads New site');
   await page.locator('[data-act="reset"]').click();
   assert(dialogs.at(-1) === 'Delete all answers, pages and images in this browser?', 'New site confirmation names the loss');
-  await page.getByTestId('draft-continue').waitFor();
+  await page.getByTestId('draft-save').waitFor();
   assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1608,7 +1637,7 @@ try {
   }), 'saved project after New site is the blank starter site');
   await page.reload();
   await page.getByText('Portfolio Coach').first().waitFor();
-  await page.getByTestId('draft-continue').waitFor();
+  await page.getByTestId('draft-save').waitFor();
   assert((await page.locator('.pages .pname').count()) === 4, 'after reload the starter pages remain');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1617,6 +1646,67 @@ try {
   });
   step('New site removes the old case studies from the work list, even after reload');
 
+
+
+  // Connected modes, with both providers mocked by route interception.
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const key = req.headers()['x-goog-api-key'];
+    if (key !== 'good-key') return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } }) });
+    if (req.method() === 'GET') return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ name: 'models/gemini-3.5-flash-lite' }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: EXAMPLE_REPLIES.home }] } }] }) });
+  });
+  await page.route('http://localhost:11434/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.url().endsWith('/api/tags')) return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ models: [{ name: 'test-model:latest' }] }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: { role: 'assistant', content: EXAMPLE_REPLIES.home } }) });
+  });
+  await page.getByTestId('draft-mode-api').click();
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode');
+  await page.getByTestId('robot-setup').waitFor();
+  assert(await page.locator('[data-form] [name=name]').isDisabled(), 'questions wait disabled until Gemini connects');
+  await page.getByTestId('gemini-key').fill('bad-key');
+  await page.getByTestId('gemini-connect').click();
+  await page.getByTestId('connect-error').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'a rejected key is not saved');
+  await page.getByTestId('gemini-key').fill('good-key');
+  await page.getByTestId('gemini-connect').click();
+  await page.getByTestId('connected-line').waitFor();
+  assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
+  for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
+    const field = page.locator(`[data-form] [name=${name}]`);
+    if (await field.count()) await field.fill(value);
+  }
+  await page.getByTestId('ai-draft').click();
+  await page.getByTestId('ok').waitFor();
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return !!p.pages.find((x: { pageType: string }) => x.pageType === 'home').content;
+  }), 'connected Gemini draft built the Home page through the checker');
+  await page.getByTestId('ai-disconnect').click();
+  await page.getByTestId('robot-setup').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'disconnect erases the key');
+  step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
+
+  await page.getByTestId('draft-change').click();
+  await page.getByTestId('draft-mode-local').click();
+  await page.getByTestId('draft-save').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('nerd mode'), 'collapsed card reflects Nerd mode');
+  await page.getByTestId('nerd-setup').waitFor();
+  await page.getByTestId('ollama-check').click();
+  await page.getByTestId('ollama-model').waitFor();
+  await page.getByTestId('ollama-use').click();
+  await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('ai-draft').click();
+  await page.getByTestId('ok').waitFor();
+  await page.getByTestId('ai-disconnect').click();
+  await page.getByTestId('nerd-setup').waitFor();
+  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.ollama')), 'disconnect erases the Ollama choice');
+  step('Nerd mode: check lists models, pick, revise, disconnect erases choice');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

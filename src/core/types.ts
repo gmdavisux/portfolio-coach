@@ -181,14 +181,14 @@ export type PresentAs = 'employee' | 'consultant' | 'either';
 export const PRESENT_AS: readonly PresentAs[] = ['employee', 'consultant', 'either'];
 
 /**
- * How the person plans to draft text, site-wide. 'paste' is Default mode
- * (copy a prompt into any AI, paste the draft reply back); 'manual' is
- * Human mode (write it themselves). Later modes ('api', 'local') join this
- * union when they work; a saved value this build does not know is dropped
- * by migration rather than guessed at.
+ * How the person plans to draft text, site-wide. 'paste' is Copypasta mode
+ * (copy a prompt into any AI, paste the draft reply back); 'api' is Robot
+ * mode (Gemini by API key); 'local' is Nerd mode (Ollama on this computer);
+ * 'manual' is Animal mode (write it themselves). A saved value this build
+ * does not know is dropped by migration rather than guessed at.
  */
-export type DraftMode = 'paste' | 'manual';
-export const DRAFT_MODES: readonly DraftMode[] = ['paste', 'manual'];
+export type DraftMode = 'paste' | 'api' | 'local' | 'manual';
+export const DRAFT_MODES: readonly DraftMode[] = ['paste', 'api', 'local', 'manual'];
 
 export interface SiteSettings {
   /** Public base URL, used for the sitemap and canonical links, e.g. https://jane.github.io */
