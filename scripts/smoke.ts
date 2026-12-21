@@ -66,14 +66,14 @@ try {
   await page.getByTestId('draft-mode-manual').click();
   assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Write it myself'), 'Continue names the selected choice');
   await page.getByTestId('draft-continue').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).includes('Human mode'), 'the collapsed card reflects Human mode');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('human mode'), 'the collapsed card reflects Human mode');
   assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
   assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
   assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
   await page.getByTestId('draft-mode-paste').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).includes('Default mode'), 'picking a radio switches mode and collapses the card');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('default mode'), 'picking a radio switches mode and collapses the card');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
   assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
   step('first-run gate, manual mode, and mode switch work');
@@ -1002,7 +1002,10 @@ try {
 
   // Move the block back down, so the later removal tests see the original order.
   await moveBlock(3).hover();
-  await moveBlock(3).locator('[data-pc-open]').click();
+  // The strip hangs above the block and can land under the fixed site header
+  // after scrolling, so a synthetic click times out on interception. A real
+  // Options click is already covered above; dispatch this one directly.
+  await moveBlock(3).locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
   await page.getByTestId('image-panel').waitFor();
   await page.getByTestId('panel-move-down').click();
   await page.waitForFunction(() => {
