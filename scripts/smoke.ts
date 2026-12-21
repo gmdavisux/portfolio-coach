@@ -1665,10 +1665,12 @@ try {
     return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: { role: 'assistant', content: EXAMPLE_REPLIES.home } }) });
   });
   await page.getByTestId('draft-mode-api').click();
+  await page.getByTestId('connect-modal').waitFor();
+  assert(await page.getByTestId('draft-save').isVisible(), 'options stay expanded behind the connect dialog');
+  await page.getByTestId('connect-cancel').click();
+  assert((await page.getByTestId('connect-modal').count()) === 0, 'Cancel closes the connect dialog without saving the mode');
   await page.getByTestId('draft-save').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode');
   await page.getByTestId('robot-setup').waitFor();
-  assert(await page.locator('[data-form] [name=name]').isDisabled(), 'questions wait disabled until Gemini connects');
   await page.getByTestId('gemini-key').fill('bad-key');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('connect-error').waitFor();
@@ -1677,6 +1679,7 @@ try {
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('connected-line').waitFor();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
   for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
     const field = page.locator(`[data-form] [name=${name}]`);
     if (await field.count()) await field.fill(value);
@@ -1694,8 +1697,7 @@ try {
 
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-local').click();
-  await page.getByTestId('draft-save').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('nerd mode'), 'collapsed card reflects Nerd mode');
+  await page.getByTestId('connect-modal').waitFor();
   await page.getByTestId('nerd-setup').waitFor();
   await page.getByTestId('ollama-check').click();
   await page.getByTestId('ollama-model').waitFor();

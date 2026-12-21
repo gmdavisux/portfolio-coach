@@ -422,9 +422,9 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .lock-note{border-radius:10px;background:#fdf3e0;border:1px solid #ecd9ae}
 .lock-note button{background:var(--surface)}
 .revise-bar{border-radius:9px;background:var(--surface-2);border-color:var(--line-2)}
-.revise-bar button.small,.lock-note button.small{color:#fff;background:var(--primary);border-color:var(--primary);font-weight:700}
-.revise-bar button.small:hover:not(:disabled),.lock-note button.small:hover:not(:disabled){color:#fff;background:var(--primary-d);border-color:var(--primary-d)}
-.revise-bar button.small:active:not(:disabled),.lock-note button.small:active:not(:disabled){color:#fff;background:var(--primary-dd);border-color:var(--primary-dd)}
+.notice.stale button.small{color:#fff;background:var(--primary);border-color:var(--primary);font-weight:700}
+.notice.stale button.small:hover:not(:disabled){color:#fff;background:var(--primary-d);border-color:var(--primary-d)}
+.notice.stale button.small:active:not(:disabled){color:#fff;background:var(--primary-dd);border-color:var(--primary-dd)}
 .revise-bar button.small.ghost{color:var(--primary-d);background:var(--surface);border-color:var(--primary)}
 .revise-bar button.small.ghost:hover:not(:disabled){color:var(--primary-dd);background:var(--tint);border-color:var(--primary-d)}
 .revise-bar button.small.ghost:active:not(:disabled){color:var(--primary-dd);background:var(--tint-2);border-color:var(--primary-d)}
@@ -456,3 +456,7 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .draft-save-help{margin:.6rem 0 0;color:var(--muted);font-size:.9rem;text-align:right}
 .connected-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 0 1rem;padding:.5rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600;color:var(--ink-2)}
 .connected-line button{flex:none}
+
+/* Connect dialog over the still-expanded mode options */
+.connect-modal{width:min(26rem,100%);max-height:calc(100dvh - 2rem);overflow:auto}
+.connect-modal .step{border:0;box-shadow:none;padding:0;margin:0}

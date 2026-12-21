@@ -81,7 +81,12 @@ let pendingDraftMode: DraftMode = 'paste';
 let connectError = '';
 let connectBusy = false;
 let ollamaModels: string[] | null = null;
+/** Connect dialog: choosing Robot/Nerd and pressing Save opens setup as a
+ *  modal over the still-expanded options; the mode saves only on connect. */
+let connectModal: DraftMode | null = null;
 let aiBusyId = '';
+let aiBusySince = 0;
+let aiBusyTimer: ReturnType<typeof setInterval> | undefined;
 const aiFailure: Record<string, string> = {};
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
@@ -292,7 +297,8 @@ function controlsHtml(d: PageDraft | undefined): string {
         : `<div class="ctl-name" data-page-name>${esc(pageName(d))}</div>`}
     </div>
   </div>
-  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>`;
+  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
+  ${connectModalHtml()}`;
 }
 
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
@@ -544,6 +550,24 @@ function nerdSetup(): string {
   </section>`;
 }
 
+function connectModalHtml(): string {
+  if (!connectModal) return '';
+  return `<div class="pcm-backdrop"><div class="pcm connect-modal" role="dialog" aria-modal="true" aria-label="${connectModal === 'api' ? 'Connect Gemini' : 'Connect Ollama'}" data-testid="connect-modal">
+    ${connectModal === 'api' ? robotSetup() : nerdSetup()}
+    <div class="row"><button type="button" class="ghost" data-act="connect-cancel" data-testid="connect-cancel">Cancel</button></div>
+  </div></div>`;
+}
+
+/** A connected mode finished setup: save the mode, close dialog and card. */
+function finishConnect(mode: DraftMode): void {
+  project.settings.draftMode = mode;
+  pendingDraftMode = mode;
+  connectModal = null;
+  draftCardOpen = false;
+  connectError = '';
+  persist();
+}
+
 function aiFailureBlock(d: PageDraft): string {
   const msg = aiFailure[d.id];
   if (!msg) return '';
@@ -566,7 +590,7 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
       : 'The AI writes a draft from your answers. It may still leave open questions, listed below the draft.'}</p>
     ${missing.length && !d.content ? `<div class="notice">Answer the required questions first: ${missing.map((q) => esc(q.label)).join(', ')}.</div>` : ''}
     <div class="row"><button type="button" data-act="ai-draft" data-testid="ai-draft"${busy || (missing.length && !d.content) ? ' disabled' : ''}>${busy ? 'Drafting…' : verb}</button>
-    ${busy ? '<span aria-live="polite">Working. This can take a minute.</span>' : ''}</div>
+    ${busy ? '<span aria-live="polite">Working. <span data-ai-elapsed>0:00</span> so far. A local model can take a few minutes.</span>' : ''}</div>
     ${aiFailureBlock(d)}
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
@@ -625,13 +649,23 @@ function buildPanel(d: PageDraft): string {
 `;
 }
 
+/** In a connected mode every Revise button drafts directly; in Copypasta
+ *  mode it can only take you to the copy-the-prompt step, and says so. */
+function reviseButton(cls: string, testid = ''): string {
+  const mode = project.settings.draftMode;
+  const connected = (mode === 'api' || mode === 'local') && aiConnected(mode);
+  const act = connected ? 'ai-draft' : 'goto-revise';
+  const label = connected ? 'Revise the draft' : 'Go to Revise the draft';
+  return `<button type="button" class="${cls}" data-act="${act}"${testid ? ` data-testid="${testid}"` : ''}>${label}</button>`;
+}
+
 /** Shown when answers changed after the page was written. */
-function staleNotice(d: PageDraft, withButton = true): string {
+function staleNotice(d: PageDraft, withButton = false): string {
   if (!d.content) return '';
   const n = changedAnswers(d, project).length;
   if (!n) return '';
   return `<div class="notice stale" data-testid="stale">You changed ${n === 1 ? 'an answer' : `${n} answers`} since the AI wrote this page, so the page may be out of date.
-    ${withButton ? '<button type="button" class="small" data-act="goto-revise">Revise the draft</button>' : 'Use <em>Revise the draft</em> below to update it.'}</div>`;
+    ${withButton ? reviseButton('small') : 'Use <em>Revise the draft</em> below to update it.'}</div>`;
 }
 
 function reviseStep(d: PageDraft): string {
@@ -664,7 +698,7 @@ function conflictsBlock(d: PageDraft): string {
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d, project).length > 0;
   return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
-    <button type="button" class="small${stale ? '' : ' ghost'}" data-act="goto-revise" data-testid="goto-revise">Revise the draft</button></div>`;
+    ${reviseButton('small ghost', 'goto-revise')}</div>`;
 }
 
 function promptBlock(d: PageDraft, missing: string[]): string {
@@ -1737,9 +1771,17 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.name === 'draft-mode' && isDraftMode(el.value)) {
-    // Pending until Save, at the gate and under Change alike. Focus stays
-    // on the radio the person just chose; nothing re-renders.
+    // Pending until Save, at the gate and under Change alike. Choosing a
+    // connected mode that is not set up yet opens its connect dialog right
+    // away, over the still-expanded options; the card closes only after a
+    // successful connect.
     pendingDraftMode = el.value;
+    if ((el.value === 'api' || el.value === 'local') && !aiConnected(el.value)) {
+      connectModal = el.value;
+      connectError = '';
+      renderControls();
+      app.querySelector<HTMLElement>(el.value === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
+    }
     return;
   }
   if (el.dataset.img && el.files?.[0]) {
@@ -1799,6 +1841,14 @@ function refreshPromptAndNav(d: PageDraft): void {
 }
 
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && connectModal) {
+    e.preventDefault();
+    connectModal = null;
+    connectError = '';
+    renderControls();
+    app.querySelector<HTMLElement>('[data-testid=draft-save]')?.focus();
+    return;
+  }
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
   if (styleOpen) {
     if (e.key === 'Escape') {
@@ -1959,8 +2009,16 @@ async function runAiDraft(d: PageDraft): Promise<void> {
   const mode = draftModeOf(project);
   if ((mode !== 'api' && mode !== 'local') || aiBusyId) return;
   aiBusyId = d.id;
+  aiBusySince = Date.now();
   delete aiFailure[d.id];
   renderControls();
+  clearInterval(aiBusyTimer);
+  aiBusyTimer = setInterval(() => {
+    const el = app.querySelector('[data-ai-elapsed]');
+    if (!el) return;
+    const sec = Math.floor((Date.now() - aiBusySince) / 1000);
+    el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }, 1000);
   try {
     const prompt = d.content ? buildRevisePrompt(d, project) : buildPrompt(d, project);
     const reply = mode === 'api'
@@ -1973,6 +2031,7 @@ async function runAiDraft(d: PageDraft): Promise<void> {
     aiFailure[d.id] = e instanceof AiError ? e.message : 'Something went wrong while drafting. Try again.';
   } finally {
     aiBusyId = '';
+    clearInterval(aiBusyTimer);
     renderControls();
   }
 }
@@ -2139,6 +2198,13 @@ app.addEventListener('click', async (e) => {
       render();
       break;
     case 'draft-save':
+      if ((pendingDraftMode === 'api' || pendingDraftMode === 'local') && !aiConnected(pendingDraftMode)) {
+        connectModal = pendingDraftMode;
+        connectError = '';
+        renderControls();
+        app.querySelector<HTMLElement>(pendingDraftMode === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
+        break;
+      }
       project.settings.draftMode = pendingDraftMode;
       draftCardOpen = false;
       connectError = '';
@@ -2159,6 +2225,7 @@ app.addEventListener('click', async (e) => {
       try {
         await validateGeminiKey(key);
         geminiKeyStore.set(key);
+        finishConnect('api');
       } catch (err) {
         connectError = err instanceof AiError ? err.message : 'That key did not check out. Nothing was saved.';
       } finally {
@@ -2185,9 +2252,15 @@ app.addEventListener('click', async (e) => {
     case 'ollama-use': {
       const address = normalizeOllamaAddress(app.querySelector<HTMLInputElement>('[data-testid=ollama-address]')?.value ?? '');
       const model = app.querySelector<HTMLSelectElement>('[data-testid=ollama-model]')?.value ?? '';
-      if (model) { ollamaStore.set({ address, model }); connectError = ''; renderControls(); }
+      if (model) { ollamaStore.set({ address, model }); finishConnect('local'); renderControls(); }
       break;
     }
+    case 'connect-cancel':
+      connectModal = null;
+      connectError = '';
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=draft-save]')?.focus();
+      break;
     case 'ai-disconnect': {
       const mode = draftModeOf(project);
       if (mode === 'api') geminiKeyStore.clear();
