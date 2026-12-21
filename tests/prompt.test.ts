@@ -71,6 +71,15 @@ describe('buildPrompt', () => {
     expect(buildPrompt(home, project)).toContain('- Case study: Pocket Loop: a retractable test-lead organizer (/work/pocket-loop/)');
     expect(buildPrompt(cs, project)).toContain('Nothing yet.');
   });
+
+  it('tells the AI not to list case studies on Home, since the site adds that list', () => {
+    const home = project.pages.find((p) => p.pageType === 'home')!;
+    const p = buildPrompt(home, project);
+    expect(p).not.toContain('list these as existing case studies');
+    expect(p).toContain('do not list these case');
+    expect(p).toContain('adds the work list automatically');
+    expect(p).toContain('would show every case study twice');
+  });
 });
 
 describe('work type in the prompt', () => {

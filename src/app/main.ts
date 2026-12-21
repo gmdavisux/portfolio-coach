@@ -8,6 +8,7 @@ import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
+import { draftModeOf, isDraftMode } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
@@ -15,9 +16,9 @@ import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
-import { clearProject, drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
+import { drawerStore, imageDb, loadProject, publishTargetStore, saveProject, tokenStore } from './store.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 
 // ---------------- state ----------------
@@ -69,6 +70,12 @@ const questionsOpen = new Map<string, boolean>();
 const workTypeAtUnlock = new Map<string, string>();
 /** Present as when a page's answers were unlocked, restored by Cancel Edit. */
 const presentAsAtUnlock = new Map<string, PresentAs | undefined>();
+/** Draft mode card, session only: true while Change has it expanded.
+ *  The first-run gate is expanded by definition and ignores this. */
+let draftCardOpen = false;
+/** The radio selected in the expanded card. At the gate this is only a
+ *  pending pick until Continue saves it; paste is preselected. */
+let pendingDraftMode: DraftMode = 'paste';
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
@@ -175,7 +182,7 @@ function render(): void {
     <div class="brand">Portfolio Coach <span class="tag">v0</span></div>
     <div class="top-actions">
       <button data-act="example" class="ghost">Load example</button>
-      <button data-act="reset" class="ghost">Start over</button>
+      <button data-act="reset" class="ghost">New site</button>
     </div>
   </header>
   <div class="subbar">
@@ -261,16 +268,16 @@ function controlsHtml(d: PageDraft | undefined): string {
   if (!d) return `<div class="ctl-head"><div class="ctl-heading"><div class="ctl-name">No page selected</div></div></div>
     <div class="ctl-scroll"><p class="lead">Pick a page above to see its questions and settings.</p></div>`;
   // Page settings needs a built page, except a case study (removable unbuilt),
-  // so other unbuilt pages fall back to Build with AI; Publish Site is
+  // so other unbuilt pages fall back to Build; Publish Site is
   // site-wide and always available, built page or not.
   const canSettings = !!d.content || d.pageType === 'caseStudy';
   const m: Mode = mode === 'settings' && !canSettings ? 'build' : mode;
-  const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !canSettings ? ' disabled title="Available once the AI reply has been checked"' : ''}>${label}</button>`;
+  const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !canSettings ? ' disabled title="Available once the draft reply has been checked"' : ''}>${label}</button>`;
   const publish = m === 'publish';
   const pageCount = project.pages.length;
   return `
   <div class="ctl-head">
-    <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build with AI')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
+    <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
     <div class="ctl-heading">
       ${publish
         ? `<div class="ctl-name">Publish Site</div>
@@ -285,7 +292,7 @@ function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
   return `${staleNotice(d)}
   ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}
   <div class="settings-danger">
-    <button type="button" data-act="start-over" data-testid="start-over" class="danger ghost">Start over</button>
+    <button type="button" data-act="start-over" data-testid="start-over" class="danger ghost">Start this page over</button>
     <p class="danger-help">Removes this page's copy and your edits. Your answers stay.</p>
     ${d.pageType === 'caseStudy' ? '<button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button>' : ''}
   </div>`;
@@ -293,7 +300,7 @@ function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
 
 /** Page settings for a case study with no copy yet: nothing to set, but it can be removed. */
 function unbuiltSettingsPanel(): string {
-  return `<p class="lead">Page settings appear here once this case study is built. Until then, answer the questions in Build with AI.</p>
+  return `<p class="lead">Page settings appear here once this case study is built. Until then, answer the questions in Build.</p>
   ${removeCaseButton()}`;
 }
 
@@ -335,33 +342,125 @@ function stageHtml(d: PageDraft): string {
   return previewPanel(d);
 }
 
-const BUILD_INTRO: Record<PageType, string> = {
-  home: 'Your name, what you do, and who for. The home page also lists your case studies automatically.',
-  about: 'Who you are, who you help, and what you offer, all on one page.',
-  caseStudy: 'This is the heart of the portfolio. Answer what you can and skip what you do not have. Never invent a number to fill a blank.',
-  contact: 'How people reach you. Your email becomes a big button on the page.',
-};
+const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string; short: string }[] = [
+  {
+    id: 'paste', label: 'Paste my facts into an AI', badge: 'Default mode',
+    help: 'An AI writes a draft from your answers. You can manually edit everything afterward.',
+    short: 'AI drafts it. Edit anything yourself afterward.',
+  },
+  {
+    id: 'manual', label: 'Write it myself', badge: 'Human mode',
+    help: 'You write the pages yourself. You can switch to an AI draft anytime.',
+    short: 'You write it. Switch to an AI draft anytime.',
+  },
+];
+const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
+
+/**
+ * The draft mode card at the top of Build, before any questions. Three
+ * states: the first-run gate (expanded, Continue required, nothing below),
+ * expanded via Change (picking a radio switches and collapses), and the
+ * collapsed accordion header reflecting the choice. The choice is
+ * site-wide, so this card is identical on every page.
+ */
+function draftModeCard(): string {
+  const chosen = draftModeOf(project);
+  if (chosen && !draftCardOpen) {
+    const o = draftOption(chosen);
+    return `<section class="draft-card" data-testid="draft-mode-card">
+      <div class="draft-top">
+        <span class="draft-question">How do you plan to draft text?</span>
+        <button type="button" class="ghost small" data-act="draft-change" data-testid="draft-change" aria-expanded="false" aria-controls="draft-mode-options">Change</button>
+      </div>
+      <div class="draft-body">
+        <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
+        <span class="draft-short">${o.short}</span>
+      </div>
+    </section>`;
+  }
+  const gate = !chosen;
+  const selected = gate ? pendingDraftMode : chosen;
+  return `<section class="draft-card" data-testid="draft-mode-card">
+    <div class="draft-top">
+      <span class="draft-question" id="draft-mode-question">How do you plan to draft text?</span>
+      ${gate ? '' : '<button type="button" class="ghost small" data-act="draft-hide" data-testid="draft-hide" aria-expanded="true" aria-controls="draft-mode-options">Hide</button>'}
+    </div>
+    <div class="draft-body">
+      <fieldset class="draft-fieldset" id="draft-mode-options" aria-labelledby="draft-mode-question">
+      ${DRAFT_OPTIONS.map((o) => `
+      <label class="draft-option">
+        <input type="radio" name="draft-mode" value="${o.id}" data-testid="draft-mode-${o.id}"${selected === o.id ? ' checked' : ''}>
+        <span class="draft-option-text">
+          <span class="draft-option-label">${o.label} <span class="mode-badge">${o.badge}</span></span>
+          <span class="draft-help">${o.help}</span>
+        </span>
+      </label>`).join('')}
+      ${gate ? `<button type="button" data-act="draft-continue" data-testid="draft-continue">Continue with ${draftOption(pendingDraftMode).label}</button>` : ''}
+      </fieldset>
+    </div>
+  </section>`;
+}
+
+/** Writing advice that matches the AI prompt, so both modes coach the same way. */
+const WRITING_ADVICE = `
+  <ul class="advice">
+    <li>Lead with the problem and the result, for one audience: the person deciding.</li>
+    <li>Plain, specific, confident. Short sentences, in your own words.</li>
+    <li>No brochure talk. Skip filler like "passionate" or "innovative."</li>
+    <li>Only facts you can back up. Never invent a number.</li>
+    <li>Name the problem as first stated, then what the real problem turned out to be.</li>
+    <li>Put measurable results early.</li>
+  </ul>`;
+
+const EDITING_TIPS = `
+  <h3 class="advice-sub">Editing on the right</h3>
+  <ul class="tools">
+    <li><span class="tool-ico" aria-hidden="true">T</span><span><strong>Click any text</strong> on the page and type to edit it in place.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">+</span><span><strong>Use +</strong> between blocks to add a text block or an image.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">&#8596;</span><span><strong>Hover a block</strong> for its width slider. Click a segment, or use the arrow keys, to set how many of the 12 columns it spans on desktop.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">&#8597;</span><span><strong>Open Options (⋯)</strong> on a text block to move it up or down.</span></li>
+  </ul>`;
+
+const ADVICE_TITLE = '<span class="info-icon" aria-hidden="true">i</span> Advice for writing';
+
+function writingAdvice(open: boolean): string {
+  if (open) return `<section class="step advice-step" data-testid="writing-advice"><h2>${ADVICE_TITLE}</h2>${WRITING_ADVICE}${EDITING_TIPS}</section>`;
+  return `<details class="ai-notes advice-notes" data-testid="writing-advice">
+    <summary><span>${ADVICE_TITLE}</span><span class="chev" aria-hidden="true"></span></summary>
+    ${WRITING_ADVICE}${EDITING_TIPS}
+  </details>`;
+}
+
+/** Human mode: no questions, the advice open. */
+function manualPanel(): string {
+  return writingAdvice(true);
+}
 
 function buildPanel(d: PageDraft): string {
+  const chosen = draftModeOf(project);
+  // First run: the choice is required before any panel content loads below.
+  if (!chosen) return draftModeCard();
+  if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
   const qs = questionsFor(d.pageType, presentAsOf(project));
   const missing = missingRequired(d.pageType, d.answers);
   const res = results[d.id];
   const isLocked = locked(d);
   const open = questionsShown(d);
   return `
-  <p class="lead">${BUILD_INTRO[d.pageType]}</p>
+  ${draftModeCard()}
+  ${writingAdvice(false)}
 
   <section class="step step-questions">
     <h2 class="acc-head"><span class="num">1</span> Questions <span class="acc-status" data-testid="questions-status">${d.content ? 'Completed' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
-    <p class="q-intro">Build a guide for AI to write the page content.</p>
+    <p class="q-intro">Answer a few questions. The AI uses them to draft this page.</p>
     ${d.content ? `<div class="notice lock-note" data-testid="answers-notice">
       <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
       ${isLocked
         ? '<button type="button" class="ghost small" data-act="unlock" data-testid="unlock-to-edit">Unlock to Edit</button>'
         : '<button type="button" class="ghost small" data-act="cancel-edit" data-testid="cancel-edit">Cancel Edit</button>'}</div>
-      <p>If you change an answer, use <em>Revise with AI</em> below. Changes you made to the page by hand are kept.</p>
+      <p>If you change an answer, use <em>Revise the draft</em> below. Changes you made to the page by hand are kept.</p>
     </div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
@@ -388,19 +487,19 @@ function buildPanel(d: PageDraft): string {
   </section>
 
   ${d.content ? reviseStep(d) : `<section class="step">
-    <h2><span class="num">2</span> Copy the prompt into any AI</h2>
-    <p>Paste it into ChatGPT, Claude, Gemini, or any chat AI. It may ask up to three clarifying questions first; answer them in that chat.</p>
+    <h2><span class="num">2</span> Copy the prompt to draft this page</h2>
+    <p>Paste it into ChatGPT, Claude, Gemini, or any chat AI, and it writes a draft. It may ask up to three clarifying questions first; answer them in that chat.</p>
     <div data-slot="prompt">${promptBlock(d, missing.map((q) => q.label))}</div>
   </section>`}
 
   <section class="step">
-    <h2><span class="num">3</span> ${d.content ? 'Paste the revised reply here' : "Paste the AI's reply here"}</h2>
+    <h2><span class="num">3</span> ${d.content ? 'Paste the revised draft reply here' : 'Paste the draft reply here'}</h2>
     <p>${d.content
       ? 'Paste the whole reply (chatter is fine). The app updates the page automatically. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
-      : 'Paste the whole reply (chatter is fine). The app builds the page automatically.'}</p>
+      : 'Paste the whole reply (chatter is fine). The draft appears on the page automatically.'}</p>
     ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">You edited this page by hand before this version of the app tracked edits. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
-    <textarea data-reply="${d.id}" rows="5" placeholder="Paste the AI's reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
-    <p class="reply-hint" data-testid="reply-hint" hidden>That doesn't look like an AI reply yet. Paste the whole reply, including the portfolio-page block.</p>
+    <textarea data-reply="${d.id}" rows="5" placeholder="Paste the draft reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
+    <p class="reply-hint" data-testid="reply-hint" hidden>That doesn't look like a draft reply yet. Paste the whole reply, including the portfolio-page block.</p>
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
     ${d.content ? aiNotes(d) : ''}
@@ -414,13 +513,13 @@ function staleNotice(d: PageDraft, withButton = true): string {
   const n = changedAnswers(d, project).length;
   if (!n) return '';
   return `<div class="notice stale" data-testid="stale">You changed ${n === 1 ? 'an answer' : `${n} answers`} since the AI wrote this page, so the page may be out of date.
-    ${withButton ? '<button type="button" class="small" data-act="goto-revise">Revise with AI</button>' : 'Use <em>Revise with AI</em> below to update it.'}</div>`;
+    ${withButton ? '<button type="button" class="small" data-act="goto-revise">Revise the draft</button>' : 'Use <em>Revise the draft</em> below to update it.'}</div>`;
 }
 
 function reviseStep(d: PageDraft): string {
   return `<section class="step" id="revise">
-    <h2><span class="num">2</span> Revise with AI</h2>
-    <p>Want the AI to improve this page or catch up with changed answers? Copy the prompt and paste it into the same chat or a new one.
+    <h2><span class="num">2</span> Revise the draft</h2>
+    <p>Want the AI to draft a new version of this page, or catch up with changed answers? Copy the prompt and paste it into the same chat or a new one.
     It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.
     To steer it, unlock the answers above and edit the last question.</p>
     ${promptPreview(buildRevisePrompt(d, project), 'revise-prompt', 'copy-revise', 'revise-prompt')}
@@ -447,7 +546,7 @@ function conflictsBlock(d: PageDraft): string {
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d, project).length > 0;
   return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
-    <button type="button" class="small${stale ? '' : ' ghost'}" data-act="goto-revise" data-testid="goto-revise">Revise with AI</button></div>`;
+    <button type="button" class="small${stale ? '' : ' ghost'}" data-act="goto-revise" data-testid="goto-revise">Revise the draft</button></div>`;
 }
 
 function promptBlock(d: PageDraft, missing: string[]): string {
@@ -478,12 +577,12 @@ function resultBlock(r: CheckResult): string {
       ? `<div class="errors" data-testid="errors"><strong>The reply needs fixing:</strong><ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`
       : r.merged !== undefined
         ? `<div class="ok" data-testid="ok">Page updated.${r.merged ? ` Kept ${r.merged === 1 ? 'the field' : `all ${r.merged} fields`} you edited by hand.` : ''}</div>`
-        : '<div class="ok" data-testid="ok">Looks good. The page is built.</div>';
+        : '<div class="ok" data-testid="ok">Looks good. The draft is on the page.</div>';
   return `${head}
   ${r.warnings.length ? `<div class="warnings"><strong>Heads up:</strong><ul>${r.warnings.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}`;
 }
 
-/** Assumptions and open questions, collapsed at the bottom of Build with AI.
+/** Assumptions and open questions, collapsed at the bottom of Build.
  *  A red badge marks them until the user opens the accordion once; applying
  *  a new reply (build or revise) brings the badge back. */
 function aiNotes(d: PageDraft): string {
@@ -1515,6 +1614,25 @@ app.addEventListener('change', async (e) => {
   if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
   const d = current();
+  if (el.name === 'draft-mode' && isDraftMode(el.value)) {
+    if (!draftModeOf(project)) {
+      // Gate: the pick is pending until Continue. Only the button renames,
+      // so focus stays on the radio the person just chose.
+      pendingDraftMode = el.value;
+      const btn = app.querySelector('[data-testid=draft-continue]');
+      if (btn) btn.textContent = `Continue with ${draftOption(pendingDraftMode).label}`;
+    } else {
+      // Change was open: picking a radio switches the site-wide mode and
+      // collapses the card. Answers, copy, and hand edits are untouched.
+      project.settings.draftMode = el.value;
+      pendingDraftMode = el.value;
+      draftCardOpen = false;
+      persist();
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+    }
+    return;
+  }
   if (el.dataset.img && el.files?.[0]) {
     await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
     if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
@@ -1816,29 +1934,42 @@ app.addEventListener('click', async (e) => {
     case 'example': {
       if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear();
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
       project = migrateProject(exampleProject());
       const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
       cs.rawReply = EXAMPLE_REPLIES.caseStudy;
       images = {};
-      await imageDb.clear().catch(() => {});
+      for (const k of Object.keys(results)) delete results[k];
+      for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
       persist();
       view = cs.id;
       mode = 'build';
       render();
+      // IndexedDB cleanup must never block the visible change: in Safari a
+      // blocked clear would leave the old site on screen and in storage.
+      void imageDb.clear().catch(() => {});
       break;
     }
     case 'reset':
       if (!confirm('Delete all answers, pages and images in this browser?')) return;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear();
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
       project = blank();
       images = {};
-      await imageDb.clear().catch(() => {});
-      clearProject();
+      for (const k of Object.keys(results)) delete results[k];
+      for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
+      openSections.clear();
+      previewScroll = 0;
+      // Persist the blank project synchronously, before anything async, so
+      // storage can never still hold the old site after this point. The
+      // IndexedDB image clear runs in the background: awaiting it first
+      // meant a hung or blocked clear in Safari left the old pages, and
+      // their Selected Work cards, on screen and in storage.
+      persist();
       view = project.pages[0].id;
       mode = 'build';
       render();
+      void imageDb.clear().catch(() => {});
       break;
     case 'add-case': {
       const nd = newDraft('caseStudy');
@@ -1866,6 +1997,24 @@ app.addEventListener('click', async (e) => {
       view = project.pages[0].id;
       mode = 'build';
       render();
+      break;
+    case 'draft-continue':
+      project.settings.draftMode = pendingDraftMode;
+      draftCardOpen = false;
+      persist();
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+      break;
+    case 'draft-change':
+      pendingDraftMode = draftModeOf(project) ?? pendingDraftMode;
+      draftCardOpen = true;
+      renderControls();
+      app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
+      break;
+    case 'draft-hide':
+      draftCardOpen = false;
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
       break;
     case 'present-as': {
       const v = el.dataset.value as PresentAs;

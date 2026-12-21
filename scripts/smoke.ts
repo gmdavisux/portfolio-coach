@@ -6,7 +6,7 @@
 // "Pages & controls" drawer opens and closes (button, Escape, reload) -> replace an
 // image in Page settings -> edit text and set widths in the Preview -> Page settings shows the same
 // edits -> each Page settings control works -> download zip from Publish Site in the drawer and check the built
-// HTML -> reload keeps the edits -> revise with AI merges -> Options panel opens the drawer at its block.
+// HTML -> reload keeps the edits -> revise the draft merges -> Options panel opens the drawer at its block.
 // Uses an installed Chrome via playwright-core. Set CHROME_PATH to override.
 // It never touches GitHub: the publish button is only clicked with empty fields.
 import { chromium } from 'playwright-core';
@@ -59,6 +59,25 @@ try {
   await page.getByText('Portfolio Coach').first().waitFor();
   step('app loads');
 
+  // First-run gate: the draft mode choice is required before panel content loads.
+  assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
+  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Paste my facts into an AI'), 'paste is preselected at the gate');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'no questions load below the gate');
+  await page.getByTestId('draft-mode-manual').click();
+  assert((await page.getByTestId('draft-continue').innerText()).includes('Continue with Write it myself'), 'Continue names the selected choice');
+  await page.getByTestId('draft-continue').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).includes('Human mode'), 'the collapsed card reflects Human mode');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
+  assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
+  assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
+  await page.getByTestId('draft-change').click();
+  assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
+  await page.getByTestId('draft-mode-paste').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).includes('Default mode'), 'picking a radio switches mode and collapses the card');
+  assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
+  assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
+  step('first-run gate, manual mode, and mode switch work');
+
   const drawerOpen = async () => (await page.getByTestId('drawer-toggle').getAttribute('aria-expanded')) === 'true';
   /** Open the drawer if it is closed. */
   async function openDrawer() {
@@ -81,7 +100,7 @@ try {
     await page.getByTestId('mode-publish').click();
     await page.getByTestId('zip').waitFor();
   }
-  /** Expand the Questions section if it is collapsed (Build with AI showing). */
+  /** Expand the Questions section if it is collapsed (Build showing). */
   async function showQuestions() {
     const toggle = page.getByTestId('questions-toggle');
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
@@ -188,15 +207,15 @@ try {
   step('copy prompt puts it on the clipboard');
   await page.screenshot({ path: join(ART, '1-prompt.png'), fullPage: true });
 
-  // Before a valid reply: no tabs, Build with AI is showing, Page settings is off
+  // Before a valid reply: no tabs, Build is showing, Page settings is off
   assert((await page.getByRole('tab').count()) === 0 && (await page.getByRole('tablist').count()) === 0, 'no tabs');
   assert(await drawerOpen(), 'the drawer starts open');
-  assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build with AI is shown first');
+  assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Build is shown first');
   assert(!(await page.getByTestId('mode-settings').isDisabled()), 'Page settings is on for an unbuilt case study, so it can be removed');
-  assert((await page.getByTestId('remove-case').count()) === 0, 'Remove this case study is not in Build with AI');
+  assert((await page.getByTestId('remove-case').count()) === 0, 'Remove this case study is not in Build');
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study lives in Page settings');
-  assert((await page.getByTestId('start-over').count()) === 0, 'no Start over for an unbuilt page');
+  assert((await page.getByTestId('start-over').count()) === 0, 'no Start this page over for an unbuilt page');
   assert((await page.getByTestId('controls').innerText()).includes('Page settings appear here once this case study is built'), 'unbuilt settings explain themselves');
   assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading still shows the page name in unbuilt settings');
   await page.getByTestId('mode-build').click();
@@ -222,7 +241,7 @@ try {
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await page.getByTestId('nav-caseStudy').click();
   await buildMode();
-  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build with AI the heading is the page name');
+  assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build the heading is the page name');
   // An unedited page shows its shell in the preview (header, instructions, one insert zone).
   const preview0 = page.frameLocator('[data-testid=preview]');
   await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
@@ -236,7 +255,7 @@ try {
   assert((await page.getByTestId('check').count()) === 0, 'step 3 has no check button; paste activates it');
   await pasteReply('Sure! What tone would you like for this page?');
   await page.getByTestId('reply-hint').waitFor();
-  assert((await page.getByTestId('reply-hint').innerText()).includes("doesn't look like an AI reply yet"), 'a paste with no block earns a hint');
+  assert((await page.getByTestId('reply-hint').innerText()).includes("doesn't look like a draft reply yet"), 'a paste with no block earns a hint');
   assert((await page.getByTestId('errors').count()) === 0 && (await page.getByTestId('ok').count()) === 0, 'no check ran for a paste with no block');
   assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'nothing was built by the hinted paste');
   step('pasting text with no portfolio-page block shows a hint and builds nothing');
@@ -253,7 +272,7 @@ try {
   await pasteReply(caseStudyReplyWithLegacyNewRow());
   await page.getByTestId('ok').waitFor();
   assert(!(await page.locator('.warnings, .errors, .ok').allInnerTexts()).join('\n').includes('newRow'), 'a leftover newRow in the reply is not shown as an error or warning');
-  assert(await page.getByTestId('ai-notes').isVisible(), 'AI notes sit in an accordion at the bottom of Build with AI');
+  assert(await page.getByTestId('ai-notes').isVisible(), 'AI notes sit in an accordion at the bottom of Build');
   assert(await page.getByTestId('ai-notes-badge').isVisible(), 'unreviewed AI notes carry the red badge');
   assert(!(await page.getByText('The AI assumed').isVisible()), 'assumptions start collapsed');
   await page.getByTestId('ai-notes').locator('summary').click();
@@ -295,7 +314,7 @@ try {
   await page.getByTestId('questions-toggle').click();
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'false', 'Hide collapses the questions section by hand');
   assert(!(await page.getByTestId('questions-body').isVisible()), 'the questions body hides again');
-  assert(await page.getByTestId('revise-prompt').isVisible(), 'step 2 becomes Revise with AI');
+  assert(await page.getByTestId('revise-prompt').isVisible(), 'step 2 becomes Revise the draft');
   // Each page remembers its own open/closed state for the session.
   await page.getByTestId('nav-home').click();
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'the unbuilt home page questions stay expanded');
@@ -902,7 +921,7 @@ try {
   assert((await saved()).sections.map((s) => s.heading).join('|') === '|Why it mattered|Approach|Made to be molded|Prototyping|Outcome', 'the moved order survives a reload');
   step('Move up/down in Options moves a text block with its width and photos; the intro stays put');
 
-  // Revise with AI: unlock answers, change one, revise, and merge without losing hand edits
+  // Revise the draft: unlock answers, change one, revise, and merge without losing hand edits
   await buildMode();
   await showQuestions();
   assert((await page.getByTestId('answers-notice').innerText()).includes('Answers are locked'), 'answers are locked before the revise');
@@ -938,7 +957,7 @@ try {
   assert((await page.getByTestId('copy-original').count()) === 0, 'no Copy the original prompt button in the built state');
   assert((await page.getByTestId('clear-content').count()) === 0, 'no Remove page copy button in the built state');
   assert((await page.getByTestId('open-settings').count()) === 0, 'no Page settings link in step 3');
-  assert((await page.getByTestId('start-over').count()) === 0, 'no Start over in the Build panel; it lives in Page settings');
+  assert((await page.getByTestId('start-over').count()) === 0, 'no Start this page over in the Build panel; it lives in Page settings');
   step('built panel has no original-prompt, remove-copy, or settings-link buttons');
 
   const aiPage = JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAMPLE_REPLIES.caseStudy)![1]);
@@ -1112,7 +1131,7 @@ try {
   assert((await frame.locator('[data-pc-figure]').count()) === figures - 1, 'the removed image stays gone after a reload');
   step('removals persist across a reload');
 
-  // Revise with AI brings both back in its reply: they stay removed, hand edits stay put
+  // Revise the draft brings both back in its reply: they stay removed, hand edits stay put
   await buildMode();
   await pasteReply('```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('ok').waitFor();
@@ -1123,7 +1142,7 @@ try {
   cs = await saved();
   assert(cs.sections[4].body.includes('**Shipped** in 2024.'), 'hand edits still sit on the right block after the revise');
   assert(cs.sections[2].body === 'Edited in the **Edit** tab.', 'the earlier text edit still sits on its own block after the revise');
-  step('Revise with AI keeps removed parts removed and hand edits on the right blocks');
+  step('Revise the draft keeps removed parts removed and hand edits on the right blocks');
 
   // Style picker: change a heading to H3 and its body to Lead in Preview; Preview, the saved page and the built page agree
   const textBlock = (i: number) => frame.locator(`[data-pc-block="text"][data-pc-section="${i}"]`);
@@ -1532,26 +1551,27 @@ try {
   });
   step('Remove this case study works from Page settings, built or not');
 
-  // Start over lives in Page settings for a built page (Home here). Dismissing
+  // Start this page over lives in Page settings for a built page (Home here). Dismissing
   // the confirmation keeps the copy; accepting clears it back to Build with
   // AI, questions expanded and answers intact.
   await page.getByTestId('nav-home').click();
   await openDrawer();
   await page.getByTestId('mode-settings').click();
-  assert(await page.getByTestId('start-over').isVisible(), 'Start over is in Page settings for a built page');
+  assert(await page.getByTestId('start-over').isVisible(), 'Start this page over is in Page settings for a built page');
+  assert((await page.getByTestId('start-over').innerText()) === 'Start this page over', 'the Page settings button reads Start this page over');
   assert((await page.getByTestId('remove-case').count()) === 0, 'no Remove this case study on Home');
-  assert((await page.getByTestId('controls').innerText()).includes("Removes this page's copy and your edits. Your answers stay."), 'Start over help line names what goes and what stays');
+  assert((await page.getByTestId('controls').innerText()).includes("Removes this page's copy and your edits. Your answers stay."), 'Start this page over help line names what goes and what stays');
   acceptDialogs = false;
   await page.getByTestId('start-over').click();
-  assert(dialogs.at(-1) === "Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.", 'Start over confirmation names the loss');
-  assert(await page.getByTestId('start-over').isVisible(), 'dismissing Start over keeps the page built');
+  assert(dialogs.at(-1) === "Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.", 'Start this page over confirmation names the loss');
+  assert(await page.getByTestId('start-over').isVisible(), 'dismissing Start this page over keeps the page built');
   acceptDialogs = true;
   await page.getByTestId('start-over').click();
   await page.getByTestId('questions-status').waitFor();
-  assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Start over lands in Build with AI');
-  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions read TO ANSWER after Start over');
-  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions are expanded after Start over');
-  assert((await page.locator('[data-form] [name=name]').inputValue()) === EXAMPLE_ANSWERS.home.name, 'answers survive Start over');
+  assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Start this page over lands in Build');
+  assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions read TO ANSWER after Start this page over');
+  assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions are expanded after Start this page over');
+  assert((await page.locator('[data-form] [name=name]').inputValue()) === EXAMPLE_ANSWERS.home.name, 'answers survive Start this page over');
   assert(await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
     const home = p.pages.find((x: { pageType: string }) => x.pageType === 'home');
@@ -1561,7 +1581,39 @@ try {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
     return f?.contentDocument?.body?.textContent?.includes('Answer the questions in the sidebar');
   });
-  step('Start over in Page settings clears the copy, keeps the answers');
+  step('Start this page over in Page settings clears the copy, keeps the answers');
+  // New site (top bar) regression: with a built case study still on the
+  // site, its card shows in Home's work list. Accepting New site must
+  // remove it at once and after a reload, back to the four starter pages.
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
+    return (f?.contentDocument?.querySelectorAll('.pc-card').length ?? 0) >= 1;
+  });
+  assert((await page.locator('[data-act="reset"]').innerText()) === 'New site', 'the top bar button reads New site');
+  await page.locator('[data-act="reset"]').click();
+  assert(dialogs.at(-1) === 'Delete all answers, pages and images in this browser?', 'New site confirmation names the loss');
+  await page.getByTestId('draft-continue').waitFor();
+  assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
+    const doc = f?.contentDocument;
+    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+  });
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content);
+  }), 'saved project after New site is the blank starter site');
+  await page.reload();
+  await page.getByText('Portfolio Coach').first().waitFor();
+  await page.getByTestId('draft-continue').waitFor();
+  assert((await page.locator('.pages .pname').count()) === 4, 'after reload the starter pages remain');
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
+    const doc = f?.contentDocument;
+    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+  });
+  step('New site removes the old case studies from the work list, even after reload');
+
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

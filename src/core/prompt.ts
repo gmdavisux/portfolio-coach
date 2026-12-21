@@ -98,7 +98,11 @@ export const OUTPUT_RULES = `Final output rules:
 - For a case study, "title" and "navLabel" must both be exactly the
   project name from the answers, with nothing added, and "slug" must be
   that name in lowercase kebab-case. Do not add a descriptive phrase to
-  the title; the description belongs in the body and "metaDescription".`;
+  the title; the description belongs in the body and "metaDescription".
+- For Home, do not include a section listing case studies or selected
+  work, and do not name the existing case studies as a list. The site
+  adds the work list automatically below the Home copy; a list in the
+  copy would show every case study twice.`;
 
 export const SCHEMA_TEXT = `Schema reminder (your JSON must include these keys):
 schemaVersion (number, must be 1),
@@ -161,8 +165,10 @@ Name: {{consultantName}}
 Answers for this page:
 {{answersBlock}}
 
-Already on the site (for Home, list these as existing case studies;
-for other pages, use only if needed for context):
+Already on the site (context only. For Home, do not list these case
+studies and do not add a work or selected-work section: the site adds
+that list automatically below your copy, so listing it here would
+duplicate it):
 {{existingPagesBlock}}
 
 ${SCHEMA_TEXT}`;

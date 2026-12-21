@@ -2,6 +2,7 @@
 import { hasLede, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
+import { isDraftMode } from './draft-mode.ts';
 import { DEFAULT_WORK_TYPE, presentAsOf } from './questions.ts';
 import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
 import { siteNameVariants } from './site-text.ts';
@@ -100,6 +101,9 @@ export function migrateProject(project: SiteProject): SiteProject {
   // on older saves; presentAsOf reads it as consultant, the old assumption.
   if (p.settings.presentAs !== 'employee' && p.settings.presentAs !== 'consultant' && p.settings.presentAs !== 'either')
     delete p.settings.presentAs;
+  // Draft mode: keep a mode this build knows, drop anything else. Absent
+  // stays absent; draftModeOf decides gate versus paste from the work saved.
+  if (!isDraftMode(p.settings.draftMode)) delete p.settings.draftMode;
   // Site-word overrides: keep a trimmed non-empty string, drop anything else
   // so the derived word shows. Absent stays absent on older saves.
   for (const key of ['ownerName', 'siteName', 'workHeading'] as const) {

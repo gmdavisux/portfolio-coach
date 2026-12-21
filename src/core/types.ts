@@ -180,6 +180,16 @@ export interface PageDraft {
 export type PresentAs = 'employee' | 'consultant' | 'either';
 export const PRESENT_AS: readonly PresentAs[] = ['employee', 'consultant', 'either'];
 
+/**
+ * How the person plans to draft text, site-wide. 'paste' is Default mode
+ * (copy a prompt into any AI, paste the draft reply back); 'manual' is
+ * Human mode (write it themselves). Later modes ('api', 'local') join this
+ * union when they work; a saved value this build does not know is dropped
+ * by migration rather than guessed at.
+ */
+export type DraftMode = 'paste' | 'manual';
+export const DRAFT_MODES: readonly DraftMode[] = ['paste', 'manual'];
+
 export interface SiteSettings {
   /** Public base URL, used for the sitemap and canonical links, e.g. https://jane.github.io */
   siteUrl: string;
@@ -193,6 +203,12 @@ export interface SiteSettings {
    * which is what the prompt assumed before this setting existed.
    */
   presentAs?: PresentAs;
+  /**
+   * How the person plans to draft text, site-wide. Missing means not chosen
+   * yet: a fresh site owes the first-run choice, while a site with answers
+   * or copy from before modes existed reads as 'paste' (see draftModeOf).
+   */
+  draftMode?: DraftMode;
   /**
    * Site-wide words edited in the preview. Missing or blank means derive:
    * ownerName from the Home name answer, siteName from the Home site-name
