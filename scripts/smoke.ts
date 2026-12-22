@@ -1677,7 +1677,11 @@ try {
   assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'a rejected key is not saved');
   await page.getByTestId('gemini-key').fill('good-key');
   await page.getByTestId('gemini-connect').click();
+  await page.getByTestId('ai-draft').waitFor();
+  assert((await page.getByTestId('connected-line').count()) === 0, 'no connected box outside the options panel');
+  await page.getByTestId('draft-change').click();
   await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('draft-save').click();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
   for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
@@ -1690,21 +1694,27 @@ try {
     const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
     return !!p.pages.find((x: { pageType: string }) => x.pageType === 'home').content;
   }), 'connected Gemini draft built the Home page through the checker');
+  await page.getByTestId('draft-change').click();
   await page.getByTestId('ai-disconnect').click();
   await page.getByTestId('robot-setup').waitFor();
   assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'disconnect erases the key');
   step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
 
   await page.getByTestId('draft-change').click();
+  assert(await page.getByTestId('draft-mode-local').isVisible(), 'Nerd mode is offered when the app is served locally');
+  assert((await page.getByTestId('nerd-unavailable').count()) === 0, 'no hosted-page Nerd note on localhost');
   await page.getByTestId('draft-mode-local').click();
   await page.getByTestId('connect-modal').waitFor();
   await page.getByTestId('nerd-setup').waitFor();
   await page.getByTestId('ollama-check').click();
   await page.getByTestId('ollama-model').waitFor();
   await page.getByTestId('ollama-use').click();
-  await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('ai-draft').waitFor();
+  assert((await page.getByTestId('connected-line').count()) === 0, 'no connected box outside the options panel (Nerd)');
   await page.getByTestId('ai-draft').click();
   await page.getByTestId('ok').waitFor();
+  await page.getByTestId('draft-change').click();
+  await page.getByTestId('connected-line').waitFor();
   await page.getByTestId('ai-disconnect').click();
   await page.getByTestId('nerd-setup').waitFor();
   assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.ollama')), 'disconnect erases the Ollama choice');

@@ -438,8 +438,8 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .font-option{border-radius:7px;min-height:0;font-weight:400}
 .font-option:hover:not(:disabled),.font-option:focus-visible{background:var(--tint);color:var(--ink)}
 .font-option.selected{background:var(--tint-2);color:var(--primary-d)}
-.file-btn{border-radius:9px;padding:9px 16px;min-height:42px;font-size:.906rem;font-weight:700;background:var(--primary);border-color:var(--primary)}
-.file-btn:hover{background:var(--primary-d);border-color:var(--primary-d)}
+.file-btn{border-radius:7px;padding:5px 11px;min-height:36px;font-size:.8125rem;font-weight:600;background:var(--surface);color:var(--ink-2);border-color:var(--input-border)}
+.file-btn:hover{color:var(--primary-d);border-color:var(--primary)}
 .file-btn:focus-within{outline:2px solid var(--focus-ring);outline-offset:1px}
 .pcp,.pcm{border-radius:14px;border-color:var(--line);box-shadow:0 10px 28px rgba(20,30,45,.14);padding:16px 18px 20px}
 .pcp:focus-visible,.style-drawer:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
@@ -454,7 +454,7 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 /* Connected modes (Robot/Nerd): Change/Save fixed width, connected line */
 .draft-toggle-btn{width:4.75rem;text-align:center}
 .draft-save-help{margin:.6rem 0 0;color:var(--muted);font-size:.9rem;text-align:right}
-.connected-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 0 1rem;padding:.5rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600;color:var(--ink-2)}
+.connected-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.35rem 0 .35rem 2rem;padding:.5rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600;color:var(--ink-2)}
 .connected-line button{flex:none}
 
 /* Connect dialog over the still-expanded mode options */

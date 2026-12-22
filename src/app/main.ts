@@ -8,15 +8,15 @@ import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
-import { draftModeOf, isDraftMode } from '../core/draft-mode.ts';
+import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { drawerStore, geminiKeyStore, imageDb, loadProject, ollamaStore, publishTargetStore, saveProject, tokenStore } from './store.ts';
 import { AiError, GEMINI_MODEL, OLLAMA_DEFAULT_ADDRESS, geminiGenerate, normalizeOllamaAddress, ollamaGenerate, ollamaListModels, validateGeminiKey } from '../core/ai-transport.ts';
@@ -77,6 +77,14 @@ let draftCardOpen = false;
 /** The radio selected in the expanded card. At the gate this is only a
  *  pending pick until Continue saves it; paste is preselected. */
 let pendingDraftMode: DraftMode = 'paste';
+/** Nerd mode needs Ollama on this computer, which a hosted page cannot
+ *  reach, so it is offered only when the app is served locally. A saved
+ *  Nerd choice on a hosted page falls back to Copypasta (see
+ *  effectiveDraftMode) and is kept for the next local visit. */
+const servedLocally = isServedLocally(location.protocol, location.hostname);
+const effectiveMode = () => effectiveDraftMode(project, servedLocally);
+const nerdHeldBack = () => nerdUnavailable(project, servedLocally);
+const NERD_HELD_BACK_NOTE = 'Nerd mode uses AI on your own computer, so it is not available on this hosted page. Copypasta mode is in use here. Your Nerd choice is kept for when you run the app on your computer.';
 /** Connected modes, session only: setup feedback, busy flags, failures. */
 let connectError = '';
 let connectBusy = false;
@@ -387,7 +395,7 @@ const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
  * site-wide, so this card is identical on every page.
  */
 function draftModeCard(): string {
-  const chosen = draftModeOf(project);
+  const chosen = effectiveMode();
   if (chosen && !draftCardOpen) {
     const o = draftOption(chosen);
     return `<section class="draft-card" data-testid="draft-mode-card">
@@ -398,6 +406,7 @@ function draftModeCard(): string {
       <div class="draft-body">
         <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
         <span class="draft-short">${o.short}</span>
+        ${nerdHeldBack() ? `<span class="draft-short" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</span>` : ''}
       </div>
     </section>`;
   }
@@ -410,15 +419,16 @@ function draftModeCard(): string {
     </div>
     <div class="draft-body">
       <fieldset class="draft-fieldset" id="draft-mode-options" aria-labelledby="draft-mode-question">
-      ${DRAFT_OPTIONS.map((o) => `
+      ${DRAFT_OPTIONS.filter((o) => servedLocally || o.id !== 'local').map((o) => `
       <label class="draft-option">
         <input type="radio" name="draft-mode" value="${o.id}" data-testid="draft-mode-${o.id}"${selected === o.id ? ' checked' : ''}>
         <span class="draft-option-text">
           <span class="draft-option-label">${o.label} <span class="mode-badge">${o.badge}</span></span>
           <span class="draft-help">${o.help}</span>
         </span>
-      </label>`).join('')}
+      </label>${chosen === o.id && aiConnected(o.id) ? connectedLine(o.id) : ''}`).join('')}
       </fieldset>
+      ${nerdHeldBack() ? `<p class="draft-save-help" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</p>` : ''}
       ${gate ? '<p class="draft-save-help">Save to continue</p>' : ''}
     </div>
   </section>`;
@@ -440,8 +450,8 @@ const EDITING_TIPS = `
   <ul class="tools">
     <li><span class="tool-ico" aria-hidden="true">T</span><span><strong>Click any text</strong> on the page and type to edit it in place.</span></li>
     <li><span class="tool-ico" aria-hidden="true">+</span><span><strong>Use +</strong> between blocks to add a text block or an image.</span></li>
-    <li><span class="tool-ico" aria-hidden="true">&#8596;</span><span><strong>Hover a block</strong> for its width slider. Click a segment, or use the arrow keys, to set how many of the 12 columns it spans on desktop.</span></li>
-    <li><span class="tool-ico" aria-hidden="true">&#8597;</span><span><strong>Open Options (⋯)</strong> on a text block to move it up or down.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">&#8596;</span><span><strong>Drag a block's right edge</strong> to set how many of the 12 columns it spans on desktop. The width slider on hover does the same.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">&#8597;</span><span><strong>Drag the grip</strong> on a block's left edge to move it. A focused block also moves with the arrow keys, and Options still has Move up and Move down.</span></li>
   </ul>`;
 
 const ADVICE_TITLE = '<span class="info-icon" aria-hidden="true">i</span> Advice for writing';
@@ -505,8 +515,15 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
 /** True when the chosen connected mode has what it needs to draft. */
 function aiConnected(mode: DraftMode): boolean {
   if (mode === 'api') return !!geminiKeyStore.get();
-  if (mode === 'local') return !!ollamaStore.get().model;
+  if (mode === 'local') return servedLocally && !!ollamaStore.get().model;
   return false;
+}
+
+/** Choosing a different option disconnects: erase the Gemini key and the
+ *  Ollama choice from this browser. `keep` is the mode just connected. */
+function clearConnections(keep?: DraftMode): void {
+  if (keep !== 'api') geminiKeyStore.clear();
+  if (keep !== 'local' && servedLocally) { ollamaStore.clear(); ollamaModels = null; }
 }
 
 function connectedLine(mode: DraftMode): string {
@@ -546,12 +563,12 @@ function nerdSetup(): string {
     <div class="row"><button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button></div>`
       : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}
     ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
-    <p class="qhelp">If the check cannot reach Ollama: make sure Ollama is running. When this page is not on localhost, Ollama also needs this page allowed: set OLLAMA_ORIGINS to ${esc(location.origin)} in Ollama’s environment, then restart Ollama.</p>
+    <p class="qhelp">If the check cannot reach Ollama, make sure Ollama is running on this computer, then check again.</p>
   </section>`;
 }
 
 function connectModalHtml(): string {
-  if (!connectModal) return '';
+  if (!connectModal || (connectModal === 'local' && !servedLocally)) return '';
   return `<div class="pcm-backdrop"><div class="pcm connect-modal" role="dialog" aria-modal="true" aria-label="${connectModal === 'api' ? 'Connect Gemini' : 'Connect Ollama'}" data-testid="connect-modal">
     ${connectModal === 'api' ? robotSetup() : nerdSetup()}
     <div class="row"><button type="button" class="ghost" data-act="connect-cancel" data-testid="connect-cancel">Cancel</button></div>
@@ -560,6 +577,7 @@ function connectModalHtml(): string {
 
 /** A connected mode finished setup: save the mode, close dialog and card. */
 function finishConnect(mode: DraftMode): void {
+  clearConnections(mode);
   project.settings.draftMode = mode;
   pendingDraftMode = mode;
   connectModal = null;
@@ -599,7 +617,7 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
 }
 
 function buildPanel(d: PageDraft): string {
-  const chosen = draftModeOf(project);
+  const chosen = effectiveMode();
   // First run: the choice is required before any panel content loads below.
   if (!chosen) return draftModeCard();
   if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
@@ -617,7 +635,6 @@ function buildPanel(d: PageDraft): string {
     }
     return `
   ${draftModeCard()}
-  ${connectedLine(chosen)}
   ${writingAdvice(false)}
   ${questionsSection(d, 1)}
   <div data-slot="ai-draft">${aiDraftStep(d, chosen)}</div>
@@ -652,7 +669,7 @@ function buildPanel(d: PageDraft): string {
 /** In a connected mode every Revise button drafts directly; in Copypasta
  *  mode it can only take you to the copy-the-prompt step, and says so. */
 function reviseButton(cls: string, testid = ''): string {
-  const mode = project.settings.draftMode;
+  const mode = effectiveMode();
   const connected = (mode === 'api' || mode === 'local') && aiConnected(mode);
   const act = connected ? 'ai-draft' : 'goto-revise';
   const label = connected ? 'Revise the draft' : 'Go to Revise the draft';
@@ -962,6 +979,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
     // Escape in the preview (outside a text being edited) closes the drawer too.
     if (e.key === 'Escape' && drawerOpen && !field(e.target)) { e.preventDefault(); setDrawer(false, true); return; }
     const self = e.target as HTMLElement;
+    if (e.key.startsWith('Arrow') && (self.hasAttribute('data-pc-block') || self.hasAttribute('data-pc-drag'))) {
+      const blk = self.hasAttribute('data-pc-block') ? self : self.closest<HTMLElement>('[data-pc-block]');
+      if (blk && arrowOnBlock(blk, e.key)) { e.preventDefault(); return; }
+    }
     if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block') || self.hasAttribute('data-pc-card'))) {
       const hit = self.hasAttribute('data-pc-figure') ? figureOf(self)
         : self.hasAttribute('data-pc-card') ? cardOf(self) : targetOfBlock(self);
@@ -1086,6 +1107,196 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const blk = blockOf(bar);
     if (!blk) return;
     relayout(setBlockWidth(content(), refOf(blk), cols), `${blockSel(blk)} [data-pc-width]`);
+  });
+
+  // ----- Slice D: drag to reorder, drag the right edge to resize -----
+  const allBlocks = () => [...doc.querySelectorAll<HTMLElement>('[data-pc-block]')];
+  const colsOf = (blk: HTMLElement) => Number(/pc-w-(\d+)/.exec(blk.className)?.[1] ?? 12);
+  const selOfRef = (ref: BlockRef) => ref.kind === 'text'
+    ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]`
+    : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`;
+  /** Apply a drag/keyboard move: content, hand-edit paths and conflicts move together. */
+  const applyMove = (ref: BlockRef, target: BlockRef | 'end', position: 'before' | 'after'): boolean => {
+    const d = current();
+    if (!d?.content) return false;
+    const res = moveBlock(d.content, ref, target, position);
+    if (res.error || res.page === d.content) return false;
+    d.content = res.page;
+    d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+    d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+    saveEdited(d);
+    panel.close(false);
+    previewRefocus = selOfRef(res.ref);
+    reloadPreview();
+    return true;
+  };
+  /** Arrow keys on a focused block: up/down move it, left/right resize it. */
+  const arrowOnBlock = (blk: HTMLElement, key: string): boolean => {
+    const ref = refOf(blk);
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const cols = Math.max(1, Math.min(12, colsOf(blk) + (key === 'ArrowRight' ? 1 : -1)));
+      if (cols === colsOf(blk)) return true;
+      relayout(setBlockWidth(content(), ref, cols as Width), blockSel(blk));
+      return true;
+    }
+    if (ref.kind === 'text') {
+      const res = moveSection(content(), ref.sectionIndex, key === 'ArrowUp' ? 'up' : 'down');
+      if (res.error) return true;
+      const d = current()!;
+      d.content = res.page;
+      d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+      d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+      saveEdited(d);
+      previewRefocus = selOfRef({ kind: 'text', sectionIndex: res.index });
+      reloadPreview();
+      return true;
+    }
+    const list = allBlocks();
+    const at = list.indexOf(blk);
+    const neighbor = key === 'ArrowUp' ? list[at - 1] : list[at + 1];
+    if (!neighbor) return true;
+    applyMove(ref, refOf(neighbor), key === 'ArrowUp' ? 'before' : 'after');
+    return true;
+  };
+
+  let dragSuppressClickUntil = 0;
+  doc.addEventListener('click', (e) => {
+    if (Date.now() < dragSuppressClickUntil && (e.target as Element).closest('[data-pc-drag],[data-pc-resize]')) {
+      e.preventDefault(); e.stopPropagation();
+    }
+  }, true);
+
+  doc.addEventListener('pointerdown', (e) => {
+    const target = e.target as Element;
+    const handle = target.closest<HTMLElement>('[data-pc-drag]');
+    const grip = target.closest<HTMLElement>('[data-pc-resize]');
+    const blk = blockOf(handle ?? grip);
+    if (!blk || (!handle && !grip) || e.button > 0) return;
+    e.preventDefault();
+    const ref = refOf(blk);
+    const startX = e.clientX, startY = e.clientY;
+    const rect = blk.getBoundingClientRect();
+    let active = false;
+    let cancelled = false;
+
+    if (grip) {
+      // Resize: snap live to the 12 columns, readout follows the pointer.
+      const row = blk.closest('.pc-row')?.getBoundingClientRect();
+      const colW = (row?.width ?? rect.width) / 12;
+      const startCols = colsOf(blk);
+      let cols = startCols;
+      const readout = doc.createElement('div');
+      readout.className = 'pc-width-readout';
+      readout.dataset.testid = 'width-readout';
+      const showCols = (n: number) => {
+        blk.className = blk.className.replace(/col-lg-\d+/, `col-lg-${n}`).replace(/pc-w-\d+/, `pc-w-${n}`);
+        readout.textContent = `${n} of 12`;
+        readout.style.left = `${blk.getBoundingClientRect().right}px`;
+        readout.style.top = `${blk.getBoundingClientRect().top}px`;
+      };
+      const move = (ev: PointerEvent) => {
+        if (!active && Math.abs(ev.clientX - startX) < 3) return;
+        if (!active) { active = true; doc.body.classList.add('pc-resize-active'); doc.body.appendChild(readout); showCols(cols); }
+        const next = Math.max(1, Math.min(12, Math.round(startCols + (ev.clientX - startX) / colW)));
+        if (next !== cols) { cols = next; showCols(cols); }
+        else { readout.style.left = `${blk.getBoundingClientRect().right}px`; }
+      };
+      const done = (commit: boolean) => {
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', up);
+        doc.removeEventListener('pointercancel', cancel);
+        doc.removeEventListener('keydown', key, true);
+        doc.body.classList.remove('pc-resize-active');
+        readout.remove();
+        if (!active) return;
+        dragSuppressClickUntil = Date.now() + 250;
+        if (commit && cols !== startCols) relayout(setBlockWidth(content(), ref, cols as Width), blockSel(blk));
+        else showCols(startCols);
+      };
+      const up = () => done(true);
+      const cancel = () => done(false);
+      const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(false); } };
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+      doc.addEventListener('pointercancel', cancel);
+      doc.addEventListener('keydown', key, true);
+      return;
+    }
+
+    // Reorder: ghost follows the pointer, a line marks the drop spot.
+    const ghost = blk.cloneNode(true) as HTMLElement;
+    ghost.className = 'pc-ghost';
+    ghost.removeAttribute('data-pc-block');
+    const line = doc.createElement('div');
+    line.className = 'pc-drop-line';
+    line.dataset.testid = 'drop-line';
+    let drop: { target: BlockRef | 'end'; position: 'before' | 'after' } | null = null;
+    const pickDrop = (x: number, y: number) => {
+      const others = allBlocks().filter((b) => b !== blk);
+      if (!others.length) { drop = null; line.remove(); return; }
+      let best = others[0]; let bestDist = Infinity;
+      for (const b of others) {
+        const r = b.getBoundingClientRect();
+        const dx = Math.max(r.left - x, 0, x - r.right);
+        const dy = Math.max(r.top - y, 0, y - r.bottom);
+        const dist = dx * dx + dy * dy;
+        if (dist < bestDist) { bestDist = dist; best = b; }
+      }
+      const r = best.getBoundingClientRect();
+      const inBand = y >= r.top - 10 && y <= r.bottom + 10;
+      const position: 'before' | 'after' = inBand
+        ? (x < r.left + r.width / 2 ? 'before' : 'after')
+        : (y < r.top + r.height / 2 ? 'before' : 'after');
+      const last = others[others.length - 1];
+      drop = best === last && position === 'after' ? { target: 'end', position } : { target: refOf(best), position };
+      const rowW = best.closest('.pc-row')?.getBoundingClientRect().width ?? r.width;
+      if (inBand && r.width < rowW * 0.9) {
+        line.style.width = '4px'; line.style.height = `${r.height}px`;
+        line.style.left = `${(position === 'before' ? r.left : r.right) - 2}px`;
+        line.style.top = `${r.top}px`;
+      } else {
+        line.style.height = '4px'; line.style.width = `${r.width}px`;
+        line.style.left = `${r.left}px`;
+        line.style.top = `${(position === 'before' ? r.top : r.bottom) - 2}px`;
+      }
+      if (!line.isConnected) doc.body.appendChild(line);
+    };
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+      if (!active) {
+        active = true;
+        doc.body.classList.add('pc-drag-active');
+        blk.classList.add('pc-dragging');
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${Math.min(rect.height, 220)}px`;
+        doc.body.appendChild(ghost);
+        panel.close(false);
+      }
+      ghost.style.left = `${ev.clientX - (startX - rect.left)}px`;
+      ghost.style.top = `${ev.clientY - (startY - rect.top)}px`;
+      if (ev.clientY < 60) win.scrollBy(0, -14);
+      else if (ev.clientY > win.innerHeight - 60) win.scrollBy(0, 14);
+      pickDrop(ev.clientX, ev.clientY);
+    };
+    const done = (commit: boolean) => {
+      doc.removeEventListener('pointermove', move);
+      doc.removeEventListener('pointerup', up);
+      doc.removeEventListener('pointercancel', cancel);
+      doc.removeEventListener('keydown', key, true);
+      doc.body.classList.remove('pc-drag-active');
+      blk.classList.remove('pc-dragging');
+      ghost.remove(); line.remove();
+      if (!active) return;
+      dragSuppressClickUntil = Date.now() + 250;
+      if (commit && !cancelled && drop) applyMove(ref, drop.target, drop.position);
+    };
+    const up = () => done(true);
+    const cancel = () => { cancelled = true; done(false); };
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cancelled = true; done(false); } };
+    doc.addEventListener('pointermove', move);
+    doc.addEventListener('pointerup', up);
+    doc.addEventListener('pointercancel', cancel);
+    doc.addEventListener('keydown', key, true);
   });
 }
 
@@ -1775,6 +1986,7 @@ app.addEventListener('change', async (e) => {
     // connected mode that is not set up yet opens its connect dialog right
     // away, over the still-expanded options; the card closes only after a
     // successful connect.
+    if (el.value === 'local' && !servedLocally) return;
     pendingDraftMode = el.value;
     if ((el.value === 'api' || el.value === 'local') && !aiConnected(el.value)) {
       connectModal = el.value;
@@ -1819,7 +2031,7 @@ function refreshPromptAndNav(d: PageDraft): void {
     fitPreview();
   }
   const aiSlot = app.querySelector('[data-slot=ai-draft]');
-  const aiMode = draftModeOf(project);
+  const aiMode = effectiveMode();
   if (aiSlot && (aiMode === 'api' || aiMode === 'local') && aiBusyId !== d.id) aiSlot.innerHTML = aiDraftStep(d, aiMode);
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
@@ -2006,7 +2218,7 @@ function acceptReply(d: PageDraft, reply: string): boolean {
 }
 
 async function runAiDraft(d: PageDraft): Promise<void> {
-  const mode = draftModeOf(project);
+  const mode = effectiveMode();
   if ((mode !== 'api' && mode !== 'local') || aiBusyId) return;
   aiBusyId = d.id;
   aiBusySince = Date.now();
@@ -2198,6 +2410,15 @@ app.addEventListener('click', async (e) => {
       render();
       break;
     case 'draft-save':
+      if (nerdHeldBack() && pendingDraftMode === 'paste') {
+        // Copypasta is only the hosted fallback; saving it here would
+        // overwrite the kept Nerd choice. Just close the card.
+        draftCardOpen = false;
+        connectError = '';
+        renderControls();
+        app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+        break;
+      }
       if ((pendingDraftMode === 'api' || pendingDraftMode === 'local') && !aiConnected(pendingDraftMode)) {
         connectModal = pendingDraftMode;
         connectError = '';
@@ -2205,6 +2426,7 @@ app.addEventListener('click', async (e) => {
         app.querySelector<HTMLElement>(pendingDraftMode === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
         break;
       }
+      if (pendingDraftMode !== effectiveMode()) clearConnections();
       project.settings.draftMode = pendingDraftMode;
       draftCardOpen = false;
       connectError = '';
@@ -2213,7 +2435,7 @@ app.addEventListener('click', async (e) => {
       app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
       break;
     case 'draft-change':
-      pendingDraftMode = draftModeOf(project) ?? pendingDraftMode;
+      pendingDraftMode = effectiveMode() ?? pendingDraftMode;
       draftCardOpen = true;
       renderControls();
       app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
@@ -2262,9 +2484,7 @@ app.addEventListener('click', async (e) => {
       app.querySelector<HTMLElement>('[data-testid=draft-save]')?.focus();
       break;
     case 'ai-disconnect': {
-      const mode = draftModeOf(project);
-      if (mode === 'api') geminiKeyStore.clear();
-      if (mode === 'local') { ollamaStore.clear(); ollamaModels = null; }
+      clearConnections();
       connectError = '';
       renderControls();
       break;
@@ -2273,6 +2493,7 @@ app.addEventListener('click', async (e) => {
       if (d) await runAiDraft(d);
       break;
     case 'fallback-paste':
+      clearConnections();
       project.settings.draftMode = 'paste';
       pendingDraftMode = 'paste';
       draftCardOpen = false;
