@@ -451,13 +451,11 @@ describe('block controls are a horizontal strip above the block', () => {
     expect(preview).not.toContain('pc-wctl-right');
     expect(preview).not.toContain('max-height:100%');
     const ctl = preview.indexOf('class="pc-wctl"');
-    expect(preview.indexOf('data-pc-open', ctl)).toBeLessThan(preview.indexOf('data-pc-break', ctl));
-    expect(preview.indexOf('data-pc-break', ctl)).toBeLessThan(preview.indexOf('class="pc-wbar"', ctl));
-    // The width slider is horizontal; Break and Options keep their labels as names.
+    expect(preview.indexOf('data-pc-open', ctl)).toBeLessThan(preview.indexOf('class="pc-wbar"', ctl));
+    expect(preview).not.toContain('data-pc-break="'); // break lives in the insert menu, not the toolbar
+    // The width slider is horizontal; Options keeps its label as its name.
     expect(preview).not.toContain('pc-wbar vertical');
-    expect(preview).toContain('aria-label="Add break before"');
     expect(preview).toContain('aria-label="Options"');
-    expect(preview).not.toContain('>Add break before</button>');
     expect(preview).not.toContain('>Options</button>');
     // The toolbar is visible at every preview width, so there is no phone media query.
     expect(preview).not.toContain('@media (max-width:575.98px){.pc-wctl{display:none}}');

@@ -170,7 +170,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .style-drawer:focus{outline:none}
 .style-drawer:focus-visible{outline:3px solid var(--primary);outline-offset:-3px}
 @keyframes pc-slide{from{opacity:.4}to{opacity:1}}
-.style-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+.style-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem}
 .style-head h2{margin:0;font-size:1.15rem}
 .style-drawer .lead{font-size:.9rem}
 .style-field{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin:.75rem 0}
@@ -460,3 +460,30 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 /* Connect dialog over the still-expanded mode options */
 .connect-modal{width:min(26rem,100%);max-height:calc(100dvh - 2rem);overflow:auto}
 .connect-modal .step{border:0;box-shadow:none;padding:0;margin:0}
+
+/* Dialog layout standard (Gary, Dec 22): header with title and close,
+   hairline below; scrolling middle; footer hairline above, actions right.
+   Drawers excluded. Anchored block panel uses header/body only, edits live. */
+.pcm{display:flex;flex-direction:column;max-height:calc(100dvh - 2rem);padding:0;overflow:hidden}
+.dlg-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.dlg-head h2{margin:0;font-size:1.15rem;display:flex;align-items:center;gap:.6rem;overflow-wrap:anywhere}
+.dlg-body{flex:1;min-height:0;overflow:auto;padding:16px 18px}
+.dlg-body>:first-child{margin-top:0}
+.dlg-foot{flex:none;display:flex;justify-content:flex-end;gap:.5rem;padding:14px 18px;border-top:1px solid var(--line-2)}
+.connect-modal{overflow:hidden}
+.pcp{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.pcp .dlg-head{padding:12px 16px}
+.pcp .dlg-body{padding:4px 16px 16px}
+
+/* Button sizing (Gary, Dec 22): buttons in the middle of a dialog or
+   drawer use the small size; footer actions keep normal size. Segmented
+   controls, button groups, and the pages list keep their own metrics. */
+.dlg-body button:not(.seg button):not(.btn-group button):not(.font-option),
+.ctl-scroll button:not(.seg button):not(.btn-group button):not(.font-option),
+.style-drawer button:not(.style-foot button):not(.btn-group button):not(.font-option):not(.style-backdrop){
+  padding:5px 11px;min-height:36px;border-radius:7px;font-size:.8125rem;font-weight:600}
+.dlg-body button.ghost,.ctl-scroll button.ghost,.style-drawer button.ghost{font-weight:600}
+/* Close x in a dialog or drawer header: square, minimal padding. */
+.dlg-head button[aria-label="Close"],.style-head button[aria-label="Close"]{
+  width:32px;height:32px;min-height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  font-size:1.05rem;line-height:1;flex:none;margin-left:auto;align-self:flex-start}

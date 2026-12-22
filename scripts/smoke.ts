@@ -566,6 +566,8 @@ try {
   await page.getByTestId('panel-card-fit').selectOption('contain');
   await frame.locator('.pc-card img[style*="object-fit:contain"]').first().waitFor();
   assert(await frame.locator('.pc-card img').first().getAttribute('style') === 'object-fit:contain;object-position:center', 'the card crop follows the panel');
+  const closeBox = await page.getByTestId('panel-close').boundingBox();
+  assert(!!closeBox && Math.abs(closeBox.width - 32) < 1 && Math.abs(closeBox.height - 32) < 1, 'dialog close button is square');
   await page.getByTestId('panel-close').click();
   step('the home-card photo and crop are set from the card panel');
   // The card's title and text edit in place, like any other text in the preview.
@@ -1667,6 +1669,7 @@ try {
   await page.getByTestId('draft-mode-api').click();
   await page.getByTestId('connect-modal').waitFor();
   assert(await page.getByTestId('draft-save').isVisible(), 'options stay expanded behind the connect dialog');
+  assert(await page.evaluate(() => { const m=document.querySelector('[data-testid=connect-modal]')!; return !!m.querySelector('.dlg-head h2') && !!m.querySelector('.dlg-body [data-testid=gemini-key]') && !!m.querySelector('.dlg-foot [data-testid=connect-cancel]') && !!m.querySelector('.dlg-foot [data-testid=gemini-connect]'); }), 'connect dialog follows header, scrolling body, footer actions layout');
   await page.getByTestId('connect-cancel').click();
   assert((await page.getByTestId('connect-modal').count()) === 0, 'Cancel closes the connect dialog without saving the mode');
   await page.getByTestId('draft-save').click();

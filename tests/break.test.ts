@@ -60,24 +60,26 @@ describe('break: layout and markup', () => {
     const c = add(base(), { kind: 'text', sectionIndex: 2 });
     const out = preview(c);
     expect(out).toContain('<div class="pc-break" role="group" aria-label="Row break before Approach" contenteditable="false" data-pc-break-section="2">');
-    expect(out).toContain('<button type="button" data-pc-break-remove aria-label="Remove break before Approach">Remove break</button>');
+    expect(out).toContain('data-pc-break-remove aria-label="Remove row break before Approach"');
+    expect(out).not.toContain('>Remove break</button>');
+    expect(out).not.toContain('pc-break-label');
     expect(out.indexOf('pc-break"')).toBeLessThan(out.indexOf('data-pc-section="2" tabindex'));
     expect(out.indexOf('pc-break"')).toBeGreaterThan(out.indexOf('data-pc-section="1" tabindex'));
-    expect(out).toContain('data-pc-break="remove"'); // the toolbar button flips to Remove
-    expect(out).toContain('data-pc-break="add"'); // other blocks still offer Add
-    expect(out).toContain('aria-label="Add break before"'); // the toolbar button is an icon; its label is the accessible name
+    expect(out).not.toContain('data-pc-break="'); // no break button in the block toolbar
+    expect(out).toContain('data-pc-break-toggle="remove"'); // the insert menu at that boundary offers Remove
+    expect(out).toContain('>Remove row break</button>');
+    expect(out).toContain('data-pc-break-toggle="add"'); // other boundaries offer Add
+    expect(out).toContain('>Add row break here</button>');
     expect(preview(base())).not.toContain('class="pc-break"');
     expect(out).toContain('.pc-break{'); // the marker's CSS is inline in the Preview only
-    // The marker's bottom margin is the row gap, so the block toolbar hanging above
-    // the block fits between the marker and the row instead of covering Remove break.
-    expect(out).toContain('.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0 2.5rem;');
+    // The marker is an absolute overlay in the row gap: zero flow height, hidden at rest.
+    expect(out).toContain('.pc-break{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;opacity:0;pointer-events:none;');
   });
-  it('names an image marker by its id, and says when a break changes nothing', () => {
+  it('names an image marker by its id, with no idle text', () => {
     const c = add(add(base(), { kind: 'image', imageIndex: 1 }), { kind: 'text', sectionIndex: 3 });
     const out = preview(c);
     expect(out).toContain('aria-label="Row break before image van-research" contenteditable="false" data-pc-break-image="1"');
-    // van-research is full width, so it already started a row; the break before Prototyping (full width) too
-    expect(out).toContain('Row break (no effect right now');
+    expect(out).not.toContain('no effect right now');
     expect(idleBreaks(pageBlocks(add(base(), { kind: 'text', sectionIndex: 2 }))).size).toBe(0);
     expect(idleBreaks(pageBlocks(add(base(), { kind: 'text', sectionIndex: 3 }))).size).toBe(1);
   });

@@ -163,9 +163,9 @@ export function createPanel(actions: PanelActions) {
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
       <aside class="pcp" role="dialog" aria-labelledby="pcp-title" tabindex="-1" data-testid="image-panel">
-        <div class="pcp-head"><h2 id="pcp-title">${esc(title)}</h2>
+        <div class="pcp-head dlg-head"><h2 id="pcp-title">${esc(title)}</h2>
           <button type="button" class="ghost small" data-pcp-close aria-label="Close" data-testid="panel-close">×</button></div>
-        ${body}
+        <div class="dlg-body">${body}</div>
       </aside>`;
     layer.prepend(wrap);
     panelEl()!.focus();
@@ -191,9 +191,9 @@ export function createPanel(actions: PanelActions) {
     el.className = 'pcm-backdrop';
     el.innerHTML = `
       <div class="pcm" role="alertdialog" aria-modal="true" aria-labelledby="pcm-title" aria-describedby="pcm-text" data-testid="confirm-remove">
-        <h2 id="pcm-title">Remove this ${what}?</h2>
-        <p id="pcm-text">${m ? `<strong>${esc(m.name)}</strong><br>` : ''}${note} You can't undo this.</p>
-        <div class="row"><button type="button" class="ghost" data-pcm-cancel data-testid="confirm-cancel">Cancel</button>
+        <div class="dlg-head"><h2 id="pcm-title">Remove this ${what}?</h2></div>
+        <div class="dlg-body"><p id="pcm-text">${m ? `<strong>${esc(m.name)}</strong><br>` : ''}${note} You can't undo this.</p></div>
+        <div class="dlg-foot"><button type="button" class="ghost" data-pcm-cancel data-testid="confirm-cancel">Cancel</button>
           <button type="button" class="danger solid" data-pcm-ok data-testid="confirm-ok">Remove</button></div>
       </div>`;
     layer.appendChild(el);

@@ -532,9 +532,8 @@ function connectedLine(mode: DraftMode): string {
     <button type="button" class="ghost small" data-act="ai-disconnect" data-testid="ai-disconnect">Disconnect</button></p>`;
 }
 
-function robotSetup(): string {
-  return `<section class="step" data-testid="robot-setup">
-    <h2><span class="num">1</span> Connect Gemini</h2>
+function robotSetupBody(): string {
+  return `
     <p>Get a free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>, then paste it here. No card needed.</p>
     <label class="q"><span class="qtext">Gemini API key</span>
       <input type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your key"></label>
@@ -544,34 +543,52 @@ function robotSetup(): string {
       <li>The free tier costs nothing and needs no card. On the free tier, Google may use what you send to improve its products.</li>
       <li>You can disconnect and erase the key at any time. Your pages stay.</li>
     </ul>
-    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
+    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}`;
+}
+function robotSetup(): string {
+  return `<section class="step" data-testid="robot-setup">
+    <h2><span class="num">1</span> Connect Gemini</h2>
+    ${robotSetupBody()}
     <div class="row"><button type="button" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking the key…' : 'Connect'}</button></div>
   </section>`;
 }
 
-function nerdSetup(): string {
+function nerdSetupBody(): string {
   const saved = ollamaStore.get();
   const address = saved.address || OLLAMA_DEFAULT_ADDRESS;
-  return `<section class="step" data-testid="nerd-setup">
-    <h2><span class="num">1</span> Connect Ollama</h2>
+  return `
     <p>Drafting runs on a model in Ollama on this computer. Your answers never leave this computer.</p>
     <label class="q"><span class="qtext">Ollama address</span>
       <input data-testid="ollama-address" value="${esc(address)}" autocomplete="off"></label>
-    <div class="row"><button type="button" data-act="ollama-check" data-testid="ollama-check"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Check connection'}</button></div>
     ${ollamaModels ? (ollamaModels.length ? `<label class="q"><span class="qtext">Model</span>
-      <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
-    <div class="row"><button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button></div>`
+      <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>`
       : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}
     ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
-    <p class="qhelp">If the check cannot reach Ollama, make sure Ollama is running on this computer, then check again.</p>
+    <p class="qhelp">If the check cannot reach Ollama, make sure Ollama is running on this computer, then check again.</p>`;
+}
+function nerdActions(): string {
+  const hasModels = !!(ollamaModels && ollamaModels.length);
+  return `<button type="button" class="${hasModels ? 'ghost' : ''}" data-act="ollama-check" data-testid="ollama-check"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Check connection'}</button>${hasModels ? '<button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button>' : ''}`;
+}
+function nerdSetup(): string {
+  return `<section class="step" data-testid="nerd-setup">
+    <h2><span class="num">1</span> Connect Ollama</h2>
+    ${nerdSetupBody()}
+    <div class="row">${nerdActions()}</div>
   </section>`;
 }
 
 function connectModalHtml(): string {
   if (!connectModal || (connectModal === 'local' && !servedLocally)) return '';
-  return `<div class="pcm-backdrop"><div class="pcm connect-modal" role="dialog" aria-modal="true" aria-label="${connectModal === 'api' ? 'Connect Gemini' : 'Connect Ollama'}" data-testid="connect-modal">
-    ${connectModal === 'api' ? robotSetup() : nerdSetup()}
-    <div class="row"><button type="button" class="ghost" data-act="connect-cancel" data-testid="connect-cancel">Cancel</button></div>
+  const api = connectModal === 'api';
+  const title = api ? 'Connect Gemini' : 'Connect Ollama';
+  const actions = api
+    ? `<button type="button" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking the key…' : 'Connect'}</button>`
+    : nerdActions();
+  return `<div class="pcm-backdrop"><div class="pcm connect-modal" role="dialog" aria-modal="true" aria-label="${title}" data-testid="connect-modal">
+    <div class="dlg-head"><h2><span class="num">2</span> ${title}</h2></div>
+    <div class="dlg-body" data-testid="${api ? 'robot-setup' : 'nerd-setup'}">${api ? robotSetupBody() : nerdSetupBody()}</div>
+    <div class="dlg-foot"><button type="button" class="ghost" data-act="connect-cancel" data-testid="connect-cancel">Cancel</button>${actions}</div>
   </div></div>`;
 }
 
