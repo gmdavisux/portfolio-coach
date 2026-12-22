@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftModeOf, hasSiteWork, isDraftMode } from '../src/core/draft-mode.ts';
+import { draftModeOf, effectiveDraftMode, hasSiteWork, isDraftMode, isServedLocally, nerdUnavailable } from '../src/core/draft-mode.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import type { SiteProject } from '../src/core/types.ts';
 
@@ -83,5 +83,49 @@ describe('draft mode migration', () => {
       expect(migrateProject(p).settings.draftMode).toBe(mode);
       expect(draftModeOf(p)).toBe(mode);
     }
+  });
+});
+
+
+describe('isServedLocally', () => {
+  it('counts loopback hosts and local files as local', () => {
+    expect(isServedLocally('http:', 'localhost')).toBe(true);
+    expect(isServedLocally('http:', 'LOCALHOST')).toBe(true);
+    expect(isServedLocally('http:', '127.0.0.1')).toBe(true);
+    expect(isServedLocally('http:', '[::1]')).toBe(true);
+    expect(isServedLocally('http:', '::1')).toBe(true);
+    expect(isServedLocally('file:', '')).toBe(true);
+  });
+
+  it('counts hosted pages and LAN addresses as remote', () => {
+    expect(isServedLocally('https:', 'gmdavisux.github.io')).toBe(false);
+    expect(isServedLocally('https:', 'example.com')).toBe(false);
+    expect(isServedLocally('http:', '192.168.1.20')).toBe(false);
+    expect(isServedLocally('http:', 'my-mac.local')).toBe(false);
+    expect(isServedLocally('https:', '')).toBe(false);
+  });
+});
+
+describe('effectiveDraftMode', () => {
+  it('falls back to Copypasta when a saved Nerd choice meets a hosted page', () => {
+    const p = project();
+    p.settings.draftMode = 'local';
+    expect(effectiveDraftMode(p, false)).toBe('paste');
+    expect(nerdUnavailable(p, false)).toBe(true);
+    // The saved choice is untouched, so a local copy restores it.
+    expect(p.settings.draftMode).toBe('local');
+    expect(effectiveDraftMode(p, true)).toBe('local');
+    expect(nerdUnavailable(p, true)).toBe(false);
+  });
+
+  it('leaves every other mode alone, local or hosted', () => {
+    for (const mode of ['paste', 'api', 'manual'] as const) {
+      const p = project();
+      p.settings.draftMode = mode;
+      expect(effectiveDraftMode(p, false)).toBe(mode);
+      expect(effectiveDraftMode(p, true)).toBe(mode);
+      expect(nerdUnavailable(p, false)).toBe(false);
+    }
+    expect(effectiveDraftMode(project(), false)).toBeUndefined();
   });
 });

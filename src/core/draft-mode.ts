@@ -25,3 +25,33 @@ export function draftModeOf(project: SiteProject): DraftMode | undefined {
   if (isDraftMode(project.settings.draftMode)) return project.settings.draftMode;
   return hasSiteWork(project) ? 'paste' : undefined;
 }
+
+/**
+ * True when the app itself is served from this computer: a loopback host,
+ * or opened as a local file. Only then can the browser reach a local
+ * Ollama. On a hosted page, localhost would mean the visitor's machine
+ * from the server's side of the glass, and browsers block the call
+ * anyway, so Nerd mode is hidden rather than offered and failing.
+ */
+export function isServedLocally(protocol: string, hostname: string): boolean {
+  if (protocol === 'file:') return true;
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+/**
+ * The mode actually in effect where the app is served. A saved Nerd
+ * ('local') choice on a hosted page falls back to Copypasta for
+ * drafting. The saved choice itself is left alone, so returning to a
+ * locally served copy restores Nerd mode with its Ollama model intact.
+ */
+export function effectiveDraftMode(project: SiteProject, servedLocally: boolean): DraftMode | undefined {
+  const chosen = draftModeOf(project);
+  if (chosen === 'local' && !servedLocally) return 'paste';
+  return chosen;
+}
+
+/** True when a saved Nerd choice is being held back by a hosted page. */
+export function nerdUnavailable(project: SiteProject, servedLocally: boolean): boolean {
+  return !servedLocally && draftModeOf(project) === 'local';
+}
