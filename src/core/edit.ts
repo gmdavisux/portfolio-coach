@@ -1,6 +1,6 @@
 // Pure edit operations on a page's validated content. Each returns a NEW page, or the same page
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
-import { hasLede, maxHeadingLevel } from './blocks.ts';
+import { hasLede, maxHeadingLevel, pageBlocks } from './blocks.ts';
 import type { BlockRef } from './blocks.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type PortfolioPageV1, type Width } from './types.ts';
 
@@ -268,6 +268,127 @@ export function moveSection(page: PortfolioPageV1, index: number, direction: 'up
       return path;
     },
   };
+}
+
+export interface MoveBlockResult {
+  page: PortfolioPageV1;
+  /** Where the dragged block ended up, for refocusing it after a redraw. */
+  ref: BlockRef;
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+/**
+ * Move a block (text or image) to just before or after another block, or to
+ * the end of the page. This is the drag-and-drop move; moveSection above is
+ * the one-step Options move.
+ *
+ * The saved order is derived (a section's text, then its images), so a drop
+ * lands on the nearest spot that order can express:
+ * - A text block moves its whole section; photos attached to it move along.
+ *   Dropping it before a photo puts it before that photo's section, and
+ *   dropping it after a photo puts it after that whole section.
+ * - An image moves by attaching to the section its drop spot belongs to,
+ *   ordered among that section's images. Dropping it before a text block
+ *   attaches it to the section above, at the end, which renders it right
+ *   before that text block.
+ * The intro is not a block and cannot be a drop target, so nothing can move
+ * above it. Hand-edit paths follow the moved section; image paths use the
+ * image id, so they never change.
+ */
+export function moveBlock(
+  page: PortfolioPageV1,
+  ref: BlockRef,
+  target: BlockRef | 'end',
+  position: 'before' | 'after' = 'before',
+): MoveBlockResult {
+  const same = (a: BlockRef, b: BlockRef) => a.kind === b.kind &&
+    (a.kind === 'text' ? a.sectionIndex === (b as { sectionIndex: number }).sectionIndex
+      : a.imageIndex === (b as { imageIndex: number }).imageIndex);
+  const blocks = pageBlocks(page);
+  if (!blocks.some((b) => same(b, ref))) {
+    return { page, ref, error: 'That block cannot move.', mapPath: (path) => path };
+  }
+  if (target !== 'end') {
+    if (!blocks.some((b) => same(b, target))) {
+      return { page, ref, error: 'That spot is not on the page.', mapPath: (path) => path };
+    }
+    if (same(ref, target)) return { page, ref, mapPath: (path) => path };
+  }
+  const p = clone(page);
+
+  if (ref.kind === 'text') {
+    const from = ref.sectionIndex;
+    // Section index to insert before, in the list with the dragged section removed.
+    let insertAt: number;
+    if (target === 'end') insertAt = p.sections.length;
+    else if (target.kind === 'text') insertAt = target.sectionIndex + (position === 'after' ? 1 : 0);
+    else {
+      const owner = p.images[target.imageIndex].sectionIndex;
+      insertAt = position === 'after' ? owner + 1 : owner;
+    }
+    if (insertAt > from) insertAt -= 1;
+    insertAt = Math.max(hasLede(p) ? 1 : 0, Math.min(insertAt, p.sections.length - 1));
+    if (insertAt === from) return { page, ref, mapPath: (path) => path };
+    const [moved] = p.sections.splice(from, 1);
+    p.sections.splice(insertAt, 0, moved);
+    // Old section index -> new section index: the permutation is a rotation
+    // between from and insertAt. Used for image owners and hand-edit paths.
+    const remap = new Map<number, number>();
+    page.sections.forEach((_, i) => {
+      let n = i;
+      if (i === from) n = insertAt;
+      else if (from < insertAt && i > from && i <= insertAt) n = i - 1;
+      else if (insertAt < from && i >= insertAt && i < from) n = i + 1;
+      remap.set(i, n);
+    });
+    for (const im of p.images) im.sectionIndex = remap.get(im.sectionIndex) ?? im.sectionIndex;
+    return {
+      page: p,
+      ref: { kind: 'text', sectionIndex: insertAt },
+      mapPath: (path) => {
+        const m = /^sections\.(\d+)\.(.+)$/.exec(path);
+        if (!m) return path;
+        const n = remap.get(Number(m[1]));
+        return n === undefined ? path : `sections.${n}.${m[2]}`;
+      },
+    };
+  }
+
+  // Image: choose the owning section and the spot among its images.
+  const image = p.images[ref.imageIndex];
+  if (image.purpose === 'hero') return { page, ref, error: 'A hero image always sits at the top of the page.', mapPath: (path) => path };
+  let owner: number;
+  let beforeImage: number | null; // image index to insert before in p.images; null = end of owner's images
+  if (target === 'end') { owner = p.sections.length - 1; beforeImage = null; }
+  else if (target.kind === 'image') {
+    owner = p.images[target.imageIndex].sectionIndex;
+    beforeImage = position === 'before' ? target.imageIndex : target.imageIndex + 1;
+  } else if (position === 'after') {
+    owner = target.sectionIndex;
+    const first = p.images.findIndex((im, j) => j !== ref.imageIndex && im.sectionIndex === owner && im.purpose !== 'hero');
+    beforeImage = first === -1 ? null : first;
+  } else {
+    owner = target.sectionIndex - 1;
+    if (owner < 0) return { page, ref, error: 'Nothing can move above the first block.', mapPath: (path) => path };
+    beforeImage = null;
+  }
+  if (!p.sections[owner]) return { page, ref, error: 'That spot is not on the page.', mapPath: (path) => path };
+  const [movedImage] = p.images.splice(ref.imageIndex, 1);
+  movedImage.sectionIndex = owner;
+  let at: number;
+  if (beforeImage === null) {
+    // End of the owner's images: after the last image attached to it, else at the list end.
+    at = p.images.length;
+    for (let j = p.images.length - 1; j >= 0; j--) {
+      if (p.images[j].sectionIndex === owner && p.images[j].purpose !== 'hero') { at = j + 1; break; }
+    }
+  } else {
+    at = beforeImage > ref.imageIndex ? beforeImage - 1 : beforeImage;
+    at = Math.max(0, Math.min(at, p.images.length));
+  }
+  p.images.splice(at, 0, movedImage);
+  return { page: p, ref: { kind: 'image', imageIndex: at }, mapPath: (path) => path };
 }
 
 // ---------- adding blocks by hand (the preview's insert zones) ----------

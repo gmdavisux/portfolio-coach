@@ -77,13 +77,36 @@ const EDIT_PREVIEW_CSS = `
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}
 .pc-wctl button:focus-visible{outline:2px solid var(--bs-primary)}
 .pc-wctl button[aria-pressed=true]{background:var(--bs-primary);color:var(--pc-on-primary)}
+/* Drag handle on the block's left edge and a resize grip on its right edge.
+   Both are edit chrome: hidden at rest, shown while the block is hovered or
+   holds focus, and faintly visible on touch screens where there is no hover.
+   Pointer events do the dragging, so mouse, touch and pen share one path. */
+.pc-drag{position:absolute;left:-14px;top:0;z-index:7;width:22px;height:34px;padding:0;border:1px solid #ced4da;border-radius:6px;background:#fff;color:#868e96;font:15px/1 system-ui;cursor:grab;opacity:0;pointer-events:none;touch-action:none}
+.pc-block:hover>.pc-drag,.pc-block:focus-within>.pc-drag{opacity:1;pointer-events:auto}
+.pc-drag:hover,.pc-drag:focus-visible{color:var(--bs-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:1px}
+.pc-drag:active{cursor:grabbing}
+.pc-resize{position:absolute;right:-7px;top:0;bottom:0;z-index:7;width:14px;cursor:ew-resize;opacity:0;touch-action:none}
+.pc-resize::after{content:"";position:absolute;right:6px;top:0;bottom:0;border-right:3px solid var(--bs-primary);border-radius:2px}
+.pc-block:hover>.pc-resize,.pc-block:focus-within>.pc-resize{opacity:.55}
+.pc-resize:hover{opacity:1}
+@media (hover:none){.pc-drag{opacity:.85;pointer-events:auto}.pc-resize{width:22px;right:-11px;opacity:.35}}
+.pc-dragging{opacity:.35}
+.pc-ghost{position:fixed;z-index:60;pointer-events:none;opacity:.85;background:#fff;border:2px solid var(--bs-primary);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden}
+.pc-drop-line{position:fixed;z-index:59;pointer-events:none;background:var(--bs-primary);border-radius:2px;box-shadow:0 0 0 1px #fff}
+.pc-width-readout{position:fixed;z-index:61;pointer-events:none;background:#212529;color:#fff;border-radius:6px;padding:.2rem .55rem;font:600 13px system-ui;transform:translate(-50%,-140%)}
+body.pc-drag-active{cursor:grabbing;user-select:none}
+body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-/* The marker sits above the row it breaks before. Its bottom margin is the row gap
-   (2.5rem) so the block toolbar, which hangs above the block in that same gap, fits
-   between the marker and the row instead of covering the marker's Remove button. */
-.pc-break{display:flex;align-items:center;gap:.75rem;margin:1rem 0 2.5rem;padding:.25rem .5rem;border-top:3px dashed var(--bs-primary);font:13px system-ui;color:var(--bs-primary-text-emphasis)}
-.pc-break-label{font-weight:600}
-.pc-break button{border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:.1rem .5rem;font:inherit;cursor:pointer}
+/* The break marker is an absolute overlay in the 2.5rem row gap above the row it
+   breaks before: zero flow height, invisible at rest, so edit layout matches the
+   published page. Hovering the gap or the row below (or keyboard focus) shows a
+   dotted line across the gap and a small icon button to remove the break. The hit
+   area is the full gap band, shared with the insert zone. */
+.pc-break{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;opacity:0;pointer-events:none;z-index:8}
+.pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--bs-primary)}
+.pc-rowwrap:hover .pc-break,.pc-rowwrap:focus-within .pc-break{opacity:1}
+.pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
+.pc-rowwrap:hover .pc-break button,.pc-rowwrap:focus-within .pc-break button{pointer-events:auto}
 .pc-break button:hover,.pc-break button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}

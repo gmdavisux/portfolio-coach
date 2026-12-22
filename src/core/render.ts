@@ -5,7 +5,7 @@ import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
-import { widthClass, hasLede, headingLevels, idleBreaks, packRows, pageBlocks, type Block } from './blocks.ts';
+import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
@@ -181,19 +181,16 @@ const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}`
 
 /**
  * The block toolbar, a horizontal strip above the block (never in the flow). It holds
- * the Options and break icon buttons and the horizontal width slider, in that order.
- * Break and Options are icon buttons with their full label as the accessible name.
+ * the Options icon button and the horizontal width slider, in that order.
+ * Options is an icon button with its full label as the accessible name.
  */
 function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
-  const breakLabel = b.breakBefore ? 'Remove break' : 'Add break before';
-  const breakTitle = b.breakBefore
-    ? 'Stop forcing this block onto a new row'
-    : 'Start a new row at this block, even if it would fit beside the one before';
   return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
     `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">⋯</button>` +
-    `<button type="button" data-pc-break="${b.breakBefore ? 'remove' : 'add'}" aria-pressed="${b.breakBefore}" aria-label="${breakLabel}" title="${breakTitle}">⏎</button>` +
-    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>`;
+    widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>` +
+    `<button type="button" class="pc-drag" data-pc-drag aria-label="Drag to move this block" title="Drag to move. Arrow keys move and resize a focused block." contenteditable="false">⠿</button>` +
+    `<div class="pc-resize" data-pc-resize aria-hidden="true" contenteditable="false"></div>`;
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
@@ -254,11 +251,15 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     Absolutely positioned over the row gap, so it adds no height to the page. Keyboard
     focusable; the two buttons inside are real buttons. `atEnd` puts it over the gap
     below the last row instead of above its row. */
-function insertZone(ctx: Ctx, k: number, atEnd = false): string {
+function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): string {
   if (!ctx.opts.editable) return '';
+  const at = breakBlock ? (breakBlock.kind === 'text' ? ` data-pc-break-section="${breakBlock.sectionIndex}"` : ` data-pc-break-image="${breakBlock.imageIndex}"`) : '';
+  const toggle = breakBlock
+    ? `<button type="button" role="menuitem" data-pc-break-toggle="${breakBlock.breakBefore ? 'remove' : 'add'}"${at}>${breakBlock.breakBefore ? 'Remove row break' : 'Add row break here'}</button>`
+    : '';
   return `    <div class="pc-insert${atEnd ? ' pc-insert-end' : ''}" data-pc-insert="${k}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block here">` +
     `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block" aria-haspopup="menu" aria-expanded="false">+</button>` +
-    `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button></div></div>`;
+    `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button>${toggle}</div></div>`;
 }
 
 /**
@@ -278,11 +279,10 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   // click it and add an element back. Images attached to the section are separate blocks
   // and stay either way.
   const blocks = ctx.opts.editable ? pageBlocks(p, visible) : pageBlocks(p, visible).filter((b) => b.kind !== 'text' || textVisible(p.sections[b.sectionIndex]));
-  const idle = ctx.opts.editable ? idleBreaks(blocks) : new Set<Block>();
   const rows = packRows(blocks);
   const rowHtml = (row: Block[]) => {
     const inner = row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n');
-    return `${row[0].breakBefore ? breakMarker(ctx, p, row[0], idle.has(row[0])) : ''}    <div class="row g-4 pc-row">\n${inner}\n    </div>`;
+    return `    <div class="row g-4 pc-row">\n${inner}\n    </div>`;
   };
   if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
   if (!rows.length) return `    <div class="pc-insert-empty">${insertZone(ctx, 0)}</div>`;
@@ -293,19 +293,19 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     // block's own index, or the section the first image sits on.
     const k = first.kind === 'text' ? first.sectionIndex : p.images[first.imageIndex].sectionIndex;
     const trailing = ri === rows.length - 1 ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
-    parts.push(`    <div class="pc-rowwrap">\n${insertZone(ctx, k)}\n${rowHtml(row)}${trailing}\n    </div>`);
+    const marker = first.breakBefore ? `${breakMarker(ctx, p, first)}\n` : '';
+    parts.push(`    <div class="pc-rowwrap">\n${insertZone(ctx, k, false, ri > 0 ? first : undefined)}\n${marker}${rowHtml(row)}${trailing}\n    </div>`);
   });
   return parts.join('\n');
 }
 
-/** Preview only: a visible line between two rows where a break was added, with a button to remove it. Never exported. */
-function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block, idle: boolean): string {
+/** Preview only: a hover-only dotted line in the row gap where a break was added, with an icon button to remove it. Absolute overlay, zero flow height. Never exported. */
+function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block): string {
   if (!ctx.opts.editable) return '';
   const name = b.kind === 'text' ? (p.sections[b.sectionIndex].heading ?? 'text block') : `image ${p.images[b.imageIndex].id}`;
   const at = b.kind === 'text' ? `data-pc-break-section="${b.sectionIndex}"` : `data-pc-break-image="${b.imageIndex}"`;
   return `    <div class="pc-break" role="group" aria-label="Row break before ${esc(name)}" contenteditable="false" ${at}>` +
-    `<span class="pc-break-label">Row break${idle ? ' (no effect right now: this block already starts a row)' : ''}</span>` +
-    `<button type="button" data-pc-break-remove aria-label="Remove break before ${esc(name)}">Remove break</button></div>\n`;
+    `<button type="button" data-pc-break-remove aria-label="Remove row break before ${esc(name)}" title="Remove row break">\u00d7</button></div>`;
 }
 
 function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {

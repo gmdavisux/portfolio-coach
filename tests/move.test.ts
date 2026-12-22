@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMoveSection, insertSection, moveSection } from '../src/core/edit.ts';
+import { canMoveSection, insertSection, moveBlock, moveSection } from '../src/core/edit.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { mergeRevision } from '../src/core/merge.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
@@ -214,5 +214,81 @@ describe('extractHandback section ids', () => {
     expect(r.page.sections).toHaveLength(6);
     for (const s of r.page.sections) expect(s.id).toMatch(/^sec-/);
     expect(new Set(r.page.sections.map((s) => s.id)).size).toBe(6);
+  });
+});
+
+describe('moveBlock (drag and drop)', () => {
+  const order = (p: PortfolioPageV1) => {
+    const out: string[] = [];
+    p.sections.forEach((s, i) => {
+      if (!(i === 0 && s.heading === null)) out.push(`text:${s.heading}`);
+      p.images.forEach((im) => { if (im.sectionIndex === i && im.purpose !== 'hero') out.push(`image:${im.id}`); });
+    });
+    return out;
+  };
+
+  it('moves a text block before a later text block, photos along', () => {
+    const p = cs();
+    const res = moveBlock(p, { kind: 'text', sectionIndex: 2 }, { kind: 'text', sectionIndex: 5 }, 'before');
+    expect(res.error).toBeUndefined();
+    expect(res.ref).toEqual({ kind: 'text', sectionIndex: 4 });
+    expect(headings(res.page)).toEqual([null, 'The problem', 'Prototyping', 'Made to be molded', 'Approach', 'Outcome']);
+    // Approach photos followed their section.
+    expect(res.page.images.find((im) => im.id === 'sketches')!.sectionIndex).toBe(4);
+    expect(res.mapPath('sections.2.body')).toBe('sections.4.body');
+    expect(res.mapPath('sections.5.body')).toBe('sections.5.body');
+    expect(res.mapPath('sections.3.body')).toBe('sections.2.body');
+  });
+
+  it('moves a text block to the end and back above the intro is refused by clamping', () => {
+    const p = cs();
+    const end = moveBlock(p, { kind: 'text', sectionIndex: 1 }, 'end');
+    expect(headings(end.page).at(-1)).toBe('The problem');
+    const top = moveBlock(p, { kind: 'text', sectionIndex: 3 }, { kind: 'text', sectionIndex: 1 }, 'before');
+    expect(headings(top.page)).toEqual([null, 'Prototyping', 'The problem', 'Approach', 'Made to be molded', 'Outcome']);
+  });
+
+  it('dropping text after a photo lands after that photo section', () => {
+    const p = cs();
+    const proto = p.images.findIndex((im) => im.id === 'prototype');
+    const res = moveBlock(p, { kind: 'text', sectionIndex: 1 }, { kind: 'image', imageIndex: proto }, 'after');
+    expect(headings(res.page)).toEqual([null, 'Approach', 'Prototyping', 'The problem', 'Made to be molded', 'Outcome']);
+  });
+
+  it('moves an image before a text block by attaching to the section above', () => {
+    const p = cs();
+    const proto = p.images.findIndex((im) => im.id === 'prototype');
+    const res = moveBlock(p, { kind: 'image', imageIndex: proto }, { kind: 'text', sectionIndex: 2 }, 'before');
+    expect(res.error).toBeUndefined();
+    const o = order(res.page);
+    expect(o.indexOf('image:prototype')).toBe(o.indexOf('text:Approach') - 1);
+    expect(res.page.images[res.ref.kind === 'image' ? res.ref.imageIndex : -1].id).toBe('prototype');
+  });
+
+  it('moves an image after a text block, first among its images', () => {
+    const p = cs();
+    const proto = p.images.findIndex((im) => im.id === 'prototype');
+    const res = moveBlock(p, { kind: 'image', imageIndex: proto }, { kind: 'text', sectionIndex: 2 }, 'after');
+    const o = order(res.page);
+    expect(o.indexOf('image:prototype')).toBe(o.indexOf('text:Approach') + 1);
+  });
+
+  it('reorders images within a section and moves one to the end', () => {
+    const p = cs();
+    const sketches = p.images.findIndex((im) => im.id === 'sketches');
+    const van = p.images.findIndex((im) => im.id === 'van-research');
+    const res = moveBlock(p, { kind: 'image', imageIndex: sketches }, { kind: 'image', imageIndex: van }, 'before');
+    const o = order(res.page);
+    expect(o.indexOf('image:sketches')).toBeLessThan(o.indexOf('image:van-research'));
+    const end = moveBlock(p, { kind: 'image', imageIndex: van }, 'end');
+    expect(order(end.page).at(-1)).toBe('image:van-research');
+  });
+
+  it('same block and intro targets are no-ops or errors, original untouched', () => {
+    const p = cs();
+    const before = headings(p);
+    expect(moveBlock(p, { kind: 'text', sectionIndex: 2 }, { kind: 'text', sectionIndex: 2 }).page).toBe(p);
+    expect(moveBlock(p, { kind: 'text', sectionIndex: 0 }, 'end').error).toBeTruthy();
+    expect(headings(p)).toEqual(before);
   });
 });
