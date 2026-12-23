@@ -79,7 +79,8 @@ export interface ImageSlot {
 /** Something the user removed from a page by hand. Kept so a revised AI reply cannot bring it back. */
 export type Removal =
   | { kind: 'image'; id: string }
-  | { kind: 'section'; heading: string | null; body: string };
+  | { kind: 'section'; heading: string | null; body: string }
+  | { kind: 'fact'; label: string; value: string };
 
 export interface Fact {
   label: string;
@@ -156,7 +157,7 @@ export interface PageDraft {
   manualEdits?: boolean;
   /** Home-page card display for case studies: a separate card photo plus its crop. Missing means the hero photo, cover, center. */
   card?: CardSettings;
-  /** Images and text blocks the user removed by hand. */
+  /** Images, text blocks, and facts the user removed by hand. */
   removed?: Removal[];
   /** Field paths the user changed by hand, e.g. "title", "sections.2.body", "images.hero.alt". */
   editedFields?: string[];
@@ -217,6 +218,12 @@ export interface SiteSettings {
   ownerName?: string;
   siteName?: string;
   workHeading?: string;
+  /**
+   * Show the Benchdog Works credit in the site footer. Missing means
+   * true, the historical default. Turning it off is free and final:
+   * no nag, and the generator metadata still names the tool.
+   */
+  showCredit?: boolean;
 }
 
 /** Free fonts offered in Site style. System stacks need no download. */

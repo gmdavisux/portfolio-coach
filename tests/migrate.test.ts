@@ -5,6 +5,16 @@ import { filledExample } from './helpers.ts';
 const caseStudy = (p: ReturnType<typeof filledExample>) =>
   p.pages.find((d) => d.pageType === 'caseStudy')!;
 
+describe('migrateProject footer credit', () => {
+  it('defaults missing or bogus showCredit to true and keeps false', () => {
+    expect(migrateProject(filledExample()).settings.showCredit).toBe(true);
+    const off = filledExample(); off.settings.showCredit = false;
+    expect(migrateProject(off).settings.showCredit).toBe(false);
+    const bogus = filledExample(); (bogus.settings as unknown as Record<string, unknown>)['showCredit'] = 'no';
+    expect(migrateProject(bogus).settings.showCredit).toBe(true);
+  });
+});
+
 describe('migrateProject syncs a case-study title to its project name', () => {
   it('shortens a verbose title to the project name and protects it', () => {
     const m = migrateProject(filledExample());

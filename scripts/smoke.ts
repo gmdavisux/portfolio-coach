@@ -62,7 +62,7 @@ try {
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the card starts closed showing the Copypasta default');
   assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
-  assert((await page.getByTestId('draft-save').count()) === 0, 'no Save button while the card is closed');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'no Close button while the card is closed');
   assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
   assert(await page.getByTestId('empty-message').isVisible(), 'empty page shows the empty-state message at once');
   assert((await page.getByTestId('empty-message').innerText()).includes('You are in Copypasta mode'), 'message names the default Copypasta mode');
@@ -73,28 +73,41 @@ try {
   assert(await page.getByTestId('empty-dismiss').isVisible(), 'empty-state message has a clear Got it dismiss');
   assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=empty-overlay]')!).pointerEvents === 'auto'), 'overlay blocks preview hover and editing');
   assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage]')!).overflow === 'hidden'), 'preview does not scroll while the message is up');
+  // Short empty page: the footer pins to the bottom of the preview viewport.
+  const shortFooter = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument!;
+    const footer = doc.querySelector('.site-footer')!.getBoundingClientRect();
+    return { bottom: footer.bottom, inner: doc.defaultView!.innerHeight, scroll: doc.documentElement.scrollHeight };
+  });
+  assert(Math.abs(shortFooter.bottom - shortFooter.inner) < 2, `short page footer sits at the preview bottom (${JSON.stringify(shortFooter)})`);
+  assert(shortFooter.scroll <= shortFooter.inner + 1, 'short page does not scroll to reach the footer');
   // Typing an answer starts the page and the message goes away on its own.
   await page.locator('[data-form] [name=name]').fill('Dana Reyes');
   assert((await page.getByTestId('empty-message').count()) === 0, 'typing an answer dismisses the message');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
   assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
-  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'expanded card button reads Save');
+  assert((await page.getByTestId('draft-close').innerText()) === 'Close', 'expanded card button reads Close');
+  await page.getByTestId('draft-close').click();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Close collapses the card with no mode change');
+  await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-manual').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'picking a radio only pends until Save');
-  await page.getByTestId('draft-save').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'the collapsed card reflects Animal mode');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'selecting Animal saves it and collapses the card at once');
   assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
-  assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
-  assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
+  assert((await page.getByTestId('writing-advice').count()) === 0, 'advice is not in the Build panel');
+  await page.getByTestId('advice-open').click();
+  assert(await page.getByTestId('writing-advice').isVisible(), 'header ? button opens the advice panel');
+  assert(await page.getByText('Editing on the right').isVisible(), 'advice panel explains editing on the right');
+  assert(await page.getByText('Lead with the problem and the result').isVisible(), 'advice panel shows the writing advice');
+  await page.getByTestId('advice-done').click();
+  assert((await page.getByTestId('writing-advice').count()) === 0, 'Done closes the advice panel');
   assert((await page.getByTestId('empty-message').count()) === 0, 'started page shows no message after a mode switch');
   await page.getByTestId('nav-about').click();
   assert(await page.getByTestId('empty-message').isVisible(), 'another empty page shows the message');
   assert((await page.getByTestId('empty-message').innerText()).includes('Animal mode'), 'message names Animal mode');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-paste').click();
-  await page.getByTestId('draft-save').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Save switches mode and collapses the card');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'selecting Copypasta switches mode and collapses the card');
   assert((await page.getByTestId('empty-message').count()) === 0, 'saving a mode dismisses the message on this page');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
   await page.getByTestId('nav-contact').click();
@@ -105,7 +118,7 @@ try {
   assert((await page.getByTestId('empty-message').count()) === 0, 'Got it dismisses the message for this page');
   assert((await page.getByTestId('work-type').inputValue()) === '', 'kind of work is not prefilled');
   assert((await page.getByTestId('work-type').getAttribute('placeholder')) === 'designer', 'kind of work shows the designer placeholder');
-  assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
+  assert((await page.getByTestId('writing-advice').count()) === 0, 'paste mode keeps advice behind the header button');
   step('closed Copypasta default, empty message, manual mode, and mode switch work');
 
   const drawerOpen = async () => (await page.getByTestId('drawer-toggle').getAttribute('aria-expanded')) === 'true';
@@ -188,6 +201,14 @@ try {
   await page.locator('[data-form] [name=steering]').fill('Emphasize the return on investment.');
   await page.getByTestId('work-type').fill('Industrial design consulting');
   await fill('home');
+  assert(await page.evaluate(() => {
+    const field = document.querySelector<HTMLInputElement>('[data-form] [name=siteName]')!;
+    const label = field.closest('label')!;
+    return field.placeholder === 'Your name, unless you use a studio name'
+      && label.querySelector('.qtext')?.textContent?.includes('Studio or site name')
+      && label.querySelector('.qtext .opt')?.textContent === 'Optional'
+      && label.querySelector('.qhelp')?.textContent === 'Shown in the browser tab, and next to your name in the header if it differs from your name. Leave blank to use your name.';
+  }), 'site name is optional and explains where it appears');
   await fill('caseStudy');
   const prompt = await page.getByTestId('prompt').inputValue();
   assert(prompt.includes('Project name (required): Pocket Loop'), 'prompt includes answers');
@@ -258,7 +279,7 @@ try {
   assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'the heading shows the page name');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar reads the page name');
   await publishMode();
-  assert((await page.locator('.ctl-name').innerText()) === 'Publish Site' && (await page.locator('.ctl-count').innerText()) === '4 pages', 'Publish Site heading shows the page count');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
@@ -267,7 +288,7 @@ try {
   await page.getByTestId('nav-home').click();
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
-  assert((await page.locator('.ctl-count').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await page.getByTestId('nav-caseStudy').click();
@@ -809,6 +830,12 @@ try {
   const cdnNote = await page.getByTestId('publish-cdn-note').textContent() ?? '';
   assert(cdnNote.includes('Bootstrap from jsDelivr'), 'publish panel carries the calm CDN note');
   await page.locator('[data-setting=siteUrl]').fill('https://dana-example.github.io');
+  assert(await page.getByTestId('show-credit').isChecked(), 'footer credit starts on');
+  await page.getByTestId('show-credit').uncheck();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
+    return !!doc && !doc.body.innerText.includes('Built with Benchdog Works');
+  });
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
   const zipPath = join(ART, 'portfolio-site.zip');
   await dl.saveAs(zipPath);
@@ -842,10 +869,12 @@ try {
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
   const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
   assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
-  assert(builtHome.includes('>Dana R.</a>') && builtHome.includes('&copy; Dana R.'), 'zip home brand and footer carry the owner override');
-  assert(builtHome.includes('<p class="pc-site-name text-white-50 mb-2">Reyes Studio</p>'), 'zip home hero carries the site-name override');
+  assert(builtHome.includes('<span class="pc-brand-owner">Dana R.</span>') && builtHome.includes('&copy; Dana R.'), 'zip home brand and footer carry the owner override');
+  assert(builtHome.includes('<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span>Reyes Studio</span></span>') && !builtHome.includes('pc-site-name'), 'zip home brand carries the studio name beside the owner, no eyebrow line');
   assert(builtHome.includes('<h2>Selected work</h2>') && builtHome.includes('>Selected work</a>'), 'zip home work heading and menu follow the override');
   assert(builtHome.includes('>Pocket Loop case</a>'), 'zip nav carries the hand-edited menu label');
+  assert(!builtHome.includes('Built with Benchdog Works') && builtHome.includes('<meta name="generator" content="Benchdog Works v0.9">'), 'zip footer credit hidden, generator metadata stays');
+  assert(JSON.parse(readFileSync(join(ART, 'site/benchdog-works.json'), 'utf8')).generator === 'benchdog-works', 'zip manifest generator stays');
   assert(built.includes('<figcaption class="pc-caption">A van, packed</figcaption>'), 'zip case study carries the in-place caption');
   assert(!/data-pc-|contenteditable/.test(builtHome), 'zip home has no editing markup');
   step('download zip from Publish Site: edited text, edited alt, 1/3 + 2/3 row and clean h1 are in the built site');
@@ -884,6 +913,13 @@ try {
   await site.locator('a.card[href^="work/pocket-loop/"]').click();
   await site.waitForURL(/work\/pocket-loop\/(index\.html)?$/);
   assert((await site.title()).startsWith('Pocket Loop: edited in place'), 'case study has its own (edited) title');
+  // Long page: content pushes the footer below the fold instead of pinning it.
+  await site.setViewportSize({ width: 1280, height: 600 });
+  const longFooter = await site.evaluate(() => {
+    const footer = document.querySelector('.site-footer')!.getBoundingClientRect();
+    return { top: footer.top + window.scrollY, inner: window.innerHeight, scroll: document.documentElement.scrollHeight };
+  });
+  assert(longFooter.scroll > longFooter.inner && longFooter.top > longFooter.inner, `long page footer is below the fold (${JSON.stringify(longFooter)})`);
   await site.setViewportSize({ width: 1280, height: 900 });
   const splitRow = site.locator('.pc-row').filter({ has: site.getByRole('heading', { name: 'Made to be molded' }) });
   const [a, b] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
@@ -1545,11 +1581,15 @@ try {
   assert((await frame.locator('[data-pc-insert]').count()) === 1, 'an unedited page has one insert zone');
   const addFactBtn = frame.locator('[data-pc-add-fact]');
   assert((await addFactBtn.count()) === 1, 'an unedited page offers Add Fact in the header');
-  assert(await addFactBtn.isHidden(), 'Add Fact is hidden at rest, so the preview matches the published page');
+  const factOpacity = () => addFactBtn.evaluate((el) => getComputedStyle(el).opacity);
+  const headHeight = () => frame.locator('.pc-head').evaluate((el) => el.getBoundingClientRect().height);
+  assert((await factOpacity()) === '0', 'Add Fact is hidden at rest, so the preview matches the published page');
+  const headAtRest = await headHeight();
   await frame.locator('.pc-head').hover();
-  assert(await addFactBtn.isVisible(), 'hovering the header reveals Add Fact on a page with no facts yet');
+  assert((await factOpacity()) === '1', 'hovering the header reveals Add Fact on a page with no facts yet');
+  assert(Math.abs((await headHeight()) - headAtRest) < 1, 'revealing Add Fact shifts no layout');
   await frame.locator('.pc-content').hover();
-  assert(await addFactBtn.isHidden(), 'Add Fact hides again when the mouse leaves the header');
+  assert((await factOpacity()) === '0', 'Add Fact hides again when the mouse leaves the header');
   const newDraft = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);
@@ -1669,7 +1709,7 @@ try {
   await page.getByTestId('empty-message').waitFor();
   assert((await page.getByTestId('empty-message').innerText()).includes('Copypasta mode'), 'New site shows the empty message at once, naming Copypasta');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
-  assert((await page.getByTestId('draft-save').count()) === 0, 'New site has no gate Save button');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Close button');
   assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1713,23 +1753,26 @@ try {
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-api').click();
   await page.getByTestId('connect-modal').waitFor();
-  assert(await page.getByTestId('draft-save').isVisible(), 'options stay expanded behind the connect dialog');
+  assert(await page.getByTestId('draft-close').isVisible(), 'options stay expanded behind the connect dialog');
   assert(await page.evaluate(() => { const m=document.querySelector('[data-testid=connect-modal]')!; return !!m.querySelector('.dlg-head h2') && !!m.querySelector('.dlg-body [data-testid=gemini-key]') && !!m.querySelector('.dlg-foot [data-testid=connect-cancel]') && !!m.querySelector('.dlg-foot [data-testid=gemini-connect]'); }), 'connect dialog follows header, scrolling body, footer actions layout');
   await page.getByTestId('connect-cancel').click();
   assert((await page.getByTestId('connect-modal').count()) === 0, 'Cancel closes the connect dialog without saving the mode');
-  await page.getByTestId('draft-save').click();
+  assert(await page.getByTestId('draft-close').isVisible(), 'card stays open after cancelling the connect dialog');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Cancel reverts the radio to the current Copypasta mode');
+  await page.getByTestId('draft-mode-api').click();
   await page.getByTestId('robot-setup').waitFor();
   await page.getByTestId('gemini-key').fill('bad-key');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('connect-error').waitFor();
   assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'a rejected key is not saved');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'a failed connect reverts the radio to the current mode');
   await page.getByTestId('gemini-key').fill('good-key');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('ai-draft').waitFor();
   assert((await page.getByTestId('connected-line').count()) === 0, 'no connected box outside the options panel');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('connected-line').waitFor();
-  await page.getByTestId('draft-save').click();
+  await page.getByTestId('draft-close').click();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
   assert((await page.getByTestId('empty-message').count()) === 0, 'connecting saved the mode, so the message is done on this page');
@@ -1752,7 +1795,6 @@ try {
   assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'disconnect erases the key');
   step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
 
-  await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-mode-local').isVisible(), 'Nerd mode is offered when the app is served locally');
   assert((await page.getByTestId('nerd-unavailable').count()) === 0, 'no hosted-page Nerd note on localhost');
   await page.getByTestId('draft-mode-local').click();

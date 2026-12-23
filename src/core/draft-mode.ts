@@ -58,11 +58,14 @@ export function pageNotStarted(d: { content?: unknown; answers: Record<string, s
  *  the other ways to start. It names the mode, which is what lets the
  *  mode card stay collapsed in the sidebar. Animal mode makes no AI
  *  promise. */
-export function emptyStateText(mode: DraftMode): { lead: string; also: string[] } {
+export function emptyStateText(mode: DraftMode): { lead: string[]; also: string[] } {
   switch (mode) {
     case 'paste':
       return {
-        lead: 'You are in Copypasta mode. Answer the questions in the panel on the left and use AI to write a draft of this page. Or you can also:',
+        lead: [
+          'You are in Copypasta mode. Answer the questions in the panel on the left and use AI to write a draft of this page.',
+          'Or you can also:',
+        ],
         also: [
           'Choose Got it below, then write it myself in this preview pane',
           'Choose Change in the panel on the left to connect to Gemini with an API key, or to switch to Animal mode and write every page myself',
@@ -70,7 +73,10 @@ export function emptyStateText(mode: DraftMode): { lead: string; also: string[] 
       };
     case 'api':
       return {
-        lead: 'You are in Robot mode. Answer the questions in the panel on the left and Gemini will write a draft of this page here. Or you can also:',
+        lead: [
+          'You are in Robot mode. Answer the questions in the panel on the left and Gemini will write a draft of this page here.',
+          'Or you can also:',
+        ],
         also: [
           'Choose Got it below, then write it myself in this preview pane',
           'Choose Change in the panel on the left to switch how you draft text',
@@ -78,7 +84,10 @@ export function emptyStateText(mode: DraftMode): { lead: string; also: string[] 
       };
     case 'local':
       return {
-        lead: 'You are in Nerd mode. Answer the questions in the panel on the left and a local model in Ollama will write a draft of this page here. Your answers stay on this computer. Or you can also:',
+        lead: [
+          'You are in Nerd mode. Answer the questions in the panel on the left and a local model in Ollama will write a draft of this page here. Your answers stay on this computer.',
+          'Or you can also:',
+        ],
         also: [
           'Choose Got it below, then write it myself in this preview pane',
           'Choose Change in the panel on the left to switch how you draft text',
@@ -86,7 +95,10 @@ export function emptyStateText(mode: DraftMode): { lead: string; also: string[] 
       };
     case 'manual':
       return {
-        lead: 'You are in Animal mode. Choose Got it below, then write this page yourself in this preview pane. To use AI instead, choose Change in the panel on the left, then:',
+        lead: [
+          'You are in Animal mode. Choose Got it below, then write this page yourself in this preview pane.',
+          'To use AI instead, choose Change in the panel on the left, then:',
+        ],
         also: [
           'Answer the questions and use AI by copy and paste (Copypasta mode)',
           'Connect to Gemini with an API key (Robot mode)',

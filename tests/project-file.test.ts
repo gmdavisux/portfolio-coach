@@ -6,7 +6,7 @@ import type { SiteProject } from '../src/core/types.ts';
 
 const project = (): SiteProject => ({
   version: 1,
-  settings: { siteUrl: 'https://jane.github.io', workType: 'UX design', presentAs: 'either', draftMode: 'api' },
+  settings: { siteUrl: 'https://jane.github.io', workType: 'UX design', presentAs: 'either', draftMode: 'api', showCredit: false },
   style: {
     primary: '#0a58ca', background: '#ffffff', text: '#212529', header: '#212529',
     headingFont: 'custom:Atkinson Hyperlegible', bodyFont: 'inter',
@@ -49,6 +49,7 @@ describe('project file', () => {
     const back = parseProjectFile(bytes);
     expect(back.project.settings.presentAs).toBe('either');
     expect(back.project.settings.draftMode).toBe('api');
+    expect(back.project.settings.showCredit).toBe(false);
     expect(back.project.style?.customFonts).toEqual([{ name: 'Atkinson Hyperlegible', bold: true }]);
     const cs = back.project.pages[1];
     expect(cs.editedFields).toEqual(['title']);

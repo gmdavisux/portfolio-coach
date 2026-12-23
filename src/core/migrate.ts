@@ -105,6 +105,9 @@ export function migrateProject(project: SiteProject): SiteProject {
   // Draft mode: keep a mode this build knows. Absent or unknown defaults
   // to Copypasta, the selection the closed mode card starts with.
   if (!isDraftMode(p.settings.draftMode)) p.settings.draftMode = 'paste';
+  // Footer credit: keep a real boolean. Absent or anything else
+  // defaults to true, so older saves keep the credit they had.
+  if (typeof p.settings.showCredit !== 'boolean') p.settings.showCredit = true;
   // Site-word overrides: keep a trimmed non-empty string, drop anything else
   // so the derived word shows. Absent stays absent on older saves.
   for (const key of ['ownerName', 'siteName', 'workHeading'] as const) {

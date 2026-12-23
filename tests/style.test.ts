@@ -81,6 +81,17 @@ describe('site style', () => {
     expect(css).not.toContain('1320px');
   });
 
+  it('footer pins to the bottom of short pages and flows after long ones', () => {
+    const css = siteCss();
+    expect(css).toContain('display:flex;flex-direction:column;min-height:100vh;min-height:100dvh');
+    expect(css).toContain('main{flex:1 0 auto}');
+    expect(css).toContain('.site-footer{margin-top:auto;');
+    // No Bootstrap mt-5 on the footer: its !important margin would defeat
+    // the auto margin that pins the footer.
+    expect(renderPage(project, home)).toContain('<footer class="site-footer py-4">');
+    expect(renderPage(project, home)).not.toContain('site-footer py-4 mt-5');
+  });
+
   it('canonicalHex accepts typed hex with or without the leading #', () => {
     expect(canonicalHex('#e8590c')).toBe('#e8590c');
     expect(canonicalHex('e8590c')).toBe('#e8590c');

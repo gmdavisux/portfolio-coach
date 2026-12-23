@@ -142,6 +142,20 @@ describe('buildSite', () => {
     expect(built).not.toContain('data-pc-field="card-text"');
   });
 
+  it('footer credit is on by default and hides generously, metadata stays', () => {
+    expect(text(files, 'index.html')).toContain('<span>Built with Benchdog Works</span>');
+    const p = filledExample();
+    p.settings.showCredit = false;
+    const out = buildSite(p).files;
+    for (const path of ['index.html', 'about/index.html', 'work/pocket-loop/index.html', '404.html']) {
+      expect(text(out, path)).not.toContain('Built with Benchdog Works');
+      expect(text(out, path)).toContain('<meta name="generator" content="Benchdog Works v0.9">');
+    }
+    expect(JSON.parse(text(out, MANIFEST_PATH)).generator).toBe('benchdog-works');
+    const home = p.pages.find((x) => x.pageType === 'home')!.content!;
+    expect(renderPage(p, home, {}, { inlineCss: true, editable: true })).not.toContain('Built with Benchdog Works');
+  });
+
   it('adds contact details from the answers', () => {
     const c = text(files, 'contact/index.html');
     expect(c).toContain('href="mailto:hello@example.com"');
@@ -336,13 +350,14 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('pc-insert');
   });
 
-  it('a hand-added fact gets a remove button in the preview, an AI fact does not', () => {
+  it('every fact gets a remove button in the preview, AI-written or hand-added', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     const withFact = addFact(c).page;
     const preview = renderPage(p, withFact, {}, { inlineCss: true, editable: true });
     expect(preview).toContain(`data-pc-fact-remove="${withFact.facts.length - 1}"`);
-    expect(preview).not.toContain('data-pc-fact-remove="0"');
+    expect(preview).toContain('data-pc-fact-remove="0"');
+    expect(preview.match(/data-pc-fact-remove=/g)).toHaveLength(withFact.facts.length);
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('data-pc-fact-remove');
   });
@@ -355,11 +370,13 @@ describe('insert zones in the editable preview', () => {
     expect(preview).not.toContain('.pc-block:not(.pc-w-12)');
     expect(preview).toContain('.pc-block:hover>.pc-text{outline:2px dotted');
     expect(preview).toContain('[data-pc-figure]:hover{outline:2px dotted');
-    // Add Fact and fact remove are hidden at rest, revealed by hover or focus-within.
-    expect(preview).toContain('.pc-add-fact{display:none;');
+    // Add Fact and fact remove are absolute overlays, hidden at rest and
+    // revealed by hover or focus-within, so hovering shifts no layout.
+    expect(preview).toContain('.pc-add-fact{position:absolute;inset:0;');
+    expect(preview).toContain('opacity:0;pointer-events:none}');
     expect(preview).toContain('.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact');
-    expect(preview).toContain('.pc-fact-remove{display:none;');
-    expect(preview).toContain('.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:inline-block}');
+    expect(preview).toContain('.pc-fact-remove{position:absolute;');
+    expect(preview).toContain('.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:block}');
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('pc-add-fact');
     expect(built).not.toContain('pc-fact-remove');
@@ -382,6 +399,19 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('data-pc-add-fact');
     expect(built).not.toContain('pc-insert');
     expect(built).not.toContain('pc-add-fact');
+  });
+
+  it('subtitle placeholder matches the page type', () => {
+    const p = filledExample();
+    const ph = (t: string) => {
+      const d = p.pages.find((x) => x.pageType === t)!;
+      const page = { ...blankPage(d.pageType, []), subtitle: undefined };
+      return /data-placeholder="([^"]*)"/.exec(renderPage(p, page, {}, { editable: true }).match(/data-pc-field="subtitle"[^>]*/)![0])![1];
+    };
+    expect(ph('home')).toBe('Add a sentence about the value you provide');
+    expect(ph('caseStudy')).toBe('Add a short line: client, project type, year');
+    expect(ph('about')).toBe('Add a short line about who you are and what you do');
+    expect(ph('contact')).toBe('Add a short line about how to reach you');
   });
 
   it('a blank page given a name keeps that name for its title and menu label', () => {
@@ -519,7 +549,7 @@ describe('headings and the page header', () => {
   it('keeps the site name only in the browser tab title and the navbar brand', () => {
     for (const path of PAGES.slice(1)) {
       const html = page(site(), path);
-      const withoutHead = html.replace(/<title>[^<]*<\/title>/, '').replace(/<a class="navbar-brand[^>]*>[^<]*<\/a>/, '');
+      const withoutHead = html.replace(/<title>[^<]*<\/title>/, '').replace(/<a class="navbar-brand[\s\S]*?<\/a>/, '');
       expect(withoutHead).not.toMatch(/<h[1-6][^>]*>[^<]*Reyes Product Studio/);
       expect(html).toMatch(/<title>[^<|]+ \| Reyes Product Studio<\/title>/);
     }

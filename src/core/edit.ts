@@ -2,7 +2,7 @@
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
 import { hasLede, maxHeadingLevel, pageBlocks } from './blocks.ts';
 import type { BlockRef } from './blocks.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type PortfolioPageV1, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type PortfolioPageV1, type Removal, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -502,6 +502,8 @@ export function addFact(page: PortfolioPageV1): { page: PortfolioPageV1; index: 
 
 export interface RemoveFactResult {
   page: PortfolioPageV1;
+  /** Remembered on the draft so a revised AI reply cannot bring the fact back. */
+  removal?: Removal;
   /** Where a hand-edit path (or conflict path) points after the removal; null when its field is gone. */
   mapPath: (path: string) => string | null;
   error?: string;
@@ -510,10 +512,12 @@ export interface RemoveFactResult {
 /** Remove one fact. Facts after it renumber, and their hand-edit paths move with them. */
 export function removeFact(page: PortfolioPageV1, index: number): RemoveFactResult {
   if (!page.facts[index]) return { page, error: 'No such fact.', mapPath: (path) => path };
+  const gone = page.facts[index];
   const p = clone(page);
   p.facts.splice(index, 1);
   return {
     page: p,
+    removal: { kind: 'fact', label: gone.label, value: gone.value },
     mapPath: (path) => {
       const m = /^facts\.(\d+)\.(.+)$/.exec(path);
       if (!m) return path;

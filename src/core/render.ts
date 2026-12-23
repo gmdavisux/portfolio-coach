@@ -87,6 +87,28 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
 
+const cleanName = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+
+/**
+ * Header brand: the owner name first, then the studio or site name in a
+ * quieter shade beside it, only when the two actually differ. No eyebrow
+ * line over the headline. With no owner name yet, the studio name (or the
+ * "Portfolio" fallback) stands alone instead of pairing with a placeholder.
+ * Both names stay editable in the preview as their own fields.
+ */
+function brandHtml(ctx: Ctx, prefix: string): string {
+  const home = ctx.project.pages.find((p) => p.pageType === 'home');
+  const hasOwner = !!(cleanName(ctx.project.settings.ownerName) || cleanName(home?.answers.name));
+  const differs = ctx.siteName.trim().toLowerCase() !== ctx.ownerName.trim().toLowerCase();
+  const primary = hasOwner
+    ? `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="owner-name" data-placeholder="Your name"')}>${esc(ctx.ownerName)}</span>`
+    : `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span>`;
+  const studio = hasOwner && differs
+    ? `<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span></span>`
+    : '';
+  return `<a class="navbar-brand pc-brand" href="${prefix || './'}">${primary}${studio}</a>`;
+}
+
 function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): string {
   const items: string[] = [];
   const link = (p: PortfolioPageV1, cls: string) => {
@@ -109,7 +131,7 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   return `<header class="container-fluid fixed-top header">
     <nav class="navbar navbar-dark navbar-expand-md">
       <div class="container">
-        <a class="navbar-brand" href="${prefix || './'}"${ed(ctx, 'data-pc-field="owner-name" data-placeholder="Your name"')}>${esc(ctx.ownerName)}</a>
+        ${brandHtml(ctx, prefix)}
         <button class="navbar-toggler collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
         <div class="collapse navbar-collapse" id="siteNav">
           <ul class="navbar-nav ms-auto">
@@ -148,10 +170,10 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <main id="content">
 ${main}
   </main>
-  <footer class="site-footer py-4 mt-5">
+  <footer class="site-footer py-4">
     <div class="container d-flex flex-wrap justify-content-between gap-2 small">
       <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${esc(ctx.ownerName)}</span>
-      <span>Built with Benchdog Works</span>
+      ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
     </div>
   </footer>
   <script src="${BOOTSTRAP_JS}" integrity="${BOOTSTRAP_JS_SRI}" crossorigin="anonymous"></script>
@@ -309,9 +331,10 @@ function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   return p.images.flatMap((im, i) => im.purpose === 'hero' ? [figure(ctx, p, i, prefix, 'pc-hero-figure', true)] : []).join('');
 }
 
-/** Preview only: a small remove button on a fact the user added by hand. Never exported. */
-function factRemove(ctx: Ctx, f: Fact, i: number): string {
-  if (!ctx.opts.editable || !f.handAdded) return '';
+/** Preview only: a small remove button on any fact, AI-written or hand-added.
+ *  Absolute overlay in edit CSS, so hovering never shifts the layout. Never exported. */
+function factRemove(ctx: Ctx, _f: Fact, i: number): string {
+  if (!ctx.opts.editable) return '';
   return `<button type="button" class="pc-fact-remove" data-pc-fact-remove="${i}" aria-label="Remove this fact" contenteditable="false">×</button>`;
 }
 
@@ -325,28 +348,31 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const lede = hasLede(p) ? p.sections[0].body : null;
   const muted = dark ? 'text-white-50' : 'text-body-secondary';
   const badge = p.pageType === 'caseStudy' ? '<p class="pc-kicker mb-2">Case study</p>' : '';
+  const subPlaceholder = {
+    home: 'Add a sentence about the value you provide',
+    caseStudy: 'Add a short line: client, project type, year',
+    about: 'Add a short line about who you are and what you do',
+    contact: 'Add a short line about how to reach you',
+  }[p.pageType];
   const sub = subtitle || ctx.opts.editable
-    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, 'data-pc-field="subtitle" data-placeholder="Add a short line: client, project type, year"')}>${esc(subtitle)}</p>`
+    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${esc(subtitle)}</p>`
     : '';
   // In edit mode the "+" sits in the next grid space after the last fact, so a second,
   // third, or further fact can be added. Edit CSS keeps it hidden until the facts row
   // (or a fact-less header) is hovered or holds focus. The built site shows only facts.
   const addFactCell = ctx.opts.editable
-    ? `<div class="col-6 col-md-3"><button type="button" class="pc-add-fact" data-pc-add-fact title="Add Fact" aria-label="Add Fact" contenteditable="false">+</button></div>`
+    ? `<div class="col-6 col-md-3 pc-add-fact-cell"><button type="button" class="pc-add-fact" data-pc-add-fact title="Add Fact" aria-label="Add Fact" contenteditable="false">+</button></div>`
     : '';
   const facts = p.facts.length || ctx.opts.editable
     ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
+        `<div class="col-6 col-md-3 pc-fact"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
     : '';
-  // The site name is editable in the hero. When it differs from the owner
-  // name and from the headline, it shows as a small line above the headline;
-  // when the headline is the site name, the headline itself is that field.
-  // Otherwise the headline is the page title, as it has always been.
+  // The studio or site name lives in the header brand beside the owner
+  // name, never as an eyebrow line over the headline. When the headline
+  // itself is the site name, the headline is that editable field; otherwise
+  // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
-  const siteKicker = dark && !headlineIsSiteName && ctx.siteName.trim().toLowerCase() !== ctx.ownerName.trim().toLowerCase()
-    ? `<p class="pc-site-name text-white-50 mb-2"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</p>`
-    : '';
-  const inner = `${badge}${siteKicker}
+  const inner = `${badge}
             <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${esc(headline)}</h1>
             ${sub}
             ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}

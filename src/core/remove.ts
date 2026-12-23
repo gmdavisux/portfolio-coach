@@ -62,7 +62,7 @@ export function removeSection(page: PortfolioPageV1, index: number): RemoveResul
   };
 }
 
-/** Trim a revised reply: leave out images and text blocks the user already removed. */
+/** Trim a revised reply: leave out images, text blocks, and facts the user already removed. */
 export function dropRemoved(incoming: PortfolioPageV1, removed: Removal[] = []): PortfolioPageV1 {
   if (!removed.length) return incoming;
   const ids = new Set(removed.flatMap((r) => (r.kind === 'image' ? [r.id] : [])));
@@ -75,5 +75,14 @@ export function dropRemoved(incoming: PortfolioPageV1, removed: Removal[] = []):
   if (drop.size >= incoming.sections.length) drop.clear();
   const p = withoutSections(incoming, drop);
   p.images = p.images.filter((im) => !ids.has(im.id));
+  const goneFacts = removed.filter((r) => r.kind === 'fact');
+  if (goneFacts.length) {
+    // A removed fact stays removed when the reply brings back the same
+    // label, even with a reworded value. An empty label matches nothing:
+    // a blank hand-added fact is never in an AI reply anyway.
+    p.facts = p.facts.filter((f) => !goneFacts.some((r) =>
+      (!!norm(r.label) && norm(r.label) === norm(f.label))
+      || (norm(r.label) === norm(f.label) && norm(r.value) === norm(f.value) && !!norm(r.value))));
+  }
   return p;
 }

@@ -4,16 +4,26 @@
 // except the image outline.
 import { WIDTH_BAR_CSS } from './width-bar.ts';
 export const SITE_CSS = `:root{--pc-image-outline:#8a8a8a}
-body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.65}
+/* Sticky footer: the page is a full-height column, main takes the spare
+   room, and the footer sits at the bottom of the screen on short pages.
+   Longer content pushes it below the fold as usual. In the preview the
+   iframe is the viewport, so the footer pins to the preview bottom. */
+body{margin:0;box-sizing:border-box;padding-top:56px;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.65}
+main{flex:1 0 auto}
 .header{background:var(--bs-dark)}
 .navbar-brand{font-weight:600;letter-spacing:.02em}
+/* Brand: owner name, then studio name in a quieter shade of the header ink.
+   Long names wrap inside the brand instead of pushing the menu toggle off
+   the bar; each name may wrap anywhere rather than overflow. */
+.pc-brand{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.45rem;min-width:0;max-width:calc(100% - 3.5rem)}
+.pc-brand-owner,.pc-brand-studio{overflow-wrap:anywhere}
+.pc-brand-studio{color:inherit;opacity:.68;font-size:.86em;font-weight:500;letter-spacing:0}
 .pc-hero{background:var(--bs-dark)!important}
 .pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
 .pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
 .pc-lede p{margin-bottom:.5rem}
 .pc-hero .pc-facts dd{color:#fff}
 .pc-head{padding-top:2.5rem}
-.pc-site-name{font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
 .pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.11em;color:var(--bs-primary)}
 .pc-subtitle{font-size:1.15rem;font-weight:500}
 .pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.85rem 0;margin-left:0;margin-right:0}
@@ -45,8 +55,8 @@ body{padding-top:56px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hel
 .pc-caption{margin-top:.5rem;font-size:.9rem;opacity:.75}
 .pc-img-outline{border:1px solid var(--pc-image-outline)}
 .pc-pager{max-width:960px;margin:3rem auto}
-.site-footer{background:var(--bs-dark);color:#adb5bd}
-@media print{.header,.site-footer,.pc-pager{display:none}body{padding-top:0}}
+.site-footer{margin-top:auto;background:var(--bs-dark);color:#adb5bd}
+@media print{.header,.site-footer,.pc-pager{display:none}body{display:block;min-height:0;padding-top:0}}
 `;
 
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
@@ -158,11 +168,16 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    itself reveals Add Fact; the empty facts strip collapses so no bordered gap is
    left where the published page has nothing. */
 .pc-facts:not(:has([data-pc-field="fact-label"])){margin:0!important;border:0;padding:0}
-.pc-add-fact{display:none;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
-.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact{display:flex}
+/* Both fact controls are absolute overlays, like the text-block toolbar:
+   revealing them on hover adds no height and shifts nothing. The add cell
+   keeps its grid space; on a fact-less header the button overlays the area
+   below the collapsed strip instead of expanding it. */
+.pc-fact,.pc-add-fact-cell{position:relative}
+.pc-add-fact{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:rgba(255,255,255,.1);color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
+.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact{opacity:1;pointer-events:auto}
 .pc-add-fact:hover,.pc-add-fact:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
-.pc-fact-remove{display:none;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 .3rem;font:16px/1 system-ui;cursor:pointer;vertical-align:middle}
-.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:inline-block}
+.pc-fact-remove{position:absolute;top:-.35rem;right:.15rem;z-index:3;display:none;width:1.4rem;height:1.4rem;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 0 2px;font:16px/1 system-ui;cursor:pointer}
+.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:block}
 .pc-fact-remove:hover,.pc-fact-remove:focus-visible{color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary)}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractHandback } from '../src/core/extract.ts';
 import { addFact, blankPage, insertImage, insertSection, removeFact } from '../src/core/edit.ts';
 import { mergeRevision } from '../src/core/merge.ts';
+import { dropRemoved } from '../src/core/remove.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { filledExample } from './helpers.ts';
 import type { PortfolioPageV1 } from '../src/core/types.ts';
@@ -133,6 +134,20 @@ describe('facts by hand', () => {
     expect(res.mapPath('facts.1.label')).toBeNull();
     expect(res.mapPath('facts.2.label')).toBe('facts.1.label');
     expect(removeFact(p, 9).error).toMatch(/No such fact/);
+  });
+
+  it('a removed AI fact stays removed when a revise brings it back', () => {
+    const p = cs();
+    const res = removeFact(p, 0);
+    expect(res.removal).toEqual({ kind: 'fact', label: p.facts[0].label, value: p.facts[0].value });
+    // The AI re-sends the fact, even with a reworded value under the same label.
+    const ai = structuredClone(p);
+    ai.facts[0] = { label: p.facts[0].label, value: 'Reworded by the AI' };
+    const trimmed = dropRemoved(ai, [res.removal!]);
+    expect(trimmed.facts.map((f) => f.label)).not.toContain(p.facts[0].label);
+    expect(trimmed.facts).toHaveLength(p.facts.length - 1);
+    const merged = mergeRevision(res.page, trimmed, []);
+    expect(merged.page.facts.map((f) => f.label)).not.toContain(p.facts[0].label);
   });
 });
 

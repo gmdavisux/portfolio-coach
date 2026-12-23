@@ -56,9 +56,12 @@ describe('site-word overrides', () => {
     p.settings.siteName = 'Reyes Studio';
     p.settings.workHeading = 'Selected work';
     const home = text(buildSite(p).files, 'index.html');
-    expect(home).toContain('>Dana R.</a>');
+    expect(home).toContain('<span class="pc-brand-owner">Dana R.</span>');
     expect(home).toContain('&copy; Dana R.');
-    expect(home).toContain('<p class="pc-site-name text-white-50 mb-2">Reyes Studio</p>');
+    // Studio name sits beside the owner in the header brand, never as an
+    // eyebrow line over the headline.
+    expect(home).toContain('<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span>Reyes Studio</span></span>');
+    expect(home).not.toContain('pc-site-name');
     expect(home).toContain('<h2>Selected work</h2>');
     expect(home).toContain('>Selected work</a>'); // the Work dropdown follows the heading
     expect(home).toContain('<title>Product ideas, made ready for people and for the factory | Reyes Studio</title>');
@@ -82,17 +85,58 @@ describe('site-word overrides', () => {
     expect(built).not.toContain('data-pc-field="nav-label"');
   });
 
-  it('shows no duplicate site-name line when it matches the owner or the headline', () => {
+  it('shows no duplicate studio name when it matches the owner, ignoring case and spacing', () => {
     const p = filledExample();
-    homeOf(p).answers.siteName = 'Dana Reyes';
+    homeOf(p).answers.siteName = '  dana   REYES ';
     const same = renderPage(p, homeOf(p).content!, {}, { inlineCss: true, editable: true });
-    expect(same).not.toContain('class="pc-site-name');
-    // Headline is the site name: the headline itself is the site-name field.
+    expect(same).not.toContain('class="pc-brand-studio"');
+    expect(same).not.toContain('pc-site-name');
+    expect(same).toContain('<span class="pc-brand-owner" data-pc-field="owner-name" data-placeholder="Your name">Dana Reyes</span>');
+    // Headline is the site name: the headline itself is the site-name field,
+    // and the brand still carries the studio name beside the owner.
     const q = filledExample();
     homeOf(q).content!.title = 'Reyes Product Studio';
     const edit = renderPage(q, homeOf(q).content!, {}, { inlineCss: true, editable: true });
-    expect(edit).not.toContain('class="pc-site-name');
+    expect(edit).not.toContain('pc-site-name');
+    expect(edit).toContain('class="pc-brand-studio"');
     expect(edit).toMatch(/<h1[^>]*data-pc-field="site-name"[^>]*>Reyes Product Studio<\/h1>/);
+  });
+
+  it('brand names are editable fields in the preview and plain spans when built', () => {
+    const p = filledExample();
+    const edit = renderPage(p, homeOf(p).content!, {}, { inlineCss: true, editable: true });
+    expect(edit).toContain('<span class="pc-brand-owner" data-pc-field="owner-name" data-placeholder="Your name">Dana Reyes</span>');
+    expect(edit).toContain('<span data-pc-field="site-name" data-placeholder="Studio or site name">Reyes Product Studio</span>');
+    const built = renderPage(p, homeOf(p).content!, {}, { inlineCss: true });
+    expect(built).toContain('<span class="pc-brand-owner">Dana Reyes</span>');
+    expect(built).not.toContain('data-pc-field="site-name"');
+  });
+
+  it('with no owner name yet, the studio name stands alone in the brand', () => {
+    const p = filledExample();
+    homeOf(p).answers.name = '   ';
+    const html = renderPage(p, homeOf(p).content!, {}, { inlineCss: true, editable: true });
+    expect(html).toContain('<span class="pc-brand-owner" data-pc-field="site-name" data-placeholder="Studio or site name">Reyes Product Studio</span>');
+    expect(html).not.toContain('class="pc-brand-studio"');
+    expect(html).not.toContain('>Portfolio</span>');
+    // No names at all: the Portfolio fallback stands alone, still editable.
+    delete homeOf(p).answers.siteName;
+    const blank = renderPage(p, homeOf(p).content!, {}, { inlineCss: true, editable: true });
+    expect(blank).toContain('>Portfolio</span>');
+    expect(blank).not.toContain('class="pc-brand-studio"');
+  });
+
+  it('long owner and studio names wrap inside the brand instead of overflowing', () => {
+    const p = filledExample();
+    homeOf(p).answers.name = 'Alexandria Featherstonehaugh-Willoughby';
+    homeOf(p).answers.siteName = 'Featherstonehaugh Willoughby Industrial Design Studio';
+    const html = renderPage(p, homeOf(p).content!, {}, { inlineCss: true });
+    expect(html).toContain('Alexandria Featherstonehaugh-Willoughby');
+    expect(html).toContain('Featherstonehaugh Willoughby Industrial Design Studio');
+    expect(html).toContain('.pc-brand{display:flex;flex-wrap:wrap');
+    expect(html).toContain('max-width:calc(100% - 3.5rem)');
+    expect(html).toContain('.pc-brand-owner,.pc-brand-studio{overflow-wrap:anywhere}');
+    expect(html).toContain('.pc-brand-studio{color:inherit;opacity:.68');
   });
 
   it('the fallback home hero shows the site name, editable in the preview', () => {

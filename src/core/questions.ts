@@ -41,8 +41,8 @@ export interface Question {
   help?: string;
 }
 
-const q = (id: string, label: string, required: boolean, text: string, placeholder: string, multiline = false): Question => ({
-  id, label, text, placeholder, required, multiline,
+const q = (id: string, label: string, required: boolean, text: string, placeholder: string, multiline = false, help?: string): Question => ({
+  id, label, text, placeholder, required, multiline, help,
 });
 
 /**
@@ -64,7 +64,8 @@ export const QUESTIONS: Record<PageType, Question[]> = {
   home: [
     q('name', 'Name', true, 'Your name', 'As it should appear on the site'),
     q('whatWho', 'What you do and for whom', true, 'What do you do, and for whom?', 'I help medical-device companies get early hardware ready for users and manufacturing.', true),
-    q('siteName', 'Site name', true, 'Site name', 'A few words, for the browser tab'),
+    q('siteName', 'Studio or site name', false, 'Studio or site name', 'Your name, unless you use a studio name', false,
+      'Shown in the browser tab, and next to your name in the header if it differs from your name. Leave blank to use your name.'),
     q('subhead', 'Second line', false, 'Second line', 'Under the headline, if it needs help'),
     q('wantedClients', 'Clients wanted', false, 'Clients wanted', 'Industries or kinds of clients'),
     q('heroImage', 'Hero image', false, 'Hero image', 'Photo of me at the bench (blank if none)'),

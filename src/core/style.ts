@@ -431,7 +431,7 @@ function generateSiteCss(s: SiteStyle): string {
     css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
   }
   if (!sameHex(s.background, '#ffffff')) {
-    css = css.replace('body{padding-top:56px;', `body{background:${s.background};padding-top:56px;`);
+    css = css.replace('body{margin:0;', `body{background:${s.background};margin:0;`);
   }
   const extra: string[] = [];
   const headerIsDefault = sameHex(s.header, DEFAULT_SITE_STYLE.header);
@@ -439,7 +439,7 @@ function generateSiteCss(s: SiteStyle): string {
   if (!headerIsDefault || !textIsDefault) {
     const ink = headerInk(s.header, s.text);
     extra.push(`:root{--pc-on-header:${ink}}`);
-    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .pc-subtitle,.pc-hero .pc-lede,.pc-hero .pc-site-name,.pc-hero .pc-facts dt,.pc-hero .pc-facts dd,.pc-hero .text-white,.pc-hero .text-white-50{color:var(--pc-on-header)!important}');
+    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .pc-subtitle,.pc-hero .pc-lede,.pc-hero .pc-facts dt,.pc-hero .pc-facts dd,.pc-hero .text-white,.pc-hero .text-white-50{color:var(--pc-on-header)!important}');
     extra.push('.navbar-dark .navbar-brand,.navbar-dark .navbar-nav .nav-link{color:var(--pc-on-header)!important}');
     extra.push('.site-footer{color:var(--pc-on-header)}');
     if (inkIsDark(ink)) {

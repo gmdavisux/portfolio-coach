@@ -26,7 +26,7 @@ import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
   version: 1,
-  settings: { siteUrl: '', workType: '', draftMode: 'paste' },
+  settings: { siteUrl: '', workType: '', draftMode: 'paste', showCredit: true },
   // A new project starts on today's default look, pinned explicitly so a
   // later default change never recolors a site that already exists.
   style: { ...DEFAULT_SITE_STYLE },
@@ -49,6 +49,8 @@ let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
 let styleOpen = false;
+/** Advice for writing, behind the ? button in the header bar. */
+let adviceOpen = false;
 /** Style as it was when the drawer opened. Cancel and Escape restore it
  *  exactly, including the added-font library, so a font added during the
  *  session is removed again. Done, the close button, and the backdrop keep
@@ -79,8 +81,9 @@ const presentAsAtUnlock = new Map<string, PresentAs | undefined>();
 /** Draft mode card, session only: true while Change has it expanded.
  *  It starts closed, showing the default Copypasta selection. */
 let draftCardOpen = false;
-/** The radio selected in the expanded card. A pick here is pending until
- *  Save; Copypasta is the default selection. */
+/** The radio shown selected in the expanded card. Picking an option saves
+ *  it at once, except Robot/Nerd setup, which saves only on a successful
+ *  connect; Copypasta is the default selection. */
 let pendingDraftMode: DraftMode = 'paste';
 /** Nerd mode needs Ollama on this computer, which a hosted page cannot
  *  reach, so it is offered only when the app is served locally. A saved
@@ -94,8 +97,9 @@ const NERD_HELD_BACK_NOTE = 'Nerd mode uses AI on your own computer, so it is no
 let connectError = '';
 let connectBusy = false;
 let ollamaModels: string[] | null = null;
-/** Connect dialog: choosing Robot/Nerd and pressing Save opens setup as a
- *  modal over the still-expanded options; the mode saves only on connect. */
+/** Connect dialog: choosing Robot/Nerd without a connection opens setup as
+ *  a modal over the still-expanded options; the mode saves only on connect.
+ *  Cancel, Escape, or a failed attempt reverts the radio to the current mode. */
 let connectModal: DraftMode | null = null;
 let aiBusyId = '';
 let aiBusySince = 0;
@@ -251,6 +255,7 @@ function render(): void {
   <header class="topbar">
     <div class="brand">Benchdog Works <span class="version">v0.9</span></div>
     <div class="top-actions">
+      <button data-act="open-advice" class="ghost advice-btn" data-testid="advice-open" aria-haspopup="dialog" aria-expanded="${adviceOpen}" aria-label="Advice for writing" title="Advice for writing">?</button>
       <button data-act="example" class="ghost">Load example</button>
       <button data-act="reset" class="ghost">New site</button>
     </div>
@@ -279,7 +284,7 @@ function render(): void {
     </aside>
     <main class="stage" data-testid="stage">${d ? stageHtml(d) : ''}</main>
   </div>
-  ${styleDrawer()}${resetModalHtml()}${confirmModalHtml()}`;
+  ${styleDrawer()}${adviceModalHtml()}${resetModalHtml()}${confirmModalHtml()}`;
   app.classList.toggle('drawer-open', drawerOpen);
   if (keep) {
     const ctl = app.querySelector('.ctl-scroll');
@@ -348,12 +353,7 @@ function controlsHtml(d: PageDraft | undefined): string {
   return `
   <div class="ctl-head">
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
-    <div class="ctl-heading">
-      ${publish
-        ? `<div class="ctl-name">Publish Site</div>
-           <div class="ctl-count" data-page-count>${pageCount} page${pageCount === 1 ? '' : 's'}</div>`
-        : `<div class="ctl-name" data-page-name>${esc(pageName(d))}</div>`}
-    </div>
+    <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
   ${connectModalHtml()}${importModalHtml()}${passwordModalHtml()}`;
@@ -439,9 +439,10 @@ const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
 
 /**
  * The draft mode card at the top of Build, before any questions. It starts
- * closed, showing the default Copypasta selection; Change expands it, and
- * Save switches and collapses it again. The choice is site-wide, so this
- * card is identical on every page.
+ * closed, showing the default Copypasta selection; Change expands it.
+ * Picking an option saves and collapses it again, while Close collapses it
+ * with no change. The choice is site-wide, so this card is identical on
+ * every page.
  */
 function draftModeCard(): string {
   const chosen = effectiveMode();
@@ -463,7 +464,7 @@ function draftModeCard(): string {
   return `<section class="draft-card" data-testid="draft-mode-card">
     <div class="draft-top">
       <span class="draft-question" id="draft-mode-question">How do you plan to draft text?</span>
-      <button type="button" class="ghost small draft-toggle-btn" data-act="draft-save" data-testid="draft-save" aria-expanded="true" aria-controls="draft-mode-options">Save</button>
+      <button type="button" class="ghost small draft-toggle-btn" data-act="draft-close" data-testid="draft-close" aria-expanded="true" aria-controls="draft-mode-options">Close</button>
     </div>
     <div class="draft-body">
       <fieldset class="draft-fieldset" id="draft-mode-options" aria-labelledby="draft-mode-question">
@@ -476,7 +477,7 @@ function draftModeCard(): string {
         </span>
       </label>${chosen === o.id && aiConnected(o.id) ? connectedLine(o.id) : ''}`).join('')}
       </fieldset>
-      ${nerdHeldBack() ? `<p class="draft-save-help" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</p>` : ''}
+      ${nerdHeldBack() ? `<p class="draft-mode-note" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</p>` : ''}
     </div>
   </section>`;
 }
@@ -501,19 +502,16 @@ const EDITING_TIPS = `
     <li><span class="tool-ico" aria-hidden="true">&#8597;</span><span><strong>Drag the grip</strong> on a block's left edge to move it. A focused block also moves with the arrow keys, and Options still has Move up and Move down.</span></li>
   </ul>`;
 
-const ADVICE_TITLE = '<span class="info-icon" aria-hidden="true">i</span> Advice for writing';
-
-function writingAdvice(open: boolean): string {
-  if (open) return `<section class="step advice-step" data-testid="writing-advice"><h2>${ADVICE_TITLE}</h2>${WRITING_ADVICE}${EDITING_TIPS}</section>`;
-  return `<details class="ai-notes advice-notes" data-testid="writing-advice">
-    <summary><span>${ADVICE_TITLE}</span><span class="chev" aria-hidden="true"></span></summary>
-    ${WRITING_ADVICE}${EDITING_TIPS}
-  </details>`;
-}
-
-/** Animal mode: no questions, the advice open. */
-function manualPanel(): string {
-  return writingAdvice(true);
+/** Advice lives behind the ? button in the header bar, not in the Build
+ *  panel, so the panel holds only the drafting steps. Dialog standard:
+ *  header with square close, scrolling body, footer with one primary. */
+function adviceModalHtml(): string {
+  if (!adviceOpen) return '';
+  return `<div class="pcm-backdrop" data-advice-backdrop><div class="pcm" role="dialog" aria-modal="true" aria-label="Advice for writing" data-testid="writing-advice">
+    <div class="dlg-head"><h2>Advice for writing</h2><button type="button" class="ghost" data-act="close-advice" aria-label="Close">×</button></div>
+    <div class="dlg-body">${WRITING_ADVICE}${EDITING_TIPS}</div>
+    <div class="dlg-foot"><button type="button" data-act="close-advice" data-testid="advice-done">Done</button></div>
+  </div></div>`;
 }
 
 function questionsSection(d: PageDraft, num: number, disabled = false): string {
@@ -700,6 +698,49 @@ function confirmModalHtml(): string {
   </div></div>`;
 }
 
+/** Save a picked draft mode at once and collapse the card. Switching away
+ *  disconnects the other connected mode; the picked mode keeps its own
+ *  connection. On a hosted page, picking Copypasta is only the fallback for
+ *  a kept Nerd choice, so it closes without overwriting that choice. */
+function saveDraftMode(mode: DraftMode): void {
+  if (nerdHeldBack() && mode === 'paste') {
+    pendingDraftMode = effectiveMode();
+    draftCardOpen = false;
+    connectModal = null;
+    connectError = '';
+    renderControls();
+    app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+    return;
+  }
+  if (mode !== effectiveMode()) clearConnections(mode);
+  const d = current();
+  if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
+  project.settings.draftMode = mode;
+  pendingDraftMode = mode;
+  draftCardOpen = false;
+  connectModal = null;
+  connectError = '';
+  persist();
+  render();
+  app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
+}
+
+/** A connect attempt was cancelled or failed: put the radio back on the
+ *  mode still in effect. The card stays open showing that current mode;
+ *  on failure the dialog stays up too, so the error can be read and the
+ *  attempt retried. */
+function revertDraftPick(): void {
+  pendingDraftMode = effectiveMode();
+}
+
+function cancelConnect(): void {
+  connectModal = null;
+  connectError = '';
+  revertDraftPick();
+  renderControls();
+  app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
+}
+
 /** A connected mode finished setup: save the mode, close dialog and card. */
 function finishConnect(mode: DraftMode): void {
   const d = current();
@@ -746,7 +787,7 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
 
 function buildPanel(d: PageDraft): string {
   const chosen = effectiveMode();
-  if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
+  if (chosen === 'manual') return `${draftModeCard()}`;
   const missing = missingLabels(d);
   const res = results[d.id];
   if (chosen === 'api' || chosen === 'local') {
@@ -754,21 +795,18 @@ function buildPanel(d: PageDraft): string {
       // Setup before questions; the questions wait, disabled, below it.
       return `
   ${draftModeCard()}
-  ${writingAdvice(false)}
   ${chosen === 'api' ? robotSetup() : nerdSetup()}
   ${questionsSection(d, 2, true)}
 `;
     }
     return `
   ${draftModeCard()}
-  ${writingAdvice(false)}
   ${questionsSection(d, 1)}
   <div data-slot="ai-draft">${aiDraftStep(d, chosen)}</div>
 `;
   }
   return `
   ${draftModeCard()}
-  ${writingAdvice(false)}
   ${questionsSection(d, 1)}
 
   ${d.content ? reviseStep(d) : `<section class="step">
@@ -911,7 +949,7 @@ function emptyStateMessage(d: PageDraft): string {
   return `<div class="empty-overlay" data-testid="empty-overlay">
     <div class="empty-mask" data-testid="empty-mask"></div>
     <div class="pcm empty-message" role="note" aria-label="How to start this page" data-testid="empty-message">
-      <p>${esc(text.lead)}</p>
+      ${text.lead.map((x) => `<p>${esc(x)}</p>`).join('')}
       <ul>${text.also.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
       <button type="button" class="ghost small empty-dismiss" data-act="empty-dismiss" data-testid="empty-dismiss">Got it</button>
     </div>
@@ -1532,7 +1570,7 @@ function addFactHere(): void {
   reloadPreview();
 }
 
-/** Remove one hand-added fact from the header. */
+/** Remove one fact from the header, AI-written or hand-added. The removal is remembered so a revise cannot bring it back. */
 function removeFactHere(el: Element): void {
   const d = current();
   const c = d?.content;
@@ -1540,6 +1578,7 @@ function removeFactHere(el: Element): void {
   const res = removeFact(c, Number((el as HTMLElement).dataset.pcFactRemove));
   if (res.error) return;
   d.content = res.page;
+  if (res.removal) d.removed = [...(d.removed ?? []), res.removal];
   d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
   d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
   saveEdited(d);
@@ -1757,6 +1796,7 @@ function publishPanel(): string {
   const token = tokenStore.get();
   return `
   <div class="publish-view">
+  <h1>Publish Site</h1>
   <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
   <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
     ? "Published pages load Bootstrap from jsDelivr and may load fonts from Google. Visitors' browsers may access those services."
@@ -1766,6 +1806,8 @@ function publishPanel(): string {
     <label class="q"><span class="qtext">Where the site will live, for the sitemap (for example https://yourname.github.io). Filled in for you when you publish.</span>
     <input data-setting="siteUrl" value="${esc(project.settings.siteUrl)}" placeholder="https://yourname.github.io"></label>
     ${warnings.length ? `<div class="warnings"><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+    <label class="check"><input type="checkbox" data-show-credit data-testid="show-credit" ${project.settings.showCredit === false ? '' : 'checked'}> Show "Built with Benchdog Works" in the footer</label>
+    <p class="qhelp">Optional, always. Turn it off and the footer is yours alone; the credit stays only in the site metadata.</p>
   </section>
   <section class="step">
     <h2>Download the site</h2>
@@ -2144,10 +2186,10 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.name === 'draft-mode' && isDraftMode(el.value)) {
-    // Pending until Save. Choosing a
-    // connected mode that is not set up yet opens its connect dialog right
-    // away, over the still-expanded options; the card closes only after a
-    // successful connect.
+    // Selecting saves and closes at once. The exception is a connected
+    // mode that is not set up yet: its connect dialog opens over the
+    // still-expanded options, and the card closes only after a successful
+    // connect. Cancel or failure reverts the radio to the current mode.
     if (el.value === 'local' && !servedLocally) return;
     pendingDraftMode = el.value;
     if ((el.value === 'api' || el.value === 'local') && !aiConnected(el.value)) {
@@ -2155,10 +2197,16 @@ app.addEventListener('change', async (e) => {
       connectError = '';
       renderControls();
       app.querySelector<HTMLElement>(el.value === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
+    } else {
+      saveDraftMode(el.value);
     }
     return;
   }
-  if (el.dataset.exportEditable !== undefined) {
+  if (el.dataset.showCredit !== undefined) {
+    project.settings.showCredit = el.checked;
+    persist();
+    reloadPreview();
+  } else if (el.dataset.exportEditable !== undefined) {
     exportEditable = el.checked;
   } else if (el.dataset.projectFile !== undefined && el.files?.[0]) {
     try {
@@ -2235,6 +2283,13 @@ function refreshPromptAndNav(d: PageDraft): void {
 }
 
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && adviceOpen) {
+    e.preventDefault();
+    adviceOpen = false;
+    render();
+    app.querySelector<HTMLElement>('[data-testid=advice-open]')?.focus();
+    return;
+  }
   if (e.key === 'Escape' && (pendingExport || pendingEncrypted)) {
     e.preventDefault();
     pendingExport = null; pendingEncrypted = null; passwordError = '';
@@ -2260,10 +2315,7 @@ app.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && connectModal) {
     e.preventDefault();
-    connectModal = null;
-    connectError = '';
-    renderControls();
-    app.querySelector<HTMLElement>('[data-testid=draft-save]')?.focus();
+    cancelConnect();
     return;
   }
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
@@ -2496,6 +2548,7 @@ void imageDb.clear().catch(() => {});
 app.addEventListener('click', async (e) => {
   // A click on the confirmation mask itself (not the dialog) cancels.
   if ((e.target as HTMLElement).hasAttribute?.('data-confirm-backdrop')) { settleConfirm(false); return; }
+  if ((e.target as HTMLElement).hasAttribute?.('data-advice-backdrop')) { adviceOpen = false; render(); return; }
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
   closeInsertMenus();
   if (openFontPicker && !(e.target as HTMLElement).closest('[data-font-picker]')) closeFontPicker();
@@ -2589,6 +2642,16 @@ app.addEventListener('click', async (e) => {
     return;
   }
   switch (el.dataset.act) {
+    case 'open-advice':
+      adviceOpen = true;
+      render();
+      app.querySelector<HTMLElement>('[data-testid=advice-done]')?.focus();
+      break;
+    case 'close-advice':
+      adviceOpen = false;
+      render();
+      app.querySelector<HTMLElement>('[data-testid=advice-open]')?.focus();
+      break;
     case 'example': {
       askConfirm({
         title: 'Load the example?',
@@ -2691,30 +2754,12 @@ app.addEventListener('click', async (e) => {
       });
       break;
     }
-    case 'draft-save':
-      if (nerdHeldBack() && pendingDraftMode === 'paste') {
-        // Copypasta is only the hosted fallback; saving it here would
-        // overwrite the kept Nerd choice. Just close the card.
-        draftCardOpen = false;
-        connectError = '';
-        renderControls();
-        app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
-        break;
-      }
-      if ((pendingDraftMode === 'api' || pendingDraftMode === 'local') && !aiConnected(pendingDraftMode)) {
-        connectModal = pendingDraftMode;
-        connectError = '';
-        renderControls();
-        app.querySelector<HTMLElement>(pendingDraftMode === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
-        break;
-      }
-      if (pendingDraftMode !== effectiveMode()) clearConnections();
-      if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
-      project.settings.draftMode = pendingDraftMode;
+    case 'draft-close':
+      // Close only collapses the card. Selecting an option is what saves.
+      pendingDraftMode = effectiveMode();
       draftCardOpen = false;
       connectError = '';
-      persist();
-      render();
+      renderControls();
       app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
       break;
     case 'draft-change':
@@ -2725,7 +2770,7 @@ app.addEventListener('click', async (e) => {
       break;
     case 'gemini-connect': {
       const key = app.querySelector<HTMLInputElement>('[data-testid=gemini-key]')?.value.trim() ?? '';
-      if (!key) { connectError = 'Paste your Gemini key first.'; renderControls(); break; }
+      if (!key) { connectError = 'Paste your Gemini key first.'; revertDraftPick(); renderControls(); break; }
       connectBusy = true; connectError = ''; renderControls();
       try {
         await validateGeminiKey(key);
@@ -2733,6 +2778,7 @@ app.addEventListener('click', async (e) => {
         finishConnect('api');
       } catch (err) {
         connectError = err instanceof AiError ? err.message : 'That key did not check out. Nothing was saved.';
+        revertDraftPick();
       } finally {
         connectBusy = false;
         renderControls();
@@ -2748,6 +2794,7 @@ app.addEventListener('click', async (e) => {
       } catch (err) {
         ollamaModels = null;
         connectError = err instanceof AiError ? err.message : 'Could not reach Ollama.';
+        revertDraftPick();
       } finally {
         connectBusy = false;
         renderControls();
@@ -2761,10 +2808,7 @@ app.addEventListener('click', async (e) => {
       break;
     }
     case 'connect-cancel':
-      connectModal = null;
-      connectError = '';
-      renderControls();
-      app.querySelector<HTMLElement>('[data-testid=draft-save]')?.focus();
+      cancelConnect();
       break;
     case 'ai-disconnect': {
       clearConnections();

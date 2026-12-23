@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
+import { buildPrompt, buildRevisePrompt, changedAnswers, siteIdentity } from '../src/core/prompt.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { migrateProject } from '../src/core/migrate.ts';
@@ -11,6 +11,8 @@ describe('questions', () => {
     expect(QUESTIONS.about.length).toBe(9);
     expect(QUESTIONS.caseStudy.length).toBe(17);
     expect(QUESTIONS.contact.length).toBe(6);
+    expect(QUESTIONS.home.filter((q) => q.required).map((q) => q.id))
+      .toEqual(['name', 'whatWho']);
     expect(QUESTIONS.caseStudy.filter((q) => q.required).map((q) => q.id))
       .toEqual(['projectName', 'client', 'problem', 'role', 'outcome', 'imagesHave']);
   });
@@ -26,6 +28,15 @@ describe('questions', () => {
   it('lists missing required answers', () => {
     expect(missingRequired('contact', {}).map((q) => q.id)).toEqual(['email']);
     expect(missingRequired('contact', { email: 'a@b.c' })).toEqual([]);
+    expect(missingRequired('home', { name: 'Dana Reyes', whatWho: 'I design products.' })).toEqual([]);
+  });
+  it('makes site name optional and explains where it appears', () => {
+    const siteName = QUESTIONS.home.find((q) => q.id === 'siteName')!;
+    expect(siteName.label).toBe('Studio or site name');
+    expect(siteName.text).toBe('Studio or site name');
+    expect(siteName.required).toBe(false);
+    expect(siteName.placeholder).toBe('Your name, unless you use a studio name');
+    expect(siteName.help).toBe('Shown in the browser tab, and next to your name in the header if it differs from your name. Leave blank to use your name.');
   });
 });
 
@@ -55,6 +66,13 @@ describe('buildPrompt', () => {
     expect(p).toMatch(/Never put a\s+sentence or paragraph in "purpose"/);
     expect(p).toContain('"purpose": "hero"');
     expect(p).toContain('"description": "Wide shot of the finished caddy on a job site"');
+  });
+
+  it('uses the person name as the site name when site name is blank', () => {
+    const blankSite = structuredClone(project);
+    blankSite.pages.find((p) => p.pageType === 'home')!.answers.siteName = '';
+    expect(siteIdentity(blankSite)).toEqual({ siteName: 'Dana Reyes', consultantName: 'Dana Reyes' });
+    expect(buildPrompt(cs, blankSite)).toContain('Site name: Dana Reyes');
   });
 
   it('carries the steering note as guidance, not page content', () => {

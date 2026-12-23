@@ -197,9 +197,10 @@ export function existingPagesBlock(page: PageDraft, project: SiteProject): strin
 
 export function siteIdentity(project: SiteProject): { siteName: string; consultantName: string } {
   const home = project.pages.find((p) => p.pageType === 'home');
-  // A preview override is the name the site shows, so the AI hears that one.
-  const siteName = (project.settings.siteName ?? '').replace(/\s+/g, ' ').trim() || home?.answers.siteName?.trim() || 'Not provided yet (Home page not answered).';
   const consultantName = (project.settings.ownerName ?? '').replace(/\s+/g, ' ').trim() || home?.answers.name?.trim() || 'Not provided yet (Home page not answered).';
+  // A preview override is the name the site shows, so the AI hears that one.
+  // Site name is optional: blank means the site uses the person's name.
+  const siteName = (project.settings.siteName ?? '').replace(/\s+/g, ' ').trim() || home?.answers.siteName?.trim() || consultantName;
   return { siteName, consultantName };
 }
 
@@ -239,7 +240,9 @@ export function changedAnswers(page: PageDraft, project?: SiteProject): [string,
 
 function removedLines(removed: Removal[] = []): string {
   if (!removed.length) return '- None.';
-  return removed.map((r) => r.kind === 'image' ? `- Image "${r.id}"` : `- Text block ${r.heading ? `"${r.heading}"` : 'with no heading'}`).join('\n');
+  return removed.map((r) => r.kind === 'image' ? `- Image "${r.id}"`
+    : r.kind === 'fact' ? `- Fact "${r.label}: ${r.value}"`
+    : `- Text block ${r.heading ? `"${r.heading}"` : 'with no heading'}`).join('\n');
 }
 
 /**
