@@ -1,19 +1,17 @@
 // Fixed questions for v0 (industrial design consulting), worded as in the Notion plan.
 import type { PageType, PresentAs, SiteProject } from './types.ts';
 
-/** Prefill and fallback when the opening question is blank or missing from an older save. */
-export const DEFAULT_WORK_TYPE = 'Industrial design consulting';
-
 export const WORK_TYPE_QUESTION = {
   id: 'workType',
   text: 'What kind of work do you do?',
   help: 'UX design, graphic design, photography... This helps the AI write in the right voice.',
-  placeholder: 'Product Design',
+  placeholder: 'designer',
 } as const;
 
-/** The kind of work for the prompt: the saved answer, or the default if blank or missing. */
+/** The kind of work for the prompt: the saved answer, or '' when not answered yet.
+ *  No prefill and no fallback: a blank field must not silently claim a trade. */
 export function workTypeOf(project: SiteProject): string {
-  return (project.settings.workType ?? '').trim() || DEFAULT_WORK_TYPE;
+  return (project.settings.workType ?? '').trim();
 }
 
 /** Who the site presents as. Older saves have no setting; the prompt always

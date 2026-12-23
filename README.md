@@ -1,4 +1,4 @@
-# Portfolio Coach (v0)
+# Benchdog Works (v0.9)
 
 A small web app that helps someone build a portfolio site
 without writing code, and without any AI built into the app.
@@ -204,7 +204,7 @@ The simplest thing that works, with no server:
 anyone using that browser profile or by a malicious extension. Scope it to one repo and give it
 an expiry.
 
-The app writes `portfolio-coach.json` into the site repo. It lists the files the app generated,
+The app writes `benchdog-works.json` into the site repo. It lists the files the app generated,
 so the next publish can remove pages you deleted. The app never deletes files it did not write.
 
 **Later:** replace the pasted token with GitHub's OAuth device flow or a GitHub App, so
@@ -280,9 +280,9 @@ these fields existed still load. The Notion spec has not been updated with these
   (the review list shows both versions, so you can spot it).
 - Text style is limited to the heading level (H2 to H4) and three body styles. There is no per-word styling, and the page headline and the intro under it are not styleable.
 - In-place preview editing covers text, and images (upload, caption, alt text, outline, remove). Removing is also offered for text blocks; their text is edited by clicking it. Blocks still cannot be added back or reordered.
-- No import of an existing site or of `portfolio-coach.json` back into the app, so work lives
+- No import of an existing site or of `benchdog-works.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
-  in `portfolio-coach.json`).
+  in `benchdog-works.json`).
 - Images are used as uploaded (no resizing or compression yet). Keep them under ~1 MB each.
 - The contact "resume / capability sheet" question takes a link, not a file upload.
 - No automatic link check of published pages; the 404 page links home using the site address.

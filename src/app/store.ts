@@ -2,11 +2,11 @@
 // image files in IndexedDB (they are too big for localStorage).
 import type { ImageFile, SiteProject } from '../core/types.ts';
 
-const PROJECT_KEY = 'portfolio-coach.project.v1';
-const TOKEN_KEY = 'portfolio-coach.github-token';
-const PUBLISH_KEY = 'portfolio-coach.publish-target';
-const GEMINI_KEY = 'portfolio-coach.gemini-key';
-const OLLAMA_KEY = 'portfolio-coach.ollama';
+const PROJECT_KEY = 'benchdog-works.project.v1';
+const TOKEN_KEY = 'benchdog-works.github-token';
+const PUBLISH_KEY = 'benchdog-works.publish-target';
+const GEMINI_KEY = 'benchdog-works.gemini-key';
+const OLLAMA_KEY = 'benchdog-works.ollama';
 
 export function loadProject(): SiteProject | null {
   try {
@@ -64,7 +64,7 @@ export const publishTargetStore = {
 };
 
 // ---- images (IndexedDB) ----
-const DB = 'portfolio-coach';
+const DB = 'benchdog-works';
 const STORE = 'images';
 function db(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -94,7 +94,7 @@ export const imageDb = {
   },
 };
 
-const DRAWER_KEY = 'portfolio-coach.drawer-open';
+const DRAWER_KEY = 'benchdog-works.drawer-open';
 /** Whether the "Pages & controls" drawer is open. Open the first time, then as the person left it. */
 export const drawerStore = {
   get: (): boolean => {

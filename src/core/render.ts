@@ -17,7 +17,7 @@ export const BOOTSTRAP_JS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/j
 export const BOOTSTRAP_JS_SRI = 'sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz';
 /** Lets the site be browsed straight from an unzipped folder: folder links get index.html added. */
 const FILE_LINK_SHIM = `<script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>`;
-export const MANIFEST_PATH = 'portfolio-coach.json';
+export const MANIFEST_PATH = 'benchdog-works.json';
 
 export interface RenderOptions {
   /** Inline the CSS instead of linking assets/site.css (used for the in-app preview). */
@@ -26,9 +26,6 @@ export interface RenderOptions {
   imageUrl?: (key: string) => string | undefined;
   /** In-app preview only: adds data attributes, width bar and editing styles. Never used for the built site. */
   editable?: boolean;
-  /** Preview only: short guidance shown above the blocks while the page has no sections.
-      Never rendered in the built site (which never passes it, and is not editable). */
-  instructions?: string;
 }
 
 interface Ctx {
@@ -142,7 +139,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:type" content="website">${canonical}
-  <meta name="generator" content="Portfolio Coach v0">
+  <meta name="generator" content="Benchdog Works v0.9">
   <link href="${BOOTSTRAP_CSS}" rel="stylesheet" integrity="${BOOTSTRAP_CSS_SRI}" crossorigin="anonymous">
   ${css}
 </head>
@@ -154,7 +151,7 @@ ${main}
   <footer class="site-footer py-4 mt-5">
     <div class="container d-flex flex-wrap justify-content-between gap-2 small">
       <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${esc(ctx.ownerName)}</span>
-      <span>Built with Portfolio Coach</span>
+      <span>Built with Benchdog Works</span>
     </div>
   </footer>
   <script src="${BOOTSTRAP_JS}" integrity="${BOOTSTRAP_JS_SRI}" crossorigin="anonymous"></script>
@@ -437,11 +434,7 @@ function contactDetails(draft: PageDraft | undefined): string {
 export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
   const ctx = ctxFor(project, images, opts);
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
-  // Preview only, and only while the page has no sections: guidance for an unedited page.
-  // It never reaches the built site (which is not editable and never passes instructions).
-  const instructions = ctx.opts.editable && opts.instructions && page.sections.length === 0
-    ? `    <div class="pc-instructions" contenteditable="false"><p>${esc(opts.instructions)}</p></div>\n` : '';
-  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${instructions}${blocksHtml(ctx, page, prefix)}\n`;
+  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';
@@ -525,7 +518,7 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
   files.push({ path: '.nojekyll', content: '' });
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const manifest = {
-    generator: 'portfolio-coach',
+    generator: 'benchdog-works',
     version: 1,
     files: [...files.map((f) => f.path), MANIFEST_PATH].sort(),
     project,

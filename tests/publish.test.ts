@@ -24,7 +24,7 @@ function fakeGitHub(opts: { empty?: boolean; manifest?: string[]; pages?: boolea
       return hasCommit ? json(200, { object: { sha: 'parent1' } }) : json(409, { message: 'Git Repository is empty.' });
     if (method === 'PUT' && path === `${r}/contents/.nojekyll`) { hasCommit = true; return json(201, {}); }
     if (method === 'GET' && path === `${r}/git/commits/parent1`) return json(200, { tree: { sha: 'tree0' } });
-    if (method === 'GET' && path.startsWith(`${r}/contents/portfolio-coach.json`))
+    if (method === 'GET' && path.startsWith(`${r}/contents/benchdog-works.json`))
       return opts.manifest ? json(200, { content: toBase64(utf8(JSON.stringify({ files: opts.manifest }))) }) : json(404, {});
     if (method === 'POST' && path === `${r}/git/blobs`) return json(201, { sha: `blob${++blobN}` });
     if (method === 'POST' && path === `${r}/git/trees`) return json(201, { sha: 'tree1' });
@@ -40,7 +40,7 @@ function fakeGitHub(opts: { empty?: boolean; manifest?: string[]; pages?: boolea
 const files = [
   { path: 'index.html', content: '<h1>Hi</h1>' },
   { path: 'images/x/hero.jpg', content: new Uint8Array([1, 2, 3]) },
-  { path: 'portfolio-coach.json', content: '{"files":["index.html","images/x/hero.jpg","portfolio-coach.json"]}' },
+  { path: 'benchdog-works.json', content: '{"files":["index.html","images/x/hero.jpg","benchdog-works.json"]}' },
 ];
 const base = { token: 'github_pat_test', owner: 'jane', repo: 'jane.github.io', files };
 
@@ -63,7 +63,7 @@ describe('publishToGitHub', () => {
   });
 
   it('removes only files this app wrote before and no longer writes', async () => {
-    const gh = fakeGitHub({ manifest: ['index.html', 'work/old/index.html', 'portfolio-coach.json'] });
+    const gh = fakeGitHub({ manifest: ['index.html', 'work/old/index.html', 'benchdog-works.json'] });
     const r = await publishToGitHub({ ...base, fetchImpl: gh.fetchImpl });
     expect(r.removed).toEqual(['work/old/index.html']);
     const tree = gh.calls.find((c) => c.path.endsWith('/git/trees'))!.body.tree;

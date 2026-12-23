@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftModeOf, effectiveDraftMode, hasSiteWork, isDraftMode, isServedLocally, nerdUnavailable } from '../src/core/draft-mode.ts';
+import { draftModeOf, effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../src/core/draft-mode.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import type { SiteProject } from '../src/core/types.ts';
 
@@ -11,18 +11,17 @@ const project = (over: Partial<SiteProject> = {}): SiteProject => ({
 });
 
 describe('draftModeOf', () => {
-  it('owes the first-run choice on a fresh site', () => {
-    expect(draftModeOf(project())).toBeUndefined();
-    expect(hasSiteWork(project())).toBe(false);
+  it('defaults a fresh site to Copypasta, so the card starts closed', () => {
+    expect(draftModeOf(project())).toBe('paste');
   });
 
-  it('treats blank answers as no work yet', () => {
+  it('defaults blank answers to Copypasta too', () => {
     const p = project();
     p.pages[0].answers = { name: '  ', steering: '' };
-    expect(draftModeOf(p)).toBeUndefined();
+    expect(draftModeOf(p)).toBe('paste');
   });
 
-  it('defaults an existing site with answers to paste, skipping the gate', () => {
+  it('defaults an existing site with answers to paste', () => {
     const p = project();
     p.pages[0].answers = { name: 'Dana Reyes' };
     expect(draftModeOf(p)).toBe('paste');
@@ -53,18 +52,18 @@ describe('draftModeOf', () => {
 });
 
 describe('draft mode migration', () => {
-  it('keeps a known mode and drops an unknown one', () => {
+  it('keeps a known mode and defaults an unknown one to Copypasta', () => {
     const known = project();
     known.settings.draftMode = 'manual';
     expect(migrateProject(known).settings.draftMode).toBe('manual');
 
     const unknown = project();
     (unknown.settings as { draftMode?: string }).draftMode = 'smart';
-    expect(migrateProject(unknown).settings.draftMode).toBeUndefined();
+    expect(migrateProject(unknown).settings.draftMode).toBe('paste');
   });
 
-  it('leaves an absent mode absent so the gate logic decides', () => {
-    expect(migrateProject(project()).settings.draftMode).toBeUndefined();
+  it('defaults an absent mode to Copypasta', () => {
+    expect(migrateProject(project()).settings.draftMode).toBe('paste');
   });
 
   it('isDraftMode knows the four modes that work today', () => {
@@ -126,6 +125,40 @@ describe('effectiveDraftMode', () => {
       expect(effectiveDraftMode(p, true)).toBe(mode);
       expect(nerdUnavailable(p, false)).toBe(false);
     }
-    expect(effectiveDraftMode(project(), false)).toBeUndefined();
+    expect(effectiveDraftMode(project(), false)).toBe('paste');
+  });
+});
+
+describe('empty state', () => {
+  it('counts a page as not started only with no copy and no answers', () => {
+    expect(pageNotStarted({ answers: {} })).toBe(true);
+    expect(pageNotStarted({ answers: { name: '  ' } })).toBe(true);
+    expect(pageNotStarted({ answers: { name: 'Dana' } })).toBe(false);
+    expect(pageNotStarted({ content: {}, answers: {} })).toBe(false);
+  });
+
+  it('names the current mode and the other ways to start', () => {
+    expect(emptyStateText('paste').lead).toContain('You are in Copypasta mode. Answer the questions in the panel on the left and use AI to write a draft of this page.');
+    expect(emptyStateText('paste').also).toEqual([
+      'Choose Got it below, then write it myself in this preview pane',
+      'Choose Change in the panel on the left to connect to Gemini with an API key, or to switch to Animal mode and write every page myself',
+    ]);
+    expect(emptyStateText('api').lead).toContain('Robot mode');
+    expect(emptyStateText('api').lead).toContain('panel on the left');
+    expect(emptyStateText('api').lead).toContain('Gemini will write a draft');
+    expect(emptyStateText('api').also).toContain('Choose Change in the panel on the left to switch how you draft text');
+    expect(emptyStateText('local').lead).toContain('Nerd mode');
+    expect(emptyStateText('local').lead).toContain('panel on the left');
+    expect(emptyStateText('local').lead).toContain('answers stay on this computer');
+    expect(emptyStateText('local').also).toContain('Choose Change in the panel on the left to switch how you draft text');
+    expect(emptyStateText('manual').lead).toContain('Animal mode');
+    expect(emptyStateText('manual').lead).toContain('choose Change in the panel on the left');
+    expect(emptyStateText('manual').also).toEqual([
+      'Answer the questions and use AI by copy and paste (Copypasta mode)',
+      'Connect to Gemini with an API key (Robot mode)',
+    ]);
+    for (const mode of ['paste', 'api', 'local', 'manual'] as const) {
+      expect(emptyStateText(mode).also.length).toBeGreaterThan(0);
+    }
   });
 });

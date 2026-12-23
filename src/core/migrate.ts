@@ -3,7 +3,7 @@ import { hasLede, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
 import { isDraftMode } from './draft-mode.ts';
-import { DEFAULT_WORK_TYPE, presentAsOf } from './questions.ts';
+import { presentAsOf } from './questions.ts';
 import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
 import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
@@ -96,14 +96,15 @@ function syncCaseStudyTitle(d: PageDraft, takenSlugs: string[]): void {
 
 export function migrateProject(project: SiteProject): SiteProject {
   const p = structuredClone(project);
-  if (!(p.settings.workType ?? '').trim()) p.settings.workType = DEFAULT_WORK_TYPE;
+  // Kind of work: never prefill. Blank or missing stays blank, and the
+  // prompt flow asks for it as a required question.
   // Present as: keep a real value, drop anything else. Absent stays absent
   // on older saves; presentAsOf reads it as consultant, the old assumption.
   if (p.settings.presentAs !== 'employee' && p.settings.presentAs !== 'consultant' && p.settings.presentAs !== 'either')
     delete p.settings.presentAs;
-  // Draft mode: keep a mode this build knows, drop anything else. Absent
-  // stays absent; draftModeOf decides gate versus paste from the work saved.
-  if (!isDraftMode(p.settings.draftMode)) delete p.settings.draftMode;
+  // Draft mode: keep a mode this build knows. Absent or unknown defaults
+  // to Copypasta, the selection the closed mode card starts with.
+  if (!isDraftMode(p.settings.draftMode)) p.settings.draftMode = 'paste';
   // Site-word overrides: keep a trimmed non-empty string, drop anything else
   // so the derived word shows. Absent stays absent on older saves.
   for (const key of ['ownerName', 'siteName', 'workHeading'] as const) {

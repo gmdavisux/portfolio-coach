@@ -1,8 +1,8 @@
 {
-  "name": "portfolio-coach",
-  "version": "0.1.0",
+  "name": "benchdog-works",
+  "version": "0.9.0",
   "private": true,
-  "description": "Portfolio Coach v0: answer questions, hand a prompt to any AI, paste the reply back, get a static portfolio site.",
+  "description": "Benchdog Works v0.9: answer questions, hand a prompt to any AI, paste the reply back, get a static portfolio site.",
   "type": "module",
   "scripts": {
     "dev": "vite",

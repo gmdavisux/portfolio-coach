@@ -1,14 +1,15 @@
-import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questionsFor, DEFAULT_WORK_TYPE, WORK_TYPE_QUESTION } from '../core/questions.ts';
+import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questionsFor, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback, looksLikeReply } from '../core/extract.ts';
 import { buildSite, cardImageIndex, renderPage } from '../core/render.ts';
 import { makeZip } from '../core/zip.ts';
+import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makeProjectFile, parseProjectFile, withEditableFile, type ImportedProject } from '../core/project-file.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
-import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable } from '../core/draft-mode.ts';
+import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
@@ -25,7 +26,7 @@ import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
   version: 1,
-  settings: { siteUrl: '', workType: DEFAULT_WORK_TYPE },
+  settings: { siteUrl: '', workType: '', draftMode: 'paste' },
   // A new project starts on today's default look, pinned explicitly so a
   // later default change never recolors a site that already exists.
   style: { ...DEFAULT_SITE_STYLE },
@@ -66,16 +67,20 @@ const objectUrls: Record<string, string> = {};
  *  closed once it has copy. A successful check closes it; removing the copy
  *  opens it again. */
 const questionsOpen = new Map<string, boolean>();
+/** Pages whose empty-state message has done its job this session, by
+ *  draft id: a mode was saved while the page was empty. Starting the
+ *  page clears it, so a page emptied again shows the message afresh. */
+const emptyMessageDone = new Set<string>();
 /** The shared work-type setting as it was when a page's answers were unlocked,
  *  so Cancel Edit can put it back. Keyed by draft id, session only. */
 const workTypeAtUnlock = new Map<string, string>();
 /** Present as when a page's answers were unlocked, restored by Cancel Edit. */
 const presentAsAtUnlock = new Map<string, PresentAs | undefined>();
 /** Draft mode card, session only: true while Change has it expanded.
- *  The first-run gate is expanded by definition and ignores this. */
+ *  It starts closed, showing the default Copypasta selection. */
 let draftCardOpen = false;
-/** The radio selected in the expanded card. At the gate this is only a
- *  pending pick until Continue saves it; paste is preselected. */
+/** The radio selected in the expanded card. A pick here is pending until
+ *  Save; Copypasta is the default selection. */
 let pendingDraftMode: DraftMode = 'paste';
 /** Nerd mode needs Ollama on this computer, which a hosted page cannot
  *  reach, so it is offered only when the app is served locally. A saved
@@ -96,6 +101,47 @@ let aiBusyId = '';
 let aiBusySince = 0;
 let aiBusyTimer: ReturnType<typeof setInterval> | undefined;
 const aiFailure: Record<string, string> = {};
+/** Project import, session only: a validated file waiting on the replace
+ *  confirmation, and the plain error from a file that did not validate. */
+let pendingImport: ImportedProject | null = null;
+/** New site confirmation, session only. A custom dialog, not native
+ *  confirm dialogs: Chrome can suppress repeated native dialogs (the
+ *  "prevent additional dialogs" path), which made the confirmation
+ *  flash and vanish with nothing reset. */
+let resetConfirm = false;
+/** Generic in-app confirmation, session only. No native confirm dialogs
+ *  anywhere (Gary's rule, Dec 23): Chrome can suppress them, and they
+ *  cannot follow the dialog standard. The pending action runs only on
+ *  the footer action; Cancel, Escape, the close button, and a mask
+ *  click all leave everything as it was. */
+interface ConfirmRequest {
+  title: string;
+  body: string;
+  actionLabel: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel?: () => void;
+}
+let pendingConfirm: ConfirmRequest | null = null;
+function askConfirm(req: ConfirmRequest): void {
+  pendingConfirm = req;
+  render();
+  app.querySelector<HTMLElement>('[data-testid=confirm-cancel]')?.focus();
+}
+function settleConfirm(ok: boolean): void {
+  const req = pendingConfirm;
+  pendingConfirm = null;
+  if (!req) return;
+  if (ok) req.onConfirm(); else req.onCancel?.();
+}
+let importError = '';
+/** Export as editable: opt-in, session only. When on, downloading the site
+ *  or publishing first asks for a password and includes the encrypted
+ *  project copy. A chosen encrypted file waiting on its password to import. */
+let exportEditable = false;
+let pendingExport: 'zip' | 'publish' | null = null;
+let pendingEncrypted: Uint8Array | null = null;
+let passwordError = '';
 
 const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
 const PHONE_W = 390;
@@ -169,13 +215,17 @@ function ensureContent(d: PageDraft): PortfolioPageV1 {
   return d.content;
 }
 
-/** Guidance shown in the preview while a page has no sections. Preview only, never built. */
-const UNEDITED_INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
+/** Required questions still blank, kind of work first: it gates drafting
+ *  like any required answer, since the prompt leads with it. */
+function missingLabels(d: PageDraft): string[] {
+  const labels = missingRequired(d.pageType, d.answers).map((q) => q.label);
+  return (project.settings.workType ?? '').trim() ? labels : ['What kind of work you do', ...labels];
+}
 
 function status(d: PageDraft): { cls: string; text: string } {
   if (d.content && changedAnswers(d, project).length) return { cls: 'mid', text: 'Answers changed' };
   if (d.content) return { cls: 'done', text: d.manualEdits ? 'Page ready (edited)' : 'Page ready' };
-  if (missingRequired(d.pageType, d.answers).length) return { cls: 'todo', text: 'Answer questions' };
+  if (missingLabels(d).length) return { cls: 'todo', text: 'Answer questions' };
   return { cls: 'mid', text: 'Prompt ready' };
 }
 
@@ -199,7 +249,7 @@ function render(): void {
   drawnKey = key;
   app.innerHTML = `
   <header class="topbar">
-    <div class="brand">Portfolio Coach <span class="tag">v0</span></div>
+    <div class="brand">Benchdog Works <span class="version">v0.9</span></div>
     <div class="top-actions">
       <button data-act="example" class="ghost">Load example</button>
       <button data-act="reset" class="ghost">New site</button>
@@ -229,7 +279,7 @@ function render(): void {
     </aside>
     <main class="stage" data-testid="stage">${d ? stageHtml(d) : ''}</main>
   </div>
-  ${styleDrawer()}`;
+  ${styleDrawer()}${resetModalHtml()}${confirmModalHtml()}`;
   app.classList.toggle('drawer-open', drawerOpen);
   if (keep) {
     const ctl = app.querySelector('.ctl-scroll');
@@ -306,7 +356,7 @@ function controlsHtml(d: PageDraft | undefined): string {
     </div>
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
-  ${connectModalHtml()}`;
+  ${connectModalHtml()}${importModalHtml()}${passwordModalHtml()}`;
 }
 
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
@@ -358,8 +408,8 @@ function stageBar(d: PageDraft | undefined): string {
 }
 
 function stageHtml(d: PageDraft): string {
-  // Even a page with no content yet shows its shell in the preview (header, footer, and
-  // the instructions for getting it written), so the user can start editing it directly.
+  // Even a page with no content yet shows its shell in the preview (header
+  // and footer), so the user can start editing it directly.
   return previewPanel(d);
 }
 
@@ -388,15 +438,14 @@ const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string
 const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
 
 /**
- * The draft mode card at the top of Build, before any questions. Three
- * states: the first-run gate (expanded, Continue required, nothing below),
- * expanded via Change (picking a radio switches and collapses), and the
- * collapsed accordion header reflecting the choice. The choice is
- * site-wide, so this card is identical on every page.
+ * The draft mode card at the top of Build, before any questions. It starts
+ * closed, showing the default Copypasta selection; Change expands it, and
+ * Save switches and collapses it again. The choice is site-wide, so this
+ * card is identical on every page.
  */
 function draftModeCard(): string {
   const chosen = effectiveMode();
-  if (chosen && !draftCardOpen) {
+  if (!draftCardOpen) {
     const o = draftOption(chosen);
     return `<section class="draft-card" data-testid="draft-mode-card">
       <div class="draft-top">
@@ -410,7 +459,6 @@ function draftModeCard(): string {
       </div>
     </section>`;
   }
-  const gate = !chosen;
   const selected = pendingDraftMode;
   return `<section class="draft-card" data-testid="draft-mode-card">
     <div class="draft-top">
@@ -429,7 +477,6 @@ function draftModeCard(): string {
       </label>${chosen === o.id && aiConnected(o.id) ? connectedLine(o.id) : ''}`).join('')}
       </fieldset>
       ${nerdHeldBack() ? `<p class="draft-save-help" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</p>` : ''}
-      ${gate ? '<p class="draft-save-help">Save to continue</p>' : ''}
     </div>
   </section>`;
 }
@@ -475,7 +522,7 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
   const open = questionsShown(d);
   return `
   <section class="step step-questions">
-    <h2 class="acc-head"><span class="num">${num}</span> Questions <span class="acc-status" data-testid="questions-status">${d.content ? 'Completed' : 'To answer'}</span>
+    <h2 class="acc-head"><span class="num">${num}</span> Questions <span class="acc-status" data-testid="questions-status">${d.content && !missingLabels(d).length ? 'Completed' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
     <p class="q-intro">Answer a few questions. The AI uses them to draft this page.</p>
@@ -488,7 +535,7 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
     </div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
-      <span class="qtext">${esc(WORK_TYPE_QUESTION.text)}</span>
+      <span class="qtext">${esc(WORK_TYPE_QUESTION.text)} <span class="req">Required</span></span>
       <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked || disabled ? ' disabled' : ''}>
       <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
     </label>
@@ -538,7 +585,7 @@ function robotSetupBody(): string {
     <label class="q"><span class="qtext">Gemini API key</span>
       <input type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your key"></label>
     <ul class="advice">
-      <li>Your key is stored only in this browser and sent only to Google. Portfolio Coach has no server.</li>
+      <li>Your key is stored only in this browser and sent only to Google. Benchdog Works has no server.</li>
       <li>Drafting a page sends your answers to Google Gemini.</li>
       <li>The free tier costs nothing and needs no card. On the free tier, Google may use what you send to improve its products.</li>
       <li>You can disconnect and erase the key at any time. Your pages stay.</li>
@@ -592,8 +639,71 @@ function connectModalHtml(): string {
   </div></div>`;
 }
 
+/** Open-project-file button plus its hidden file picker, in Publish Site. */
+function projectFileOpenHtml(): string {
+  return `<div class="row"><button type="button" class="ghost small" data-act="project-open" data-testid="project-open">Open project file</button>
+    <input type="file" accept=".zip,.pce,application/zip" data-project-file data-testid="project-file-input" hidden></div>
+    ${importError ? `<div class="errors" data-testid="project-import-error">${esc(importError)}</div>` : ''}`;
+}
+
+function passwordModalHtml(): string {
+  if (!pendingExport && !pendingEncrypted) return '';
+  const setting = !!pendingExport;
+  const title = setting ? 'Set a password for the editable copy' : 'Password for this project file';
+  const body = setting
+    ? `<p>Export as editable includes an encrypted copy of your project with the site, so you can reopen and edit it later. It requires a password.</p>
+    <p><strong>If you lose this password, this file cannot be opened. There is no reset.</strong> Use a long passphrase, especially if the site will be public: anyone can download the file and guess at it.</p>
+    <label class="q"><span class="qtext">Password</span><input type="password" name="password" data-testid="editable-password" autocomplete="new-password"></label>
+    <label class="q"><span class="qtext">Password again</span><input type="password" name="password-confirm" data-testid="editable-password-again" autocomplete="new-password"></label>`
+    : `<p>This project file is encrypted. Enter its password to open it.</p>
+    <label class="q"><span class="qtext">Password</span><input type="password" name="password" data-testid="editable-password" autocomplete="current-password"></label>`;
+  // A real form with a username field, so password managers (Apple
+  // Passwords, Chrome, 1Password) can offer to save and fill this password.
+  return `<div class="pcm-backdrop"><div class="pcm" role="dialog" aria-modal="true" aria-label="${title}" data-testid="password-modal">
+    <form class="password-form" data-password-form method="post" action="">
+    <div class="dlg-head"><h2>${title}</h2><button type="button" class="ghost" data-act="password-cancel" aria-label="Close">×</button></div>
+    <div class="dlg-body"><label class="visually-hidden">Project file<input type="text" name="username" autocomplete="username" value="Benchdog Works project file" readonly tabindex="-1"></label>${body}${passwordError ? `<div class="errors" data-testid="password-error">${esc(passwordError)}</div>` : ''}</div>
+    <div class="dlg-foot"><button type="button" class="ghost" data-act="password-cancel" data-testid="password-cancel">Cancel</button>
+    <button type="submit" data-act="password-confirm" data-testid="password-confirm">${setting ? 'Encrypt and continue' : 'Open'}</button></div>
+    </form>
+  </div></div>`;
+}
+
+function importModalHtml(): string {
+  if (!pendingImport) return '';
+  return `<div class="pcm-backdrop"><div class="pcm" role="dialog" aria-modal="true" aria-label="Replace the project in this browser?" data-testid="project-import-modal">
+    <div class="dlg-head"><h2>Replace the project in this browser?</h2></div>
+    <div class="dlg-body"><p>The current project's answers, copy, and edits will be replaced. This cannot be undone.</p></div>
+    <div class="dlg-foot"><button type="button" class="ghost" data-act="project-import-cancel" data-testid="project-import-cancel">Cancel</button>
+    <button type="button" data-act="project-import-replace" data-testid="project-import-replace">Replace</button></div>
+  </div></div>`;
+}
+
+function resetModalHtml(): string {
+  if (!resetConfirm) return '';
+  return `<div class="pcm-backdrop"><div class="pcm" role="dialog" aria-modal="true" aria-label="Start a new site?" data-testid="reset-modal">
+    <div class="dlg-head"><h2>Start a new site?</h2></div>
+    <div class="dlg-body"><p>Delete all answers, pages and images in this browser? This cannot be undone. Download the project file first if you want to keep this site.</p></div>
+    <div class="dlg-foot"><button type="button" class="ghost" data-act="reset-cancel" data-testid="reset-cancel">Cancel</button>
+    <button type="button" class="danger solid" data-act="reset-confirm" data-testid="reset-confirm">Delete and start new</button></div>
+  </div></div>`;
+}
+
+function confirmModalHtml(): string {
+  if (!pendingConfirm) return '';
+  const req = pendingConfirm;
+  return `<div class="pcm-backdrop" data-confirm-backdrop><div class="pcm" role="dialog" aria-modal="true" aria-label="${esc(req.title)}" data-testid="confirm-modal">
+    <div class="dlg-head"><h2>${esc(req.title)}</h2><button type="button" class="ghost" data-act="confirm-cancel" aria-label="Close">×</button></div>
+    <div class="dlg-body"><p>${esc(req.body)}</p></div>
+    <div class="dlg-foot"><button type="button" class="ghost" data-act="confirm-cancel" data-testid="confirm-cancel">Cancel</button>
+    <button type="button"${req.danger ? ' class="danger solid"' : ''} data-act="confirm-ok" data-testid="confirm-ok">${esc(req.actionLabel)}</button></div>
+  </div></div>`;
+}
+
 /** A connected mode finished setup: save the mode, close dialog and card. */
 function finishConnect(mode: DraftMode): void {
+  const d = current();
+  if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
   clearConnections(mode);
   project.settings.draftMode = mode;
   pendingDraftMode = mode;
@@ -601,6 +711,7 @@ function finishConnect(mode: DraftMode): void {
   draftCardOpen = false;
   connectError = '';
   persist();
+  render();
 }
 
 function aiFailureBlock(d: PageDraft): string {
@@ -614,7 +725,7 @@ function aiFailureBlock(d: PageDraft): string {
 
 /** Connected drafting step: one button, same prompt, same checker. */
 function aiDraftStep(d: PageDraft, mode: DraftMode): string {
-  const missing = missingRequired(d.pageType, d.answers);
+  const missing = missingLabels(d);
   const busy = aiBusyId === d.id;
   const res = results[d.id];
   const verb = d.content ? 'Revise the draft' : 'Draft this page';
@@ -623,7 +734,7 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
     <p>${d.content
       ? 'The AI drafts a new version of this page, or catches up with changed answers. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
       : 'The AI writes a draft from your answers. It may still leave open questions, listed below the draft.'}</p>
-    ${missing.length && !d.content ? `<div class="notice">Answer the required questions first: ${missing.map((q) => esc(q.label)).join(', ')}.</div>` : ''}
+    ${missing.length && !d.content ? `<div class="notice">Answer the required questions first: ${missing.map(esc).join(', ')}.</div>` : ''}
     <div class="row"><button type="button" data-act="ai-draft" data-testid="ai-draft"${busy || (missing.length && !d.content) ? ' disabled' : ''}>${busy ? 'Drafting…' : verb}</button>
     ${busy ? '<span aria-live="polite">Working. <span data-ai-elapsed>0:00</span> so far. A local model can take a few minutes.</span>' : ''}</div>
     ${aiFailureBlock(d)}
@@ -635,10 +746,8 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
 
 function buildPanel(d: PageDraft): string {
   const chosen = effectiveMode();
-  // First run: the choice is required before any panel content loads below.
-  if (!chosen) return draftModeCard();
   if (chosen === 'manual') return `${draftModeCard()}${manualPanel()}`;
-  const missing = missingRequired(d.pageType, d.answers);
+  const missing = missingLabels(d);
   const res = results[d.id];
   if (chosen === 'api' || chosen === 'local') {
     if (!aiConnected(chosen)) {
@@ -665,7 +774,7 @@ function buildPanel(d: PageDraft): string {
   ${d.content ? reviseStep(d) : `<section class="step">
     <h2><span class="num">2</span> Copy the prompt to draft this page</h2>
     <p>Paste it into ChatGPT, Claude, Gemini, or any chat AI, and it writes a draft. It may ask up to three clarifying questions first; answer them in that chat.</p>
-    <div data-slot="prompt">${promptBlock(d, missing.map((q) => q.label))}</div>
+    <div data-slot="prompt">${promptBlock(d, missing)}</div>
   </section>`}
 
   <section class="step">
@@ -786,7 +895,33 @@ function aiNotes(d: PageDraft): string {
 
 // ---------- the preview ----------
 function previewPanel(d: PageDraft): string {
-  return `<iframe class="preview ${previewMode}" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>`;
+  return `<div class="preview-shell"><iframe class="preview ${previewMode}" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>${emptyStateMessage(d)}</div>`;
+}
+
+/** The empty-state message over a not-started page: a blurred mask over
+ *  the preview only, naming the current draft mode and pointing at the
+ *  panel. The overlay blocks the preview (no hover, no editing, no
+ *  scroll) until it is dismissed with Got it, an answer is typed, a
+ *  block is added, or a mode is saved. Dismissing is per page for the
+ *  session; a page emptied again, or a new site, shows it afresh. */
+function emptyStateMessage(d: PageDraft): string {
+  if (!pageNotStarted(d)) { emptyMessageDone.delete(d.id); return ''; }
+  if (emptyMessageDone.has(d.id)) return '';
+  const text = emptyStateText(effectiveMode());
+  return `<div class="empty-overlay" data-testid="empty-overlay">
+    <div class="empty-mask" data-testid="empty-mask"></div>
+    <div class="pcm empty-message" role="note" aria-label="How to start this page" data-testid="empty-message">
+      <p>${esc(text.lead)}</p>
+      <ul>${text.also.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <button type="button" class="ghost small empty-dismiss" data-act="empty-dismiss" data-testid="empty-dismiss">Got it</button>
+    </div>
+  </div>`;
+}
+
+/** The page just started, so its empty-state message goes away at once,
+ *  without a re-render that would lose the typist's place. */
+function hideEmptyMessage(): void {
+  app.querySelector('[data-testid=empty-overlay]')?.remove();
 }
 
 function previewHtml(d: PageDraft): string {
@@ -801,7 +936,7 @@ function previewHtml(d: PageDraft): string {
     }
   }
   const page = previewPage(d);
-  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], instructions: page.sections.length ? undefined : UNEDITED_INSTRUCTIONS });
+  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], });
 }
 
 function fitPreview(): void {
@@ -1636,6 +1771,14 @@ function publishPanel(): string {
     <h2>Download the site</h2>
     <p>A zip of plain HTML files. Upload it anywhere, or drag the files into a GitHub repo.</p>
     <button data-act="zip" data-testid="zip">Download site (.zip)</button>
+    <label class="check"><input type="checkbox" data-export-editable data-testid="export-editable" ${exportEditable ? 'checked' : ''}> Export as editable (password required)</label>
+    <p class="qhelp">When on, this download, and publishing below, include an encrypted copy of your project with the site, so you can reopen and edit it later. It is password protected to keep it private: you will set a password each time. The plain project file is never included.</p>
+  </section>
+  <section class="step">
+    <h2>Project file</h2>
+    <p>Your editable project, for backup or moving to another browser. Keep it private: it contains your answers.</p>
+    <div class="row"><button type="button" class="ghost small" data-act="project-download" data-testid="project-download">Download project file</button></div>
+    ${projectFileOpenHtml()}
   </section>
   <section class="step">
     <h2>Publish to GitHub Pages</h2>
@@ -1968,6 +2111,7 @@ app.addEventListener('input', (e) => {
   const form = el.closest('[data-form]');
   if (form && d) {
     d.answers[el.name] = el.value;
+    if (!pageNotStarted(d)) hideEmptyMessage();
     persist();
     refreshPromptAndNav(d);
     // The unedited page's header comes from the answers (projectName), so
@@ -1984,6 +2128,7 @@ app.addEventListener('input', (e) => {
     if (!err) { reloadPreviewSoon(); refreshTitles(d); }
   } else if (el.dataset.setting === 'workType') {
     project.settings.workType = el.value;
+    if (el.value.trim()) hideEmptyMessage();
     persist();
     if (d) refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'siteUrl') {
@@ -1999,7 +2144,7 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.name === 'draft-mode' && isDraftMode(el.value)) {
-    // Pending until Save, at the gate and under Change alike. Choosing a
+    // Pending until Save. Choosing a
     // connected mode that is not set up yet opens its connect dialog right
     // away, over the still-expanded options; the card closes only after a
     // successful connect.
@@ -2013,7 +2158,27 @@ app.addEventListener('change', async (e) => {
     }
     return;
   }
-  if (el.dataset.img && el.files?.[0]) {
+  if (el.dataset.exportEditable !== undefined) {
+    exportEditable = el.checked;
+  } else if (el.dataset.projectFile !== undefined && el.files?.[0]) {
+    try {
+      const bytes = new Uint8Array(await el.files[0].arrayBuffer());
+      if (isEncryptedProjectFile(bytes)) {
+        pendingEncrypted = bytes;
+        passwordError = '';
+        pendingImport = null;
+      } else {
+        pendingImport = parseProjectFile(bytes);
+      }
+      importError = '';
+    } catch (err) {
+      pendingImport = null;
+      importError = (err as Error).message;
+    }
+    el.value = '';
+    renderControls();
+    app.querySelector<HTMLElement>(pendingEncrypted ? '[data-testid=editable-password]' : '[data-testid=project-import-replace]')?.focus();
+  } else if (el.dataset.img && el.files?.[0]) {
     await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
     if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
     render();
@@ -2053,7 +2218,7 @@ function refreshPromptAndNav(d: PageDraft): void {
   const rp = app.querySelector<HTMLTextAreaElement>('#revise-prompt');
   if (rp && d.content) rp.value = buildRevisePrompt(d, project);
   const slot = app.querySelector('[data-slot=prompt]');
-  const missing = missingRequired(d.pageType, d.answers).map((q) => q.label);
+  const missing = missingLabels(d);
   if (slot) {
     const hadPrompt = !!slot.querySelector('textarea');
     if (missing.length || !hadPrompt) slot.innerHTML = promptBlock(d, missing);
@@ -2070,6 +2235,29 @@ function refreshPromptAndNav(d: PageDraft): void {
 }
 
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (pendingExport || pendingEncrypted)) {
+    e.preventDefault();
+    pendingExport = null; pendingEncrypted = null; passwordError = '';
+    renderControls();
+    return;
+  }
+  if (e.key === 'Escape' && pendingConfirm) {
+    e.preventDefault();
+    settleConfirm(false);
+    return;
+  }
+  if (e.key === 'Escape' && resetConfirm) {
+    e.preventDefault();
+    resetConfirm = false;
+    render();
+    return;
+  }
+  if (e.key === 'Escape' && pendingImport) {
+    e.preventDefault();
+    pendingImport = null;
+    renderControls();
+    return;
+  }
   if (e.key === 'Escape' && connectModal) {
     e.preventDefault();
     connectModal = null;
@@ -2210,11 +2398,22 @@ function acceptReply(d: PageDraft, reply: string): boolean {
     };
     if (d.content && d.manualEdits && !d.editedFields) {
       // Saved before edits were tracked field by field: we cannot merge, so ask before replacing.
-      if (!confirm('This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths). Replace anyway?')) {
-        results[d.id] = { errors: [], warnings: [], kept: true };
-      } else {
-        d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
-      }
+      // The reply is usable either way; the choice settles asynchronously.
+      const page = r.page;
+      pendingConfirm = {
+        title: 'Replace your hand edits?',
+        body: 'This page has edits you made by hand. Replacing it with this reply will overwrite them (text and widths).',
+        actionLabel: 'Replace anyway',
+        danger: true,
+        onConfirm: () => {
+          d.content = page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+          persist(); render();
+        },
+        onCancel: () => {
+          results[d.id] = { errors: [], warnings: [], kept: true };
+          persist(); render();
+        },
+      };
     } else if (d.content) {
       const m = mergeRevision(d.content, r.page, d.editedFields ?? []);
       d.content = m.page;
@@ -2231,6 +2430,7 @@ function acceptReply(d: PageDraft, reply: string): boolean {
   }
   persist();
   render();
+  if (pendingConfirm) app.querySelector<HTMLElement>('[data-testid=confirm-cancel]')?.focus();
   return r.ok;
 }
 
@@ -2265,7 +2465,37 @@ async function runAiDraft(d: PageDraft): Promise<void> {
   }
 }
 
+app.addEventListener('submit', (e) => {
+  const form = (e.target as HTMLElement).closest('[data-password-form]');
+  if (!form) return;
+  e.preventDefault();
+  // A click on the submit button already ran the confirm handler; Enter in
+  // a field reaches here alone, so forward it to that button.
+  if (!(e as SubmitEvent).submitter) form.querySelector<HTMLElement>('[data-testid=password-confirm]')?.click();
+});
+
+function loadExample(): void {
+styleOpen = false;
+questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
+project = migrateProject(exampleProject());
+const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
+cs.rawReply = EXAMPLE_REPLIES.caseStudy;
+images = {};
+for (const k of Object.keys(results)) delete results[k];
+for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
+persist();
+view = cs.id;
+mode = 'build';
+render();
+// IndexedDB cleanup must never block the visible change: in Safari a
+// blocked clear would leave the old site on screen and in storage.
+void imageDb.clear().catch(() => {});
+
+}
+
 app.addEventListener('click', async (e) => {
+  // A click on the confirmation mask itself (not the dialog) cancels.
+  if ((e.target as HTMLElement).hasAttribute?.('data-confirm-backdrop')) { settleConfirm(false); return; }
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
   closeInsertMenus();
   if (openFontPicker && !(e.target as HTMLElement).closest('[data-font-picker]')) closeFontPicker();
@@ -2360,28 +2590,41 @@ app.addEventListener('click', async (e) => {
   }
   switch (el.dataset.act) {
     case 'example': {
-      if (!confirm('Replace everything with the example (fictional consultant Dana Reyes)?')) return;
-      styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
-      project = migrateProject(exampleProject());
-      const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
-      cs.rawReply = EXAMPLE_REPLIES.caseStudy;
-      images = {};
-      for (const k of Object.keys(results)) delete results[k];
-      for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
-      persist();
-      view = cs.id;
-      mode = 'build';
-      render();
-      // IndexedDB cleanup must never block the visible change: in Safari a
-      // blocked clear would leave the old site on screen and in storage.
-      void imageDb.clear().catch(() => {});
+      askConfirm({
+        title: 'Load the example?',
+        body: 'Replace everything with the example (fictional consultant Dana Reyes)? Your current answers, pages and images in this browser will be replaced.',
+        actionLabel: 'Replace with example',
+        danger: true,
+        onConfirm: () => { loadExample(); },
+        onCancel: () => { render(); },
+      });
       break;
     }
+    case 'confirm-cancel':
+      settleConfirm(false);
+      break;
+    case 'confirm-ok':
+      settleConfirm(true);
+      break;
     case 'reset':
-      if (!confirm('Delete all answers, pages and images in this browser?')) return;
+      resetConfirm = true;
+      render();
+      app.querySelector<HTMLElement>('[data-testid=reset-cancel]')?.focus();
+      break;
+    case 'reset-cancel':
+      resetConfirm = false;
+      render();
+      break;
+    case 'empty-dismiss': {
+      const cur = current();
+      if (cur) emptyMessageDone.add(cur.id);
+      hideEmptyMessage();
+      break;
+    }
+    case 'reset-confirm':
+      resetConfirm = false;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
       project = blank();
       images = {};
       for (const k of Object.keys(results)) delete results[k];
@@ -2409,23 +2652,45 @@ app.addEventListener('click', async (e) => {
       render();
       break;
     }
-    case 'start-over':
-      if (!d?.content || !confirm("Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.")) return;
-      d.content = undefined; d.manualEdits = false; d.editedFields = undefined; d.conflicts = undefined; d.removed = undefined;
-      d.acceptedAnswers = undefined; d.acceptedPresentAs = undefined; d.answersUnlocked = undefined; d.notesReviewed = undefined; delete results[d.id];
-      questionsOpen.set(d.id, true); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
-      mode = 'build'; persist(); render();
+    case 'start-over': {
+      if (!d?.content) return;
+      const page = d;
+      askConfirm({
+        title: 'Start this page over?',
+        body: 'Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.',
+        actionLabel: 'Start over',
+        danger: true,
+        onConfirm: () => {
+          page.content = undefined; page.manualEdits = false; page.editedFields = undefined; page.conflicts = undefined; page.removed = undefined;
+          page.acceptedAnswers = undefined; page.acceptedPresentAs = undefined; page.answersUnlocked = undefined; page.notesReviewed = undefined; delete results[page.id];
+          questionsOpen.set(page.id, true); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
+          mode = 'build'; persist(); render();
+        },
+        onCancel: () => { render(); },
+      });
       break;
-    case 'remove-case':
-      if (!d || !confirm(`Remove "${pageName(d)}"? Its answers and copy will be deleted.`)) return;
-      questionsOpen.delete(d.id); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
-      project.pages = project.pages.filter((p) => p.id !== d.id);
-      for (const k of Object.keys(images)) if (k.startsWith(`${d.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
-      persist();
-      view = project.pages[0].id;
-      mode = 'build';
-      render();
+    }
+    case 'remove-case': {
+      if (!d) return;
+      const page = d;
+      askConfirm({
+        title: `Remove "${pageName(page)}"?`,
+        body: 'Its answers and copy will be deleted. This cannot be undone.',
+        actionLabel: 'Remove',
+        danger: true,
+        onConfirm: () => {
+          questionsOpen.delete(page.id); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
+          project.pages = project.pages.filter((p) => p.id !== page.id);
+          for (const k of Object.keys(images)) if (k.startsWith(`${page.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
+          persist();
+          view = project.pages[0].id;
+          mode = 'build';
+          render();
+        },
+        onCancel: () => { render(); },
+      });
       break;
+    }
     case 'draft-save':
       if (nerdHeldBack() && pendingDraftMode === 'paste') {
         // Copypasta is only the hosted fallback; saving it here would
@@ -2444,15 +2709,16 @@ app.addEventListener('click', async (e) => {
         break;
       }
       if (pendingDraftMode !== effectiveMode()) clearConnections();
+      if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
       project.settings.draftMode = pendingDraftMode;
       draftCardOpen = false;
       connectError = '';
       persist();
-      renderControls();
+      render();
       app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
       break;
     case 'draft-change':
-      pendingDraftMode = effectiveMode() ?? pendingDraftMode;
+      pendingDraftMode = effectiveMode();
       draftCardOpen = true;
       renderControls();
       app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
@@ -2510,12 +2776,13 @@ app.addEventListener('click', async (e) => {
       if (d) await runAiDraft(d);
       break;
     case 'fallback-paste':
+      if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
       clearConnections();
       project.settings.draftMode = 'paste';
       pendingDraftMode = 'paste';
       draftCardOpen = false;
       persist();
-      renderControls();
+      render();
       break;
     case 'present-as': {
       const v = el.dataset.value as PresentAs;
@@ -2596,6 +2863,7 @@ app.addEventListener('click', async (e) => {
       break;
     }
     case 'zip': {
+      if (exportEditable) { pendingExport = 'zip'; passwordError = ''; renderControls(); app.querySelector<HTMLElement>('[data-testid=editable-password]')?.focus(); break; }
       ensureSiteUrl();
       const { files } = buildSite(project, imagesBySlug());
       const blob = new Blob([makeZip(files, 'site') as BlobPart], { type: 'application/zip' });
@@ -2606,6 +2874,96 @@ app.addEventListener('click', async (e) => {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      break;
+    }
+    case 'project-download': {
+      if (app.querySelector('[data-pub=owner]')) savePublishFields();
+      const blob = new Blob([makeProjectFile(project, images, publishTargetStore.get()) as BlobPart], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'benchdog-works-project.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      break;
+    }
+    case 'project-open':
+      app.querySelector<HTMLInputElement>('[data-project-file]')?.click();
+      break;
+    case 'project-import-cancel':
+      pendingImport = null;
+      renderControls();
+      break;
+    case 'project-import-replace': {
+      if (!pendingImport) break;
+      const incoming = pendingImport;
+      pendingImport = null;
+      importError = '';
+      styleOpen = false;
+      connectModal = null;
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear();
+      draftCardOpen = false;
+      project = incoming.project;
+      pendingDraftMode = effectiveMode();
+      images = incoming.images;
+      for (const k of Object.keys(results)) delete results[k];
+      for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
+      publishTargetStore.set(incoming.publishTarget);
+      persist();
+      view = project.pages[0].id;
+      mode = 'build';
+      render();
+      // Swap the stored images in the background, like the other resets:
+      // a blocked IndexedDB must never leave the old project on screen.
+      void (async () => {
+        await imageDb.clear();
+        for (const [k, f] of Object.entries(incoming.images)) await imageDb.put(k, f);
+      })().catch(() => {});
+      break;
+    }
+    case 'password-cancel':
+      pendingExport = null; pendingEncrypted = null; passwordError = '';
+      renderControls();
+      break;
+    case 'password-confirm': {
+      const pw = app.querySelector<HTMLInputElement>('[data-testid=editable-password]')?.value ?? '';
+      if (pendingEncrypted) {
+        try {
+          pendingImport = parseProjectFile(await decryptProjectFile(pendingEncrypted, pw));
+          pendingEncrypted = null; passwordError = ''; importError = '';
+          renderControls();
+          app.querySelector<HTMLElement>('[data-testid=project-import-replace]')?.focus();
+        } catch (err) {
+          passwordError = (err as Error).message;
+          renderControls();
+          app.querySelector<HTMLElement>('[data-testid=editable-password]')?.focus();
+        }
+        break;
+      }
+      if (!pendingExport) break;
+      const again = app.querySelector<HTMLInputElement>('[data-testid=editable-password-again]')?.value ?? '';
+      if (!pw) { passwordError = 'Enter a password. Export as editable requires one.'; renderControls(); break; }
+      if (pw !== again) { passwordError = 'The two passwords do not match.'; renderControls(); break; }
+      const action = pendingExport;
+      pendingExport = null; passwordError = '';
+      if (app.querySelector('[data-pub=owner]')) savePublishFields();
+      ensureSiteUrl();
+      const encrypted = await encryptProjectFile(makeProjectFile(project, images, publishTargetStore.get()), pw);
+      if (action === 'zip') {
+        const files = withEditableFile(buildSite(project, imagesBySlug()).files, encrypted);
+        const blob = new Blob([makeZip(files, 'site') as BlobPart], { type: 'application/zip' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'portfolio-site.zip';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        renderControls();
+      } else {
+        renderControls();
+        const btn = app.querySelector<HTMLButtonElement>('[data-testid=publish]');
+        if (btn) await doPublish(btn, encrypted);
+      }
       break;
     }
     case 'publish':
@@ -2622,14 +2980,19 @@ function ensureSiteUrl(): void {
   }
 }
 
-async function doPublish(btn: HTMLButtonElement): Promise<void> {
+async function doPublish(btn: HTMLButtonElement, encrypted: Uint8Array | null = null): Promise<void> {
   savePublishFields();
+  if (exportEditable && !encrypted) {
+    pendingExport = 'publish'; passwordError = ''; renderControls();
+    app.querySelector<HTMLElement>('[data-testid=editable-password]')?.focus();
+    return;
+  }
   const log = app.querySelector<HTMLElement>('[data-log]')!;
   const t = publishTargetStore.get();
   const token = app.querySelector<HTMLInputElement>('[data-token]')!.value.trim();
   if (!t.owner || !t.repo || !token) { log.textContent = 'Fill in your GitHub username, the repository, and a token.'; return; }
   ensureSiteUrl();
-  const { files } = buildSite(project, imagesBySlug());
+  const files = withEditableFile(buildSite(project, imagesBySlug()).files, encrypted);
   btn.disabled = true;
   log.textContent = '';
   try {

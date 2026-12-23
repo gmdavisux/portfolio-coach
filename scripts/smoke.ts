@@ -52,37 +52,61 @@ try {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  let acceptDialogs = true;
-  const dialogs: string[] = [];
-  page.on('dialog', (d) => { dialogs.push(d.message()); return acceptDialogs ? d.accept() : d.dismiss(); });
+  // No native dialogs anywhere: confirmations are in-app (confirm-modal).
   await page.goto(`http://localhost:${PORT}/`);
-  await page.getByText('Portfolio Coach').first().waitFor();
+  await page.getByText('Benchdog Works').first().waitFor();
   step('app loads');
 
-  // First-run gate: the draft mode choice is required before panel content loads.
+  // No first-run gate: the mode card starts closed with Copypasta selected,
+  // and the empty-state message shows at once, naming that mode.
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
-  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'paste is preselected at the gate');
-  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'the gate button reads Save');
-  assert(await page.getByText('Save to continue').isVisible(), 'the gate shows Save to continue help');
-  assert((await page.getByTestId('questions-body').count()) === 0, 'no questions load below the gate');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the card starts closed showing the Copypasta default');
+  assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
+  assert((await page.getByTestId('draft-save').count()) === 0, 'no Save button while the card is closed');
+  assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
+  assert(await page.getByTestId('empty-message').isVisible(), 'empty page shows the empty-state message at once');
+  assert((await page.getByTestId('empty-message').innerText()).includes('You are in Copypasta mode'), 'message names the default Copypasta mode');
+  assert((await page.getByTestId('empty-message').innerText()).includes('panel on the left'), 'message points at the panel on the left');
+  assert((await page.getByTestId('empty-message').innerText()).includes('Choose Change in the panel on the left to connect to Gemini with an API key'), 'message says connecting Gemini starts with Change in the left panel');
+  assert((await page.getByTestId('empty-message').innerText()).includes('Choose Got it below, then write it myself in this preview pane'), 'message says Got it comes before writing by hand');
+  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=empty-mask]')!).backgroundColor === 'rgba(128, 128, 128, 0.4)'), 'empty mask is 40 percent gray');
+  assert(await page.getByTestId('empty-dismiss').isVisible(), 'empty-state message has a clear Got it dismiss');
+  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=empty-overlay]')!).pointerEvents === 'auto'), 'overlay blocks preview hover and editing');
+  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage]')!).overflow === 'hidden'), 'preview does not scroll while the message is up');
+  // Typing an answer starts the page and the message goes away on its own.
+  await page.locator('[data-form] [name=name]').fill('Dana Reyes');
+  assert((await page.getByTestId('empty-message').count()) === 0, 'typing an answer dismisses the message');
+  await page.getByTestId('draft-change').click();
+  assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
+  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'expanded card button reads Save');
   await page.getByTestId('draft-mode-manual').click();
-  assert((await page.getByTestId('questions-body').count()) === 0, 'picking a radio at the gate only pends until Save');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'picking a radio only pends until Save');
   await page.getByTestId('draft-save').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'the collapsed card reflects Animal mode');
   assert((await page.getByTestId('questions-body').count()) === 0, 'manual mode has no questions');
   assert(await page.getByText('Editing on the right').isVisible(), 'manual mode explains editing on the right');
   assert(await page.getByText('Advice for writing').isVisible(), 'manual mode shows the writing advice open');
+  assert((await page.getByTestId('empty-message').count()) === 0, 'started page shows no message after a mode switch');
+  await page.getByTestId('nav-about').click();
+  assert(await page.getByTestId('empty-message').isVisible(), 'another empty page shows the message');
+  assert((await page.getByTestId('empty-message').innerText()).includes('Animal mode'), 'message names Animal mode');
   await page.getByTestId('draft-change').click();
-  assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
-  assert((await page.getByTestId('draft-save').innerText()) === 'Save', 'expanded card button reads Save');
-  assert((await page.getByText('Save to continue').count()) === 0, 'no Save to continue help when changing later');
   await page.getByTestId('draft-mode-paste').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'picking a radio only pends until Save');
   await page.getByTestId('draft-save').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Save switches mode and collapses the card');
+  assert((await page.getByTestId('empty-message').count()) === 0, 'saving a mode dismisses the message on this page');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
+  await page.getByTestId('nav-contact').click();
+  assert(await page.getByTestId('empty-message').isVisible(), 'a fresh empty page shows the message');
+  assert((await page.getByTestId('empty-message').innerText()).includes('Copypasta mode'), 'message names Copypasta mode');
+  assert(await page.getByTestId('questions-body').isVisible(), 'questions are open beside the message');
+  await page.getByTestId('empty-dismiss').click();
+  assert((await page.getByTestId('empty-message').count()) === 0, 'Got it dismisses the message for this page');
+  assert((await page.getByTestId('work-type').inputValue()) === '', 'kind of work is not prefilled');
+  assert((await page.getByTestId('work-type').getAttribute('placeholder')) === 'designer', 'kind of work shows the designer placeholder');
   assert(!(await page.getByText('Lead with the problem and the result').isVisible()), 'paste mode keeps the writing advice collapsed');
-  step('first-run gate, manual mode, and mode switch work');
+  step('closed Copypasta default, empty message, manual mode, and mode switch work');
 
   const drawerOpen = async () => (await page.getByTestId('drawer-toggle').getAttribute('aria-expanded')) === 'true';
   /** Open the drawer if it is closed. */
@@ -127,7 +151,7 @@ try {
     images: { id: string; alt: string; suggestedShot?: string; outline?: boolean; purpose?: string; handAdded?: boolean; sectionIndex?: number; caption?: string; description?: string }[] };
   /** The saved case study, read from the browser's storage. */
   const saved = (type: PageType = 'caseStudy') => page.evaluate((t) =>
-    JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === t).content, type) as Promise<Stored>;
+    JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === t).content, type) as Promise<Stored>;
 
   async function fill(t: PageType) {
     await page.getByTestId(`nav-${t}`).click();
@@ -162,6 +186,7 @@ try {
       && workKids.indexOf('qhelp') > workKids.indexOf('INPUT');
   }), 'steering question is last with help below it, and the kind-of-work help sits below its field');
   await page.locator('[data-form] [name=steering]').fill('Emphasize the return on investment.');
+  await page.getByTestId('work-type').fill('Industrial design consulting');
   await fill('home');
   await fill('caseStudy');
   const prompt = await page.getByTestId('prompt').inputValue();
@@ -169,7 +194,7 @@ try {
   assert(prompt.includes('Guidance for the AI (emphasize, include, or avoid; do not publish) (optional): Emphasize the return on investment.'), 'build prompt carries the steering note as guidance');
   assert(prompt.includes('Measurable results (optional): Not provided.'), 'prompt marks skipped optional answers');
   assert(prompt.includes('Name: Dana Reyes'), 'prompt picks up the Home answers');
-  assert(prompt.includes('this kind of work: Industrial design consulting'), 'prompt uses the default kind of work');
+  assert(prompt.includes('this kind of work: Industrial design consulting'), 'prompt uses the example kind of work');
   assert(!/\{\{\w+\}\}/.test(prompt), 'prompt has no unfilled placeholders');
   assert(/Layout \(optional\)[\s\S]*columns from 1 to\s+12/.test(prompt) && !prompt.includes('newRow'), 'prompt explains 12-column widths and does not mention newRow');
   assert(prompt.includes('"title" is the page headline only'), 'prompt asks for a headline-only title');
@@ -237,7 +262,7 @@ try {
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
-  assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview');
+  assert(await page.locator('[data-testid=stage] iframe.preview').isVisible(), 'the stage still shows the preview');
   assert((await page.getByTestId('nav-publish').count()) === 0 && (await page.getByTestId('back-to-preview').count()) === 0, 'no Download or publish button or Back button remains');
   await page.getByTestId('nav-home').click();
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
@@ -248,9 +273,11 @@ try {
   await page.getByTestId('nav-caseStudy').click();
   await buildMode();
   assert((await page.locator('.ctl-name').innerText()) === 'Pocket Loop', 'back on Build the heading is the page name');
-  // An unedited page shows its shell in the preview (header, instructions, one insert zone).
+  // An unedited page shows its shell in the preview (header, footer, one
+  // insert zone) and no instruction text on the page itself.
   const preview0 = page.frameLocator('[data-testid=preview]');
-  await preview0.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').waitFor();
+  await preview0.locator('[data-pc-insert]').first().waitFor();
+  assert((await preview0.locator('.pc-instructions').count()) === 0, 'no instruction block on the unedited page');
   // The header follows the project name, which refreshes on a debounce after typing.
   await preview0.getByRole('heading', { level: 1, name: 'Pocket Loop' }).waitFor();
   assert((await preview0.getByRole('heading', { level: 1 }).innerText()) === 'Pocket Loop', 'the unedited page header shows the project name');
@@ -582,22 +609,22 @@ try {
   });
   await cardTitle.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop 2');
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop 2');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop 2');
   // The title change reloads the preview, so re-resolve the card title before editing again.
   const cardTitle2 = frame.locator('.pc-card .card-title').first();
   await cardTitle2.click();
   await cardTitle2.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop: edited in place');
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop: edited in place');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.title === 'Pocket Loop: edited in place');
   const cardText = frame.locator('.pc-card .card-text').first();
   const metaBefore = (await saved()).metaDescription;
   await cardText.click();
   await cardText.press('ControlOrMeta+a');
   await cardText.pressSequentially(`${metaBefore} — revised.`);
-  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === `${before} — revised.`, metaBefore);
+  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === `${before} — revised.`, metaBefore);
   await cardText.press('ControlOrMeta+a');
   await cardText.pressSequentially(metaBefore);
-  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === before, metaBefore);
+  await page.waitForFunction((before) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === before, metaBefore);
   step('the card title and text edit in place on the card');
 
   // Site-wide words, a menu label, and a caption edit in place in the preview.
@@ -635,14 +662,14 @@ try {
   await caption.pressSequentially('A van, packed');
   await caption.press('Enter');
   await page.waitForFunction(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     const cs = p.pages.find((d: { pageType: string }) => d.pageType === 'caseStudy');
     return p.settings.ownerName === 'Dana R.' && p.settings.siteName === 'Reyes Studio'
       && p.settings.workHeading === 'Selected work' && cs.content.navLabel === 'Pocket Loop case'
       && cs.content.images[1].caption === 'A van, packed'
       && cs.editedFields.includes('navLabel') && cs.editedFields.includes('images.van-research.caption');
   });
-  const afterSiteEdits = await page.evaluate(() => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!));
+  const afterSiteEdits = await page.evaluate(() => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!));
   const homeAnswers = afterSiteEdits.pages.find((d: { pageType: string }) => d.pageType === 'home').answers;
   assert(homeAnswers.name === 'Dana Reyes' && homeAnswers.siteName === 'Reyes Product Studio', 'site-word edits leave the answers untouched');
   assert((await page.getByTestId('stale').count()) === 0, 'site-word edits raise no stale revise notice');
@@ -778,7 +805,7 @@ try {
   // The preview never leaves the stage.
   await publishMode();
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
-  assert(await page.locator('[data-testid=stage] > iframe.preview').isVisible(), 'the stage still shows the preview while publishing');
+  assert(await page.locator('[data-testid=stage] iframe.preview').isVisible(), 'the stage still shows the preview while publishing');
   const cdnNote = await page.getByTestId('publish-cdn-note').textContent() ?? '';
   assert(cdnNote.includes('Bootstrap from jsDelivr'), 'publish panel carries the calm CDN note');
   await page.locator('[data-setting=siteUrl]').fill('https://dana-example.github.io');
@@ -982,10 +1009,9 @@ try {
       ?? beforeRevise.sections.find((c) => c.body === s.body);
     if (match?.id) s.id = match.id;
   }
-  const dialogsBefore = dialogs.length;
   await pasteReply('Here you go:\n```portfolio-page\n' + JSON.stringify(aiPage, null, 2) + '\n```');
   await page.getByTestId('ok').waitFor();
-  assert(dialogs.length === dialogsBefore, 'no overwrite warning: the reply is merged instead');
+  assert((await page.getByTestId('confirm-modal').count()) === 0, 'no overwrite warning: the reply is merged instead');
   assert((await page.getByTestId('ok').innerText()).includes('you edited by hand'), 'merge says hand edits were kept');
   await page.getByTestId('conflicts').waitFor();
   await page.screenshot({ path: join(ART, '6-revise-conflicts.png'), fullPage: true });
@@ -1429,7 +1455,7 @@ try {
   await lastZone.locator('[data-pc-insert-btn]').click();
   assert(await lastZone.locator('[data-pc-add="text"]').isVisible(), 'clicking the insert button opens the menu');
   await lastZone.locator('[data-pc-add="text"]').click();
-  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.sections.length === n, sectionsBefore + 1);
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.sections.length === n, sectionsBefore + 1);
   const addedBody = frame.locator(`[data-pc-field="body"][data-pc-section="${sectionsBefore}"]`);
   await addedBody.waitFor();
   // The preview rewires its editable fields on the iframe load event, which
@@ -1455,7 +1481,7 @@ try {
   await lastZone2.locator('[data-pc-add="image"]').click();
   await page.getByTestId('image-panel').waitFor();
   assert((await page.getByTestId('image-panel').innerText()).includes('added-'), 'inserting an image opens its panel for the new image');
-  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.images.length === n, imagesBefore + 1);
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.images.length === n, imagesBefore + 1);
   await frame.locator('.pc-placeholder', { hasText: 'Add a photo' }).waitFor();
   cs = await saved();
   assert(cs.images.length === imagesBefore + 1, 'inserting an image adds a spot');
@@ -1507,22 +1533,25 @@ try {
   assert(ctl.ctlWidth > 100 && ctl.ctlHeight < 45, `the toolbar is a horizontal strip (got ${ctl.ctlWidth}x${ctl.ctlHeight})`);
   step('WYSIWYG: the row gap in the editable preview is the 40px row margin, and the block toolbar sits above its block');
 
-  // A new case study shows its shell with instructions, and a block added there creates it
+  // A new case study shows its shell and the empty-state message, and a
+  // block added through the click-through mask creates it
   await openDrawer();
   await page.getByTestId('add-case').click();
+  assert(await page.getByTestId('empty-message').isVisible(), 'new case study shows the empty-state message');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the message leaves Copypasta mode in place');
   await frame.locator('[data-pc-insert]').first().waitFor();
   assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'New case study', 'a new case study starts with its name in the header');
-  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').count()) === 1, 'the unedited page shows the instructions');
+  assert((await frame.locator('.pc-instructions').count()) === 0, 'the unedited page has no instruction block');
   assert((await frame.locator('[data-pc-insert]').count()) === 1, 'an unedited page has one insert zone');
   const addFactBtn = frame.locator('[data-pc-add-fact]');
   assert((await addFactBtn.count()) === 1, 'an unedited page offers Add Fact in the header');
   assert(await addFactBtn.isHidden(), 'Add Fact is hidden at rest, so the preview matches the published page');
   await frame.locator('.pc-head').hover();
   assert(await addFactBtn.isVisible(), 'hovering the header reveals Add Fact on a page with no facts yet');
-  await frame.locator('.pc-instructions').hover();
+  await frame.locator('.pc-content').hover();
   assert(await addFactBtn.isHidden(), 'Add Fact hides again when the mouse leaves the header');
   const newDraft = await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);
   }) as { pageType: string; content?: unknown } | undefined;
   assert(newDraft !== undefined, 'the new case study has no content yet');
@@ -1531,10 +1560,10 @@ try {
   await blankZone.locator('[data-pc-insert-btn]').click();
   await blankZone.locator('[data-pc-add="text"]').click();
   await page.waitForFunction(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled')?.content?.sections?.length === 1;
   });
-  assert((await frame.getByText('Answer the questions in the sidebar and the AI will write a draft of this page.').count()) === 0, 'the instructions are gone once the page has content');
+  assert((await page.getByTestId('empty-message').count()) === 0, 'the message is gone once the page has content');
   const blankBody = frame.locator('[data-pc-field="body"][data-pc-section="0"]');
   await blankBody.waitFor();
   await page.waitForFunction((sel) => {
@@ -1545,12 +1574,12 @@ try {
   await blankBody.fill('My first block, written by hand.');
   await blankBody.blur();
   const blankSaved = await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled').content;
   }) as Stored;
   assert(blankSaved.sections[0].body === 'My first block, written by hand.', 'the new page keeps the typed block');
   assert(blankSaved.title === 'New case study', 'the new page keeps its name as the title');
-  step('a new case study starts with instructions, and a block added by hand creates and saves it');
+  step('a new case study starts with the empty message, and a block added by hand creates and saves it');
 
   // Setting a title on the new page renames it in the menu and the address too,
   // while both are still at their placeholder ("New case study" / "untitled").
@@ -1558,7 +1587,7 @@ try {
   await newTitle.fill('Acme Redesign');
   await newTitle.press('Enter');
   await page.waitForFunction(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     const c = p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'acme-redesign')?.content;
     return !!c && c.title === 'Acme Redesign' && c.navLabel === 'Acme Redesign';
   });
@@ -1573,14 +1602,18 @@ try {
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study is at the bottom of Page settings');
   await page.getByTestId('remove-case').click();
+  assert(await page.getByTestId('confirm-modal').isVisible(), 'Remove opens the in-app confirmation');
+  assert((await page.getByTestId('confirm-modal').innerText()).includes('Its answers and copy will be deleted'), 'Remove confirmation names the loss');
+  await page.getByTestId('confirm-ok').click();
   await page.waitForFunction(() => !document.querySelector('[data-testid=drawer]')!.textContent!.includes('Acme Redesign'));
   assert((await page.locator('.ctl-name').innerText()) === 'Home', 'removing the case study lands back on the first page');
   await page.getByTestId('add-case').click();
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'an unbuilt case study can be removed from Page settings');
   await page.getByTestId('remove-case').click();
+  await page.getByTestId('confirm-ok').click();
   await page.waitForFunction(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 1;
   });
   step('Remove this case study works from Page settings, built or not');
@@ -1595,25 +1628,27 @@ try {
   assert((await page.getByTestId('start-over').innerText()) === 'Start this page over', 'the Page settings button reads Start this page over');
   assert((await page.getByTestId('remove-case').count()) === 0, 'no Remove this case study on Home');
   assert((await page.getByTestId('controls').innerText()).includes("Removes this page's copy and your edits. Your answers stay."), 'Start this page over help line names what goes and what stays');
-  acceptDialogs = false;
   await page.getByTestId('start-over').click();
-  assert(dialogs.at(-1) === "Start this page over? Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.", 'Start this page over confirmation names the loss');
+  assert(await page.getByTestId('confirm-modal').isVisible(), 'Start this page over opens the in-app confirmation');
+  assert((await page.getByTestId('confirm-modal').innerText()).includes('Its copy, hand-added blocks, placed images, and your edits on this page will be removed. Your answers stay.'), 'Start this page over confirmation names the loss');
+  await page.keyboard.press('Escape');
+  assert((await page.getByTestId('confirm-modal').count()) === 0, 'Escape cancels the confirmation');
   assert(await page.getByTestId('start-over').isVisible(), 'dismissing Start this page over keeps the page built');
-  acceptDialogs = true;
   await page.getByTestId('start-over').click();
+  await page.getByTestId('confirm-ok').click();
   await page.getByTestId('questions-status').waitFor();
   assert(await page.getByTestId('mode-build').getAttribute('aria-pressed') === 'true', 'Start this page over lands in Build');
   assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions read TO ANSWER after Start this page over');
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions are expanded after Start this page over');
   assert((await page.locator('[data-form] [name=name]').inputValue()) === EXAMPLE_ANSWERS.home.name, 'answers survive Start this page over');
   assert(await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     const home = p.pages.find((x: { pageType: string }) => x.pageType === 'home');
     return !home.content && !home.acceptedAnswers && !!home.answers.name;
   }), 'saved Home has no copy or accepted answers, answers intact');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
-    return f?.contentDocument?.body?.textContent?.includes('Answer the questions in the sidebar');
+    return !!f?.contentDocument?.querySelector('[data-pc-insert]');
   });
   step('Start this page over in Page settings clears the copy, keeps the answers');
   // New site (top bar) regression: with a built case study still on the
@@ -1625,8 +1660,16 @@ try {
   });
   assert((await page.locator('[data-act="reset"]').innerText()) === 'New site', 'the top bar button reads New site');
   await page.locator('[data-act="reset"]').click();
-  assert(dialogs.at(-1) === 'Delete all answers, pages and images in this browser?', 'New site confirmation names the loss');
-  await page.getByTestId('draft-save').waitFor();
+  assert(await page.getByTestId('reset-modal').isVisible(), 'New site opens the in-app confirmation, not a native dialog');
+  assert((await page.getByTestId('reset-modal').innerText()).includes('Delete all answers, pages and images in this browser?'), 'New site confirmation names the loss');
+  await page.getByTestId('reset-cancel').click();
+  assert((await page.getByTestId('reset-modal').count()) === 0, 'Cancel closes the New site confirmation');
+  await page.locator('[data-act="reset"]').click();
+  await page.getByTestId('reset-confirm').click();
+  await page.getByTestId('empty-message').waitFor();
+  assert((await page.getByTestId('empty-message').innerText()).includes('Copypasta mode'), 'New site shows the empty message at once, naming Copypasta');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
+  assert((await page.getByTestId('draft-save').count()) === 0, 'New site has no gate Save button');
   assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1634,12 +1677,13 @@ try {
     return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
   });
   assert(await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
-    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content);
-  }), 'saved project after New site is the blank starter site');
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content) && p.settings.draftMode === 'paste';
+  }), 'saved project after New site is the blank starter site in Copypasta mode');
   await page.reload();
-  await page.getByText('Portfolio Coach').first().waitFor();
-  await page.getByTestId('draft-save').waitFor();
+  await page.getByText('Benchdog Works').first().waitFor();
+  await page.getByTestId('empty-message').waitFor();
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'after reload the card is still closed on Copypasta');
   assert((await page.locator('.pages .pname').count()) === 4, 'after reload the starter pages remain');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
@@ -1666,6 +1710,7 @@ try {
     if (req.url().endsWith('/api/tags')) return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ models: [{ name: 'test-model:latest' }] }) });
     return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: { role: 'assistant', content: EXAMPLE_REPLIES.home } }) });
   });
+  await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-api').click();
   await page.getByTestId('connect-modal').waitFor();
   assert(await page.getByTestId('draft-save').isVisible(), 'options stay expanded behind the connect dialog');
@@ -1677,7 +1722,7 @@ try {
   await page.getByTestId('gemini-key').fill('bad-key');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('connect-error').waitFor();
-  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'a rejected key is not saved');
+  assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'a rejected key is not saved');
   await page.getByTestId('gemini-key').fill('good-key');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('ai-draft').waitFor();
@@ -1687,6 +1732,10 @@ try {
   await page.getByTestId('draft-save').click();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
+  assert((await page.getByTestId('empty-message').count()) === 0, 'connecting saved the mode, so the message is done on this page');
+  await page.getByTestId('nav-about').click();
+  assert((await page.getByTestId('empty-message').innerText()).includes('Robot mode'), 'message names Robot mode on another empty page');
+  await page.getByTestId('nav-home').click();
   for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
     const field = page.locator(`[data-form] [name=${name}]`);
     if (await field.count()) await field.fill(value);
@@ -1694,13 +1743,13 @@ try {
   await page.getByTestId('ai-draft').click();
   await page.getByTestId('ok').waitFor();
   assert(await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('portfolio-coach.project.v1')!);
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return !!p.pages.find((x: { pageType: string }) => x.pageType === 'home').content;
   }), 'connected Gemini draft built the Home page through the checker');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('ai-disconnect').click();
   await page.getByTestId('robot-setup').waitFor();
-  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.gemini-key')), 'disconnect erases the key');
+  assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'disconnect erases the key');
   step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
 
   await page.getByTestId('draft-change').click();
@@ -1720,8 +1769,74 @@ try {
   await page.getByTestId('connected-line').waitFor();
   await page.getByTestId('ai-disconnect').click();
   await page.getByTestId('nerd-setup').waitFor();
-  assert(await page.evaluate(() => !localStorage.getItem('portfolio-coach.ollama')), 'disconnect erases the Ollama choice');
+  assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.ollama')), 'disconnect erases the Ollama choice');
   step('Nerd mode: check lists models, pick, revise, disconnect erases choice');
+
+  // Project file: download, refuse a bad file, cancel, then replace.
+  await publishMode();
+  const [pdl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-download').click()]);
+  const projectPath = join(ART, 'benchdog-works-project.zip');
+  await pdl.saveAs(projectPath);
+  const plist = execFileSync('unzip', ['-Z1', projectPath]).toString();
+  assert(plist.includes('manifest.json') && plist.includes('project.json'), 'project file holds manifest and project');
+  assert(!plist.includes('site/index.html'), 'project file is not the finished site');
+  await page.getByTestId('project-file-input').setInputFiles({ name: 'junk.zip', mimeType: 'application/zip', buffer: Buffer.from('not a zip') });
+  await page.getByTestId('project-import-error').waitFor();
+  assert((await page.getByTestId('project-import-modal').count()) === 0, 'bad project file changes nothing');
+  await page.getByTestId('project-file-input').setInputFiles(projectPath);
+  await page.getByTestId('project-import-modal').waitFor();
+  await page.getByTestId('project-import-cancel').click();
+  assert((await page.getByTestId('project-import-modal').count()) === 0, 'cancel keeps the current project');
+  await page.getByTestId('project-file-input').setInputFiles(projectPath);
+  await page.getByTestId('project-import-modal').waitFor();
+  await page.getByTestId('project-import-replace').click();
+  await page.getByTestId('draft-mode-card').waitFor();
+  assert((await page.locator('.ctl-name').innerText()).length > 0, 'replace lands on a page with the imported project');
+  step('project file: download, bad file refused, cancel, replace');
+
+  // Export as editable: password dialog gates the site download, encrypted
+  // copy rides inside the site zip, and it reopens through Open project file.
+  await publishMode();
+  const editableBelowDownload = await page.evaluate(() => {
+    const zip = document.querySelector('[data-testid=zip]')!.getBoundingClientRect();
+    const box = document.querySelector('[data-testid=export-editable]')!.getBoundingClientRect();
+    return box.top >= zip.bottom && document.body.innerText.includes('password protected to keep it private');
+  });
+  assert(editableBelowDownload, 'export as editable sits right below the download button, password wording clear');
+  await page.getByTestId('export-editable').check();
+  await page.getByTestId('zip').click();
+  await page.getByTestId('password-modal').waitFor();
+  assert((await page.getByTestId('password-modal').innerText()).includes('no reset'), 'password dialog warns there is no reset');
+  const pwForm = await page.evaluate(() => {
+    const f = document.querySelector('[data-password-form]');
+    const u = f?.querySelector('input[name=username]') as HTMLInputElement | null;
+    const pw = f?.querySelector('[data-testid=editable-password]') as HTMLInputElement | null;
+    return !!f && u?.autocomplete === 'username' && u.value.includes('Benchdog Works') && pw?.autocomplete === 'new-password';
+  });
+  assert(pwForm, 'password dialog is a form with username and new-password, for password managers');
+  await page.getByTestId('editable-password').fill('a long smoke passphrase');
+  await page.getByTestId('editable-password-again').fill('mismatch');
+  await page.getByTestId('password-confirm').click();
+  await page.getByTestId('password-error').waitFor();
+  await page.getByTestId('editable-password').fill('a long smoke passphrase');
+  await page.getByTestId('editable-password-again').fill('a long smoke passphrase');
+  const [zdl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('password-confirm').click()]);
+  const sitePath = join(ART, 'portfolio-site-editable.zip');
+  await zdl.saveAs(sitePath);
+  const zlist = execFileSync('unzip', ['-Z1', sitePath]).toString();
+  assert(zlist.includes('site/editable-project.pce'), 'site zip includes the encrypted editable copy');
+  assert(!zlist.includes('project.json'), 'plain project file never rides in the site zip');
+  execFileSync('unzip', ['-o', sitePath, 'site/editable-project.pce', '-d', ART]);
+  await page.getByTestId('project-file-input').setInputFiles(join(ART, 'site', 'editable-project.pce'));
+  await page.getByTestId('password-modal').waitFor();
+  await page.getByTestId('editable-password').fill('wrong passphrase');
+  await page.getByTestId('password-confirm').click();
+  await page.getByTestId('password-error').waitFor();
+  await page.getByTestId('editable-password').fill('a long smoke passphrase');
+  await page.getByTestId('password-confirm').click();
+  await page.getByTestId('project-import-modal').waitFor();
+  await page.getByTestId('project-import-cancel').click();
+  step('export as editable: password gates download, encrypted copy reopens');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

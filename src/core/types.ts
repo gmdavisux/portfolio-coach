@@ -1,4 +1,4 @@
-// Shared types for Portfolio Coach v0. Matches "schemaVersion 1" in the Notion plan.
+// Shared types for Benchdog Works v0.9. Matches "schemaVersion 1" in the Notion plan.
 
 export type PageType = 'home' | 'about' | 'caseStudy' | 'contact';
 export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'contact'];
@@ -195,7 +195,7 @@ export interface SiteSettings {
   siteUrl: string;
   /**
    * Kind of work this portfolio is for, in a few words.
-   * Missing or blank on older saves means the default, "Industrial design consulting".
+   * Missing or blank means not answered yet; it is never prefilled.
    */
   workType?: string;
   /**
@@ -204,9 +204,8 @@ export interface SiteSettings {
    */
   presentAs?: PresentAs;
   /**
-   * How the person plans to draft text, site-wide. Missing means not chosen
-   * yet: a fresh site owes the first-run choice, while a site with answers
-   * or copy from before modes existed reads as 'paste' (see draftModeOf).
+   * How the person plans to draft text, site-wide. Missing or unknown
+   * reads as 'paste' (Copypasta), the default selection (see draftModeOf).
    */
   draftMode?: DraftMode;
   /**

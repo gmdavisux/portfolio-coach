@@ -99,7 +99,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .acc-body{margin-top:.6rem}
 .acc-body[hidden]{display:none}
 .q-intro{margin:0}
-/* Draft mode card: first-run gate, expanded radios, collapsed header */
+/* Draft mode card: collapsed header by default, expanded radios under Change */
 .draft-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}
 .draft-fieldset{border:0;margin:0;padding:0;min-width:0}
 .draft-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
@@ -465,6 +465,7 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
    hairline below; scrolling middle; footer hairline above, actions right.
    Drawers excluded. Anchored block panel uses header/body only, edits live. */
 .pcm{display:flex;flex-direction:column;max-height:calc(100dvh - 2rem);padding:0;overflow:hidden}
+.password-form{display:flex;flex-direction:column;min-height:0;flex:1}
 .dlg-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;padding:14px 18px;border-bottom:1px solid var(--line-2)}
 .dlg-head h2{margin:0;font-size:1.15rem;display:flex;align-items:center;gap:.6rem;overflow-wrap:anywhere}
 .dlg-body{flex:1;min-height:0;overflow:auto;padding:16px 18px}
@@ -483,7 +484,26 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .style-drawer button:not(.style-foot button):not(.btn-group button):not(.font-option):not(.style-backdrop){
   padding:5px 11px;min-height:36px;border-radius:7px;font-size:.8125rem;font-weight:600}
 .dlg-body button.ghost,.ctl-scroll button.ghost,.style-drawer button.ghost{font-weight:600}
-/* Close x in a dialog or drawer header: square, minimal padding. */
+/* Close x in a dialog or drawer header: square, minimal padding.
+   padding-bottom optically centers the × glyph, which sits 1-2px low
+   in its line box (Gary, Dec 23); flex centering alone centers the
+   line box, not the glyph. 3px bottom padding lifts it ~1.5px. */
 .dlg-head button[aria-label="Close"],.style-head button[aria-label="Close"]{
-  width:32px;height:32px;min-height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  width:32px;height:32px;min-height:32px;padding:0 0 3px;display:inline-flex;align-items:center;justify-content:center;
   font-size:1.05rem;line-height:1;flex:none;margin-left:auto;align-self:flex-start}
+
+.brand .version{font-size:.75rem;font-weight:600;color:rgba(255,255,255,.55);margin-left:.35rem;letter-spacing:.02em}
+
+/* Empty-state message: blurred mask over the preview only (Gary, Dec 23).
+   The shell wraps the preview iframe, so the mask never covers the
+   sidebar. No buttons, no choice required, and pointer-events none so
+   the preview underneath stays usable for writing by hand. */
+.preview-shell{position:relative}
+.stage:has(.empty-overlay){overflow:hidden}
+.stage:has(.empty-overlay) .preview-shell{height:100%;overflow:hidden}
+.empty-overlay{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;z-index:5}
+.empty-mask{position:absolute;inset:0;background:rgba(128,128,128,.4);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.empty-message{position:relative;width:min(26rem,100%);background:var(--surface);padding:1rem 1.25rem}
+.empty-message p{margin:0}
+.empty-message ul{margin:.5rem 0 0;padding-left:1.25rem}
+.empty-message .empty-dismiss{margin-top:.75rem}

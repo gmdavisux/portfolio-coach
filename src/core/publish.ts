@@ -100,7 +100,7 @@ export async function publishToGitHub(o: PublishOptions): Promise<PublishResult>
       const m = JSON.parse(new TextDecoder().decode(fromBase64(prevManifest.content)));
       if (Array.isArray(m.files)) previous = m.files.filter((x: unknown) => typeof x === 'string');
     } catch {
-      warnings.push('Could not read the previous portfolio-coach.json, so no old files were removed.');
+      warnings.push('Could not read the previous benchdog-works.json, so no old files were removed.');
     }
   }
   const newPaths = new Set(o.files.map((x) => x.path));
@@ -118,7 +118,7 @@ export async function publishToGitHub(o: PublishOptions): Promise<PublishResult>
   say('Creating the commit…');
   const newTree = await gh('POST', `${repoPath}/git/trees`, { base_tree: parent.tree.sha, tree });
   const commit = await gh('POST', `${repoPath}/git/commits`, {
-    message: o.message || 'Update portfolio (Portfolio Coach)',
+    message: o.message || 'Update portfolio (Benchdog Works)',
     tree: newTree.sha,
     parents: [parentSha],
   });

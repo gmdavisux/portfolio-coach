@@ -7,23 +7,14 @@ export function isDraftMode(v: unknown): v is DraftMode {
   return typeof v === 'string' && (DRAFT_MODES as readonly string[]).includes(v);
 }
 
-/** True once the site holds work: any answer typed, or any page copy. */
-export function hasSiteWork(project: SiteProject): boolean {
-  return project.pages.some(
-    (d) => !!d.content || Object.values(d.answers).some((v) => (v ?? '').trim() !== ''),
-  );
-}
-
 /**
- * The mode in effect, or undefined when the first-run choice is still owed.
- * A saved choice wins. A site saved before modes existed, with answers or
- * copy already in it, was plainly using copy and paste, so it resolves to
- * 'paste' and skips the gate. A fresh site with nothing in it owes the
- * choice, so the panel shows the gate and nothing below it.
+ * The mode in effect. A saved choice wins. Anything else (a fresh site, a
+ * save from before modes existed, an unknown value) defaults to Copypasta,
+ * so the mode card starts closed with that selection and the empty-state
+ * message can name it right away. Change opens the card to pick another.
  */
-export function draftModeOf(project: SiteProject): DraftMode | undefined {
-  if (isDraftMode(project.settings.draftMode)) return project.settings.draftMode;
-  return hasSiteWork(project) ? 'paste' : undefined;
+export function draftModeOf(project: SiteProject): DraftMode {
+  return isDraftMode(project.settings.draftMode) ? project.settings.draftMode : 'paste';
 }
 
 /**
@@ -45,7 +36,7 @@ export function isServedLocally(protocol: string, hostname: string): boolean {
  * drafting. The saved choice itself is left alone, so returning to a
  * locally served copy restores Nerd mode with its Ollama model intact.
  */
-export function effectiveDraftMode(project: SiteProject, servedLocally: boolean): DraftMode | undefined {
+export function effectiveDraftMode(project: SiteProject, servedLocally: boolean): DraftMode {
   const chosen = draftModeOf(project);
   if (chosen === 'local' && !servedLocally) return 'paste';
   return chosen;
@@ -54,4 +45,52 @@ export function effectiveDraftMode(project: SiteProject, servedLocally: boolean)
 /** True when a saved Nerd choice is being held back by a hosted page. */
 export function nerdUnavailable(project: SiteProject, servedLocally: boolean): boolean {
   return !servedLocally && draftModeOf(project) === 'local';
+}
+
+/** True when a page has neither copy nor any answer started, so the
+ *  empty-state message can point at the panel. Blank or whitespace
+ *  answers do not count as started. */
+export function pageNotStarted(d: { content?: unknown; answers: Record<string, string> }): boolean {
+  return !d.content && Object.values(d.answers).every((v) => (v ?? '').trim() === '');
+}
+
+/** Empty-state message wording: a lead naming the current mode, plus
+ *  the other ways to start. It names the mode, which is what lets the
+ *  mode card stay collapsed in the sidebar. Animal mode makes no AI
+ *  promise. */
+export function emptyStateText(mode: DraftMode): { lead: string; also: string[] } {
+  switch (mode) {
+    case 'paste':
+      return {
+        lead: 'You are in Copypasta mode. Answer the questions in the panel on the left and use AI to write a draft of this page. Or you can also:',
+        also: [
+          'Choose Got it below, then write it myself in this preview pane',
+          'Choose Change in the panel on the left to connect to Gemini with an API key, or to switch to Animal mode and write every page myself',
+        ],
+      };
+    case 'api':
+      return {
+        lead: 'You are in Robot mode. Answer the questions in the panel on the left and Gemini will write a draft of this page here. Or you can also:',
+        also: [
+          'Choose Got it below, then write it myself in this preview pane',
+          'Choose Change in the panel on the left to switch how you draft text',
+        ],
+      };
+    case 'local':
+      return {
+        lead: 'You are in Nerd mode. Answer the questions in the panel on the left and a local model in Ollama will write a draft of this page here. Your answers stay on this computer. Or you can also:',
+        also: [
+          'Choose Got it below, then write it myself in this preview pane',
+          'Choose Change in the panel on the left to switch how you draft text',
+        ],
+      };
+    case 'manual':
+      return {
+        lead: 'You are in Animal mode. Choose Got it below, then write this page yourself in this preview pane. To use AI instead, choose Change in the panel on the left, then:',
+        also: [
+          'Answer the questions and use AI by copy and paste (Copypasta mode)',
+          'Connect to Gemini with an API key (Robot mode)',
+        ],
+      };
+  }
 }

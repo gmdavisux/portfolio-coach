@@ -3,7 +3,7 @@ import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prom
 import { exampleProject, EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { migrateProject } from '../src/core/migrate.ts';
-import { DEFAULT_WORK_TYPE, missingRequired, presentAsOf, questionsFor, QUESTIONS } from '../src/core/questions.ts';
+import { missingRequired, presentAsOf, questionsFor, QUESTIONS, WORK_TYPE_QUESTION } from '../src/core/questions.ts';
 
 describe('questions', () => {
   it('has the v0 question counts and required flags from the plan', () => {
@@ -45,7 +45,7 @@ describe('buildPrompt', () => {
     expect(p).toContain('Page type: caseStudy');
     expect(p).toContain('Site name: Reyes Product Studio');
     expect(p).toContain('Name: Dana Reyes');
-    expect(p).toContain(`this kind of work: ${DEFAULT_WORK_TYPE}`);
+    expect(p).toContain('this kind of work: Industrial design consulting');
     expect(p).toContain('Project name (required): Pocket Loop');
     expect(p).toContain('Measurable results (optional): Not provided.');
     expect(p).toContain('Never invent names, clients, dates');
@@ -94,23 +94,23 @@ describe('work type in the prompt', () => {
     expect(p).toMatch(/the\s+person's name/);
   });
 
-  it('falls back to the default when the kind of work is blank or missing', () => {
+  it('never prefills the kind of work: blank stays blank, placeholder only', () => {
+    expect(WORK_TYPE_QUESTION.placeholder).toBe('designer');
     const project = exampleProject();
     const home = project.pages.find((p) => p.pageType === 'home')!;
     project.settings.workType = '   ';
-    expect(buildPrompt(home, project)).toContain(`You are writing website copy for this kind of work: ${DEFAULT_WORK_TYPE}.`);
+    const blank = buildPrompt(home, project);
+    expect(blank).toContain('You are writing website copy for a portfolio site.');
+    expect(blank).not.toContain('this kind of work:');
     delete project.settings.workType;
-    expect(buildPrompt(home, project)).toContain(`You are writing website copy for this kind of work: ${DEFAULT_WORK_TYPE}.`);
+    expect(buildPrompt(home, project)).toContain('You are writing website copy for a portfolio site.');
   });
 
-  it('loads an older saved project with the default and no warning', () => {
+  it('loads an older saved project without inventing a kind of work', () => {
     const raw = exampleProject();
     delete raw.settings.workType;
     const loaded = migrateProject(raw);
-    expect(loaded.settings.workType).toBe(DEFAULT_WORK_TYPE);
-    const home = loaded.pages.find((p) => p.pageType === 'home')!;
-    const p = buildPrompt(home, loaded);
-    expect(p).toContain(`this kind of work: ${DEFAULT_WORK_TYPE}`);
+    expect(loaded.settings.workType).toBeUndefined();
     expect(migrateProject(loaded)).toEqual(loaded); // safe to run again
   });
 });

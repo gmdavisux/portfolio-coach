@@ -466,29 +466,19 @@ describe('block controls are a horizontal strip above the block', () => {
   });
 });
 
-describe('unedited-page instructions', () => {
-  const INSTRUCTIONS = 'Answer the questions in the sidebar and the AI will write a draft of this page. Or add a block below to edit it directly.';
-  it('shows the instructions while the page has no sections, and never once it has content', () => {
+describe('unedited page shell', () => {
+  it('shows header, footer, and one insert zone, with no instruction text on the page', () => {
     const p = filledExample();
     const blank = blankPage('caseStudy', [], 'New case study');
     p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
-    const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true, instructions: INSTRUCTIONS });
-    expect(preview).toContain('class="pc-instructions"');
-    expect(preview).toContain(INSTRUCTIONS);
+    const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true });
+    expect(preview).not.toContain('pc-instructions');
+    expect(preview).not.toContain('Answer the questions in the sidebar');
     expect(preview).toContain('>New case study</h1>');
     expect(preview).toContain('data-pc-insert="0"');
-    // Once the page has a section, the same option renders no instructions block.
-    // (The class name still appears in the inlined preview CSS, so check for the block.)
-    const withSection: PortfolioPageV1 = { ...blank, sections: [{ heading: 'Approach', body: 'Hello', handAdded: true }] };
-    const preview2 = renderPage(p, withSection, {}, { inlineCss: true, editable: true, instructions: INSTRUCTIONS });
-    expect(preview2).not.toContain('class="pc-instructions"');
-    expect(preview2).not.toContain(INSTRUCTIONS);
-    // The built site never has the instructions, even for a blank page.
-    const built = renderPage(p, blank, {}, { instructions: INSTRUCTIONS });
+    const built = text(buildSite(p).files, 'work/untitled/index.html');
     expect(built).not.toContain('pc-instructions');
-    expect(built).not.toContain(INSTRUCTIONS);
-    const built2 = text(buildSite(p).files, 'work/untitled/index.html');
-    expect(built2).not.toContain('pc-instructions');
+    expect(built).not.toContain('Answer the questions in the sidebar');
   });
 });
 

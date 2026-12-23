@@ -193,7 +193,7 @@ export function exampleProject(): SiteProject {
   const order: PageType[] = ['home', 'about', 'caseStudy', 'contact'];
   return {
     version: 1,
-    settings: { siteUrl: EXAMPLE_SITE_URL },
+    settings: { siteUrl: EXAMPLE_SITE_URL, workType: 'Industrial design consulting', draftMode: 'paste' },
     // A fresh example starts on today's default look, like a new project.
     style: { ...DEFAULT_SITE_STYLE },
     pages: order.map((t) => ({ id: `example-${t}`, pageType: t, answers: { ...EXAMPLE_ANSWERS[t] } })),

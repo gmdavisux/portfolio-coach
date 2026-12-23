@@ -78,3 +78,40 @@ export function makeZip(files: OutFile[], rootFolder = ''): Uint8Array {
   for (const c of all) { out.set(c, p); p += c.length; }
   return out;
 }
+
+/** Read a stored (uncompressed) zip, the kind makeZip writes. Throws on
+ *  anything else, so a wrong or damaged file fails plainly. */
+export function readZip(data: Uint8Array): OutFile[] {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const dec = new TextDecoder();
+  // Find the end-of-central-directory record, scanning back over any comment.
+  let end = -1;
+  for (let i = data.length - 22; i >= Math.max(0, data.length - 22 - 65536); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  }
+  if (end < 0) throw new Error('not a zip file');
+  const count = view.getUint16(end + 10, true);
+  let p = view.getUint32(end + 16, true);
+  const files: OutFile[] = [];
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > data.length || view.getUint32(p, true) !== 0x02014b50) throw new Error('damaged zip file');
+    const method = view.getUint16(p + 10, true);
+    const crc = view.getUint32(p + 16, true);
+    const size = view.getUint32(p + 20, true);
+    const nameLen = view.getUint16(p + 28, true);
+    const extraLen = view.getUint16(p + 30, true);
+    const commentLen = view.getUint16(p + 32, true);
+    const localAt = view.getUint32(p + 42, true);
+    const path = dec.decode(data.subarray(p + 46, p + 46 + nameLen));
+    if (method !== 0) throw new Error('compressed zip file');
+    if (localAt + 30 > data.length || view.getUint32(localAt, true) !== 0x04034b50) throw new Error('damaged zip file');
+    const lName = view.getUint16(localAt + 26, true);
+    const lExtra = view.getUint16(localAt + 28, true);
+    const start = localAt + 30 + lName + lExtra;
+    const content = data.slice(start, start + size);
+    if (content.length !== size || crc32(content) !== crc) throw new Error('damaged zip file');
+    if (!path.endsWith('/')) files.push({ path, content });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}

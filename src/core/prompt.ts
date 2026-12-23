@@ -31,7 +31,8 @@ const CTA: Record<PresentAs, string> = {
 
 function intro(project: SiteProject): string {
   const presentAs = presentAsOf(project);
-  return `You are writing website copy for this kind of work: ${workTypeOf(project)}.
+  const work = workTypeOf(project);
+  return `${work ? `You are writing website copy for this kind of work: ${work}.` : 'You are writing website copy for a portfolio site.'}
 ${AUDIENCE[presentAs]}
 ${CTA[presentAs]}
 

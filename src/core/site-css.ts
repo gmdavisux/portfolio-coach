@@ -159,8 +159,6 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    left where the published page has nothing. */
 .pc-facts:not(:has([data-pc-field="fact-label"])){margin:0!important;border:0;padding:0}
 .pc-add-fact{display:none;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer}
-.pc-instructions{max-width:60ch;margin:0 0 1rem;padding:1rem 1.25rem;border:1px dashed #adb5bd;border-radius:6px;background:#f8f9fa;color:#495057;font:15px/1.6 system-ui}
-.pc-instructions p{margin:0}
 .pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact{display:flex}
 .pc-add-fact:hover,.pc-add-fact:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
 .pc-fact-remove{display:none;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 .3rem;font:16px/1 system-ui;cursor:pointer;vertical-align:middle}
