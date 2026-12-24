@@ -4,7 +4,7 @@ import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { packRows, pageBlocks } from '../src/core/blocks.ts';
-import { addEdited, changedPaths, displayValue, fieldLabel, getPath, mergeRevision, takeAi } from '../src/core/merge.ts';
+import { addEdited, changedPaths, displayValue, fieldLabel, getPath, mergeRevision, releaseEditedField, takeAi } from '../src/core/merge.ts';
 import { setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../src/core/prompt.ts';
 import { filledExample } from './helpers.ts';
@@ -251,5 +251,47 @@ describe('revise prompt', () => {
     expect(out).toContain('"subtitle"');
     expect(out).toMatch(/a whole number of columns from 1 to\s+12/);
     expect(out).not.toMatch(/newRow/);
+  });
+});
+
+describe('un-editing a hand-edited field', () => {
+  it('restores the exact AI original for top fields and releases protection', () => {
+    const original = csDraft().content!;
+    const mine = structuredClone(original);
+    mine.title = 'My headline';
+    mine.metaDescription = 'My card text';
+    const r = releaseEditedField(mine, ['metaDescription', 'title'], 'title', original);
+    expect(r.page.title).toBe(original.title);
+    expect(r.edited).toEqual(['metaDescription']);
+    expect(r.matched).toBe(true);
+    expect(r.restored).toBe(true);
+  });
+  it('matches a moved section by id, and a fact by its label', () => {
+    const original = csDraft().content!;
+    const mine = structuredClone(original);
+    const moved = mine.sections.splice(2, 1)[0];
+    moved.body = 'Rewritten by hand.';
+    mine.sections.push(moved);
+    const at = mine.sections.length - 1;
+    const r = releaseEditedField(mine, [`sections.${at}.body`], `sections.${at}.body`, original);
+    expect(r.page.sections[at].body).toBe(original.sections[2].body);
+    const factMine = structuredClone(original);
+    factMine.facts[0].value = 'Hand value';
+    const f = releaseEditedField(factMine, ['facts.0.value'], 'facts.0.value', original);
+    expect(f.page.facts[0].value).toBe(original.facts[0].value);
+  });
+  it('is release-only with no original, an absent field, or a hand-added fact', () => {
+    const original = csDraft().content!;
+    const mine = structuredClone(original);
+    mine.title = 'Mine';
+    const noOrig = releaseEditedField(mine, ['title'], 'title', null);
+    expect(noOrig.page.title).toBe('Mine');
+    expect(noOrig.edited).toEqual([]);
+    expect(noOrig.matched).toBe(false);
+    mine.facts.push({ label: 'Mine', value: 'Hand added', handAdded: true });
+    const at = mine.facts.length - 1;
+    const hand = releaseEditedField(mine, [`facts.${at}.value`], `facts.${at}.value`, original);
+    expect(hand.page.facts[at].value).toBe('Hand added');
+    expect(hand.matched).toBe(false);
   });
 });

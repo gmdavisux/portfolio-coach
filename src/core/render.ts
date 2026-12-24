@@ -75,9 +75,10 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
   // preview matches the published page at rest. The built site only ever
   // shows a real caption, with no edit attributes.
   const captionText = slot.caption?.trim() ?? '';
-  const caption = captionText || ctx.opts.editable
+  const captionField = captionText || ctx.opts.editable
     ? `<figcaption class="pc-caption${captionText ? '' : ' pc-caption-empty'}"${ed(ctx, `data-pc-field="caption" data-pc-image="${index}" data-placeholder="Add a caption"`)}>${esc(captionText)}</figcaption>`
     : '';
+  const caption = releaseWrap(ctx, captionField, draftOf(ctx, p), `images.${slot.id}.caption`, 'caption');
   const edit = ed(ctx, `data-pc-figure="${index}"${focusable ? ' tabindex="0"' : ''}`);
   if (src) {
     return `<figure class="pc-figure ${cls}"${edit}><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">${caption}</figure>`;
@@ -101,10 +102,10 @@ function brandHtml(ctx: Ctx, prefix: string): string {
   const hasOwner = !!(cleanName(ctx.project.settings.ownerName) || cleanName(home?.answers.name));
   const differs = ctx.siteName.trim().toLowerCase() !== ctx.ownerName.trim().toLowerCase();
   const primary = hasOwner
-    ? `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="owner-name" data-placeholder="Your name"')}>${esc(ctx.ownerName)}</span>`
-    : `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span>`;
+    ? siteReleaseWrap(ctx, `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="owner-name" data-placeholder="Your name"')}>${esc(ctx.ownerName)}</span>`, 'ownerName', 'your name')
+    : siteReleaseWrap(ctx, `<span class="pc-brand-owner"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span>`, 'siteName', 'studio or site name');
   const studio = hasOwner && differs
-    ? `<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span></span>`
+    ? `<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> ${siteReleaseWrap(ctx, `<span${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span>`, 'siteName', 'studio or site name')}</span>`
     : '';
   return `<a class="navbar-brand pc-brand" href="${prefix || './'}">${primary}${studio}</a>`;
 }
@@ -113,7 +114,7 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   const items: string[] = [];
   const link = (p: PortfolioPageV1, cls: string) => {
     const isCur = current && current.slug === p.slug && current.pageType === p.pageType;
-    return `<a class="${cls}${isCur ? ' active' : ''}"${isCur ? ' aria-current="page"' : ''} href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-field="nav-label" data-pc-nav-slug="${esc(p.slug)}" data-pc-nav-type="${p.pageType}"`)}>${esc(p.navLabel)}</a>`;
+    return releaseWrap(ctx, `<a class="${cls}${isCur ? ' active' : ''}"${isCur ? ' aria-current="page"' : ''} href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-field="nav-label" data-pc-nav-slug="${esc(p.slug)}" data-pc-nav-type="${p.pageType}"`)}>${esc(p.navLabel)}</a>`, draftOf(ctx, p), 'navLabel', 'menu label', true);
   };
   const work = ctx.pages.filter((p) => p.pageType === 'caseStudy' && p.includeInNav);
   for (const p of ctx.pages) {
@@ -125,7 +126,7 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   function workMenu(): string {
     const inWork = current?.pageType === 'caseStudy';
     return `<li class="nav-item dropdown">` +
-      `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false"${ed(ctx, 'data-pc-work-menu')}>${esc(ctx.workHeading)}</a>` +
+      siteReleaseWrap(ctx, `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false"${ed(ctx, 'data-pc-work-menu')}>${esc(ctx.workHeading)}</a>`, 'workHeading', 'work heading') +
       `<ul class="dropdown-menu">${work.map((p) => `<li>${link(p, 'dropdown-item')}</li>`).join('')}</ul></li>`;
   }
   return `<header class="container-fluid fixed-top header">
@@ -197,6 +198,21 @@ function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
 }
 
 const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
+
+/** Preview only: an un-edit (release) button over a hand-edited field. It
+ *  removes the field's hand-edit protection, so the next AI revise may
+ *  replace it; where the last AI reply still holds the original, that
+ *  wording comes back at once. Absolute overlay, shown on hover or focus,
+ *  so it never shifts the layout and never reaches the built site. */
+function releaseWrap(ctx: Ctx, html: string, draft: PageDraft | undefined, path: string, label: string, inline = false): string {
+  if (!ctx.opts.editable || !draft || !(draft.editedFields ?? []).includes(path)) return html;
+  return `<span class="pc-release-anchor${inline ? ' pc-release-inline' : ''}">${html}<button type="button" class="pc-release" data-pc-release="${esc(path)}" data-pc-release-draft="${esc(draft.id)}" aria-label="Un-edit ${esc(label)}: let AI revise this again" title="Un-edit: let AI revise this again" contenteditable="false">\u21ba</button></span>`;
+}
+function siteReleaseWrap(ctx: Ctx, html: string, key: 'ownerName' | 'siteName' | 'workHeading', label: string): string {
+  if (!ctx.opts.editable || !ctx.project.settings[key]) return html;
+  return `<span class="pc-release-anchor pc-release-inline">${html}<button type="button" class="pc-release" data-pc-release-site="${key}" aria-label="Un-edit ${esc(label)}: use the name from your answers again" title="Un-edit: use the name from your answers again" contenteditable="false">\u21ba</button></span>`;
+}
+const draftOf = (ctx: Ctx, p: PortfolioPageV1) => ctx.project.pages.find((d) => d.content === p);
 
 /**
  * The block toolbar, a horizontal strip above the block (never in the flow). It holds
@@ -354,9 +370,10 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     about: 'Add a short line about who you are and what you do',
     contact: 'Add a short line about how to reach you',
   }[p.pageType];
-  const sub = subtitle || ctx.opts.editable
+  const subField = subtitle || ctx.opts.editable
     ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${esc(subtitle)}</p>`
     : '';
+  const sub = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
   // In edit mode the "+" sits in the next grid space after the last fact, so a second,
   // third, or further fact can be added. Edit CSS keeps it hidden until the facts row
   // (or a fact-less header) is hovered or holds focus. The built site shows only facts.
@@ -365,17 +382,22 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     : '';
   const facts = p.facts.length || ctx.opts.editable
     ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3 pc-fact"><dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt><dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
+        `<div class="col-6 col-md-3 pc-fact">${releaseWrap(ctx, `<dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt>`, draftOf(ctx, p), `facts.${i}.label`, `fact ${i + 1} label`)}${releaseWrap(ctx, `<dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>`, draftOf(ctx, p), `facts.${i}.value`, `fact ${i + 1} value`)}${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
     : '';
   // The studio or site name lives in the header brand beside the owner
   // name, never as an eyebrow line over the headline. When the headline
   // itself is the site name, the headline is that editable field; otherwise
   // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
+  const headlineField = `<h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${esc(headline)}</h1>`;
+  const headlineHtml = headlineIsSiteName
+    ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
+    : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
+  const ledeHtml = lede ? releaseWrap(ctx, `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
   const inner = `${badge}
-            <h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${esc(headline)}</h1>
+            ${headlineHtml}
             ${sub}
-            ${lede ? `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>` : ''}
+            ${ledeHtml}
             ${facts}`;
   const top = dark
     ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
@@ -433,10 +455,10 @@ function workCards(ctx: Ctx, prefix: string): string {
       ? `<img src="${esc(photo.src)}" class="card-img-top${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<div class="card-img-top pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
     return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
-          <div class="card-body"><h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(heading(ctx, p).headline)}</h3><p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p></div></a></div>`;
+          <div class="card-body">${releaseWrap(ctx, `<h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(heading(ctx, p).headline)}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a></div>`;
   }).join('\n        ');
   return `    <section class="container pc-section" id="work">
-      <h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>
+      ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
       <div class="row g-4">
         ${cards}
       </div>
@@ -482,7 +504,7 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container"><h1 class="display-5 fw-bold"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1></div></div>\n${workCards(ctx, '')}\n`;
+  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container">${siteReleaseWrap(ctx, `<h1 class="display-5 fw-bold"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>\n${workCards(ctx, '')}\n`;
   return layout(ctx, null, ctx.siteName, ctx.siteName, main);
 }
 

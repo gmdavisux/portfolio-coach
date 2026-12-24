@@ -179,5 +179,13 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-fact-remove{position:absolute;top:-.35rem;right:.15rem;z-index:3;display:none;width:1.4rem;height:1.4rem;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 0 2px;font:16px/1 system-ui;cursor:pointer}
 .pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:block}
 .pc-fact-remove:hover,.pc-fact-remove:focus-visible{color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary)}
+/* Un-edit button over a hand-edited field: absolute overlay, hover/focus only,
+   so revealing it shifts nothing. The anchor wraps only edited fields. */
+.pc-release-anchor{position:relative;display:block}
+.pc-release-inline{display:inline-block}
+.pc-release{position:absolute;top:-.55rem;right:-.55rem;z-index:6;width:1.45rem;height:1.45rem;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:999px;padding:0 0 2px;font:15px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
+.pc-release-anchor:hover .pc-release,.pc-release-anchor:focus-within .pc-release{opacity:1;pointer-events:auto}
+.pc-release:hover,.pc-release:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:2px;opacity:1;pointer-events:auto}
+.pc-fact .pc-release{right:1.35rem}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

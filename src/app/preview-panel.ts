@@ -30,6 +30,8 @@ export interface PanelModel {
   text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
+  /** Hand-edited fields on this block that can be un-edited here. */
+  releases?: { path: string; label: string }[];
 }
 
 export interface PanelActions {
@@ -51,6 +53,8 @@ export interface PanelActions {
   move(t: Target, direction: 'up' | 'down'): number | string;
   /** A case study card's crop setting: fit, position, or alt text. */
   setCardField(slug: string, field: 'fit' | 'position' | 'alt', value: string): void;
+  /** Un-edit one hand-edited field: release it to the next AI revise. */
+  release(t: Target, path: string): void;
   /** Store a photo made for the card (the case study page keeps its own photo). */
   replaceCardFile(slug: string, file: File): Promise<void>;
   /** Drop the card's own photo; the card goes back to using the hero photo. */
@@ -141,6 +145,16 @@ export function createPanel(actions: PanelActions) {
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
   }
 
+  function releaseBody(m: PanelModel): string {
+    if (!m.releases?.length) return '';
+    return `
+      <section aria-label="Edited by you">
+        <h3 class="pcp-sub">Edited by you</h3>
+        <div class="pcp-choices">${m.releases.map((r) => `<button type="button" class="ghost" data-pcp-release="${esc(r.path)}" data-testid="panel-release-${esc(r.path.replaceAll('.', '-'))}">Un-edit ${esc(r.label)}</button>`).join('')}</div>
+        <small class="pcp-hint">Un-editing lets the AI revise that part again. If the last AI draft still has the original wording, it comes back right away.</small>
+      </section>`;
+  }
+
   function breakBody(m: PanelModel): string {
     if (!m.canBreak) return '';
     return `
@@ -157,8 +171,8 @@ export function createPanel(actions: PanelActions) {
     open = t;
     layer.querySelector('.pcp-wrap')?.remove();
     const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
-    const body = t.kind === 'card' && m.card ? cardBody(m.card)
-      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m));
+    const body = (t.kind === 'card' && m.card ? cardBody(m.card)
+      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m))) + releaseBody(m);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -258,6 +272,9 @@ export function createPanel(actions: PanelActions) {
         return;
       }
       show({ kind: 'text', index: res });
+    }
+    else if (b.hasAttribute('data-pcp-release')) {
+      if (open) { actions.release(open, b.dataset.pcpRelease!); show(open); }
     }
     else if (b.hasAttribute('data-pcp-remove-card')) {
       // Dropping the card's own photo is not destructive: the card falls back to the hero photo.

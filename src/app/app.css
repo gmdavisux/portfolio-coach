@@ -158,6 +158,7 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .cvals p{margin:.2rem 0;white-space:pre-wrap;font-size:.9rem;max-height:10rem;overflow:auto}
 @media (max-width:640px){.cvals{grid-template-columns:1fr}}
 .edited-tag{display:inline-block;font-size:.72rem;font-weight:600;padding:.05rem .4rem;border-radius:999px;background:var(--tint);color:#c2410c;margin-left:.3rem;vertical-align:middle}
+.edited-release{margin-left:.25rem;vertical-align:middle}
 
 /* Site style drawer */
 .style-layer{position:fixed;inset:0;height:100dvh;overflow:hidden;z-index:40}

@@ -54,7 +54,7 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
   const { draft: d, page: c } = ctx;
   const edited = new Set(d.editedFields ?? []);
   const tag = (key: string) => edited.has(keyPath(c, key))
-    ? ' <span class="edited-tag" title="The AI will leave this alone when you revise">Edited by you</span>' : '';
+    ? ` <span class="edited-tag" title="The AI will leave this alone when you revise">Edited by you</span> <button type="button" class="ghost small edited-release" data-release-path="${esc(keyPath(c, key))}" data-testid="release-${key.replaceAll(':', '-')}" title="Un-edit: let AI revise this again">Un-edit</button>` : '';
   const testId = (key: string) => `edit-${key.replaceAll(':', '-')}`;
   const field = (key: string, label: string, value: string, opts: { multiline?: boolean; rows?: number; help?: string; prefix?: string } = {}) => `
     <label class="q"><span class="qtext">${esc(label)}${tag(key)}</span>

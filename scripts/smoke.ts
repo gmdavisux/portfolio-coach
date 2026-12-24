@@ -646,7 +646,20 @@ try {
   await cardText.press('ControlOrMeta+a');
   await cardText.pressSequentially(metaBefore);
   await page.waitForFunction((before) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string }) => d.pageType === 'caseStudy').content.metaDescription === before, metaBefore);
-  step('the card title and text edit in place on the card');
+  // Changed back by hand, the card text is still tracked as edited. Un-edit
+  // releases it (restoring the AI wording from the kept reply) and the
+  // button goes away.
+  await cardText.hover();
+  const releaseBtn = frame.locator('[data-pc-release="metaDescription"]');
+  assert(await releaseBtn.isVisible(), 'hand-edited card text shows an un-edit button on hover');
+  await releaseBtn.click();
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    const cs = p.pages.find((d: { pageType: string }) => d.pageType === 'caseStudy');
+    return !cs.editedFields.includes('metaDescription');
+  });
+  assert((await frame.locator('[data-pc-release="metaDescription"]').count()) === 0, 'un-edit button goes away after release');
+  step('the card title and text edit in place on the card, and un-edit releases a changed-back field');
 
   // Site-wide words, a menu label, and a caption edit in place in the preview.
   // Overrides live in settings; the answers stay as they were, so no stale

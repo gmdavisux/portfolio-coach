@@ -8,7 +8,7 @@ import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
-import { addEdited, changedPaths, displayValue, takeAi, mergeRevision } from '../core/merge.ts';
+import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
@@ -1032,6 +1032,17 @@ function wirePreview(frame: HTMLIFrameElement): void {
   if (!doc.querySelector('[data-pc-field]')) return;
   const already = doc === wiredPreview;
   wiredPreview = doc;
+  // Say plainly what un-editing will do on this field: restore the AI's
+  // original wording now, or only release it to the next revise.
+  doc.querySelectorAll<HTMLElement>('[data-pc-release]').forEach((b) => {
+    const target = project.pages.find((p) => p.id === b.dataset.pcReleaseDraft);
+    const restore = !!target && !!b.dataset.pcRelease && canRestore(target, b.dataset.pcRelease);
+    const label = restore
+      ? 'Un-edit: restore the AI wording and let AI revise this again'
+      : 'Un-edit: let AI revise this again (no AI original kept for this field)';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  });
 
   doc.querySelectorAll<HTMLElement>('[data-pc-field]').forEach((el) => {
     try { el.contentEditable = 'plaintext-only'; } catch { /* older Firefox */ }
@@ -1238,6 +1249,15 @@ function wirePreview(frame: HTMLIFrameElement): void {
         zone.classList.add('pc-insert-open');
         insertBtn.setAttribute('aria-expanded', 'true');
       }
+      return;
+    }
+    const relSite = target.closest<HTMLElement>('[data-pc-release-site]');
+    if (relSite) { releaseSiteField(relSite.dataset.pcReleaseSite as 'ownerName'); panel.close(false); return; }
+    const rel = target.closest<HTMLElement>('[data-pc-release]');
+    if (rel) {
+      const targetDraft = project.pages.find((p) => p.id === rel.dataset.pcReleaseDraft);
+      if (targetDraft && rel.dataset.pcRelease) releaseField(targetDraft, rel.dataset.pcRelease);
+      panel.close(false);
       return;
     }
     const add = target.closest<HTMLElement>('[data-pc-add]');
@@ -1600,6 +1620,52 @@ function saveEdited(d: PageDraft): void {
   refreshTitles(d);
 }
 
+/** Un-edit one hand-edited field. No AI original is stored separately, so
+ *  this releases the field's protection: the next AI revise may replace it.
+ *  When the last AI reply still parses and holds that field's original
+ *  value, restore it now too. Site-word overrides clear back to the name
+ *  from the answers. No confirmation: the words on the page only change
+ *  when an original is restored or a later revise replaces them. */
+function originalFor(d: PageDraft, path?: string): PortfolioPageV1 | null {
+  if (!d.content || !d.rawReply) return null;
+  const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
+  const r = extractHandback(d.rawReply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
+  if (!r.ok || r.page.pageType !== d.content.pageType) return null;
+  const original = dropRemoved(r.page, d.removed);
+  // Restoring an old slug must never collide with another page.
+  if (path === 'slug' && taken.includes(original.slug)) return null;
+  return original;
+}
+function canRestore(d: PageDraft, path: string): boolean {
+  return !!d.content && releaseEditedField(d.content, d.editedFields, path, originalFor(d, path)).matched;
+}
+function releaseField(d: PageDraft, path: string): void {
+  if (!d.content || !(d.editedFields ?? []).includes(path)) return;
+  const original = originalFor(d, path);
+  const res = releaseEditedField(d.content, d.editedFields, path, original);
+  d.content = res.page;
+  d.editedFields = res.edited;
+  d.conflicts = (d.conflicts ?? []).filter((x) => x.path !== path);
+  d.manualEdits = res.edited.length > 0;
+  persist();
+  const btn = app.querySelector(`[data-go="${d.id}"]`);
+  if (btn) {
+    btn.querySelector('.pname')!.textContent = pageName(d);
+    const s = status(d);
+    const pill = btn.querySelector('.pill')!;
+    pill.className = `pill ${s.cls}`;
+    pill.textContent = s.text;
+  }
+  refreshTitles(d);
+  reloadPreview();
+}
+function releaseSiteField(key: 'ownerName' | 'siteName' | 'workHeading'): void {
+  if (!project.settings[key]) return;
+  delete project.settings[key];
+  persist();
+  reloadPreview();
+}
+
 // ---------- click an image or block in Preview ----------
 const panel = createPanel({
   model(t): PanelModel | null {
@@ -1612,6 +1678,10 @@ const panel = createPanel({
         name: pc.navLabel,
         breakBefore: false,
         canBreak: false,
+        releases: [
+          ...(target.editedFields ?? []).includes('title') ? [{ path: 'title', label: 'card title' }] : [],
+          ...(target.editedFields ?? []).includes('metaDescription') ? [{ path: 'metaDescription', label: 'card text' }] : [],
+        ],
         card: {
           fit: target.card?.fit === 'contain' ? 'contain' : 'cover',
           position: target.card?.position?.trim() || 'center',
@@ -1628,11 +1698,22 @@ const panel = createPanel({
       const s = c.sections[t.index];
       if (!s) return null;
       const level = headingLevels(c.sections)[t.index];
-      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index), text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
+      const edited = new Set(d.editedFields ?? []);
+      const rel = (path: string, label: string) => edited.has(path) ? [{ path, label: canRestore(d, path) ? `${label} (restore AI wording)` : label }] : [];
+      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index),
+        releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text'),
+          ...rel(`sections.${t.index}.headingLevel`, 'heading level'), ...rel(`sections.${t.index}.bodyStyle`, 'text style'),
+          ...rel(`sections.${t.index}.width`, 'width'), ...rel(`sections.${t.index}.breakBefore`, 'row break')],
+        text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero', image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+    const edited = new Set(d.editedFields ?? []);
+    const rel = (key: string, label: string) => edited.has(`images.${im.id}.${key}`) ? [{ path: `images.${im.id}.${key}`, label: canRestore(d, `images.${im.id}.${key}`) ? `${label} (restore AI wording)` : label }] : [];
+    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero',
+      releases: [...rel('caption', 'caption'), ...rel('alt', 'alt text'), ...rel('description', 'notes'),
+        ...rel('outline', 'outline'), ...rel('width', 'width'), ...rel('breakBefore', 'row break')],
+      image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
   },
   setField(index, field, value) {
     const d = current();
@@ -1683,6 +1764,10 @@ const panel = createPanel({
     else target.card.alt = value.trim() || undefined;
     persist();
     if (field === 'alt') reloadPreviewSoon(); else reloadPreview();
+  },
+  release(t, path) {
+    const d = t.kind === 'card' ? cardDraft(t.slug) : current();
+    if (d) releaseField(d, path);
   },
   async replaceCardFile(slug, file) {
     const target = cardDraft(slug);
@@ -2570,6 +2655,11 @@ app.addEventListener('click', async (e) => {
       syncFontPickers();
     }
     app.querySelector<HTMLElement>(`[data-font-picker="${slot}"] .font-picker-btn`)?.focus();
+    return;
+  }
+  if (el.dataset.releasePath) {
+    const d = current();
+    if (d) { releaseField(d, el.dataset.releasePath); renderControls(); }
     return;
   }
   if (el.dataset.act === 'close-style') { closeStyle(); return; }

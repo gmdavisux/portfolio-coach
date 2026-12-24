@@ -142,6 +142,24 @@ describe('buildSite', () => {
     expect(built).not.toContain('data-pc-field="card-text"');
   });
 
+  it('shows un-edit buttons only on hand-edited fields, never in the built site', () => {
+    const p = filledExample();
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
+    cs.editedFields = ['title', 'metaDescription', 'navLabel', 'facts.0.value'];
+    p.settings.ownerName = 'Dana R.';
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const preview = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(preview).toContain('data-pc-release="metaDescription"');
+    expect(preview).toContain('data-pc-release-site="ownerName"');
+    const csPreview = renderPage(p, cs.content!, {}, { inlineCss: true, editable: true });
+    expect(csPreview).toContain('data-pc-release="title"');
+    expect(csPreview).toContain('data-pc-release="facts.0.value"');
+    expect(csPreview).toContain('data-pc-release="navLabel"');
+    const built = text(buildSite(p).files, 'index.html') + text(buildSite(p).files, 'work/pocket-loop/index.html');
+    expect(built).not.toContain('data-pc-release');
+    expect(built).not.toContain('pc-release');
+  });
+
   it('footer credit is on by default and hides generously, metadata stays', () => {
     expect(text(files, 'index.html')).toContain('<span>Built with Benchdog Works</span>');
     const p = filledExample();

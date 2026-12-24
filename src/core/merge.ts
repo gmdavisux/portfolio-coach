@@ -71,6 +71,66 @@ export function changedPaths(before: PortfolioPageV1, after: PortfolioPageV1): s
   return [...paths].filter((path) => !same(getPath(before, path), getPath(after, path)));
 }
 
+/** Un-edit one field: drop its hand-edit protection so the next AI revise may
+ *  replace it. The AI's original wording lives in the returned JSON, kept as
+ *  the draft's rawReply in every mode (Copypasta paste and Robot/Nerd alike,
+ *  since both go through the same accept path). When that original is
+ *  available and the field can be matched to it with confidence, restore the
+ *  exact original value now as well:
+ *  - top fields (title, subtitle, metaDescription, navLabel, slug,
+ *    includeInNav): exact, same field;
+ *  - sections: matched by stable section id wherever it now sits; without
+ *    an id, same position only when heading or body still matches;
+ *  - images: matched by image id;
+ *  - facts: matched by label (for a value) or value (for a label), else the
+ *    same position when one of the pair still matches. A hand-added fact has
+ *    no original, so it is release-only.
+ *  Anything unmatched (no reply kept, unparseable, field absent, ambiguous)
+ *  is release-only: the words stay until the next revise replaces them. */
+export function releaseEditedField(
+  page: PortfolioPageV1,
+  edited: string[] | undefined,
+  path: string,
+  original?: PortfolioPageV1 | null,
+): { page: PortfolioPageV1; edited: string[]; restored: boolean; matched: boolean } {
+  const kept = (edited ?? []).filter((x) => x !== path);
+  if (!(edited ?? []).includes(path) || !hasPath(page, path)) return { page, edited: kept, restored: false, matched: false };
+  if (!original) return { page, edited: kept, restored: false, matched: false };
+  const parts = path.split('.');
+  let value: unknown;
+  let found = false;
+  if (parts.length === 1) {
+    if (hasPath(original, path)) { value = getPath(original, path); found = true; }
+  } else if (parts[0] === 'sections') {
+    const cur = page.sections[Number(parts[1])];
+    const orig = cur?.id
+      ? original.sections.find((x) => x.id === cur.id)
+      : original.sections[Number(parts[1])];
+    const confident = !!orig && (cur?.id
+      ? orig.id === cur.id
+      : orig.heading === cur?.heading || orig.body === cur?.body);
+    if (orig && confident) { value = (orig as unknown as Obj)[parts[2]]; found = true; }
+  } else if (parts[0] === 'images') {
+    const orig = original.images.find((x) => x.id === parts[1]);
+    if (orig) { value = (orig as unknown as Obj)[parts[2]]; found = true; }
+  } else if (parts[0] === 'facts') {
+    const cur = page.facts[Number(parts[1])];
+    if (cur && !cur.handAdded) {
+      const byLabel = original.facts.filter((f) => f.label === cur.label);
+      const byValue = original.facts.filter((f) => f.value === cur.value);
+      const atIndex = original.facts[Number(parts[1])];
+      const orig = parts[2] === 'value' && byLabel.length === 1 ? byLabel[0]
+        : parts[2] === 'label' && byValue.length === 1 ? byValue[0]
+        : atIndex && (atIndex.label === cur.label || atIndex.value === cur.value) ? atIndex
+        : undefined;
+      if (orig) { value = parts[2] === 'label' ? orig.label : orig.value; found = true; }
+    }
+  }
+  if (!found) return { page, edited: kept, restored: false, matched: false };
+  const next = setPath(page, path, value);
+  return { page: next, edited: kept, restored: !same(getPath(page, path), value), matched: true };
+}
+
 /** Add new hand-edited paths to the list (sorted, no duplicates). */
 export function addEdited(edited: string[] | undefined, paths: string[]): string[] {
   return [...new Set([...(edited ?? []), ...paths])].sort();
