@@ -49,6 +49,10 @@ let previewMode: 'desktop' | 'phone' = 'desktop';
 let previewScroll = 0;
 let previewRefocus = '';
 let styleOpen = false;
+/** Page dropdown in the subbar, session only: true while its menu is open. */
+let pageMenuOpen = false;
+/** Plus menu in the subbar, session only: uncreated pages and New case study. */
+let addMenuOpen = false;
 /** Advice for writing, behind the ? button in the header bar. */
 let adviceOpen = false;
 /** Style as it was when the drawer opened. Cancel and Escape restore it
@@ -73,6 +77,10 @@ const questionsOpen = new Map<string, boolean>();
  *  draft id: a mode was saved while the page was empty. Starting the
  *  page clears it, so a page emptied again shows the message afresh. */
 const emptyMessageDone = new Set<string>();
+/** Once per site: the first Got it (or first answer typed on an empty
+ *  page) dismisses the empty-state message for every page, not just
+ *  this one. Session only; a new site shows it afresh. */
+let emptyMessageDoneSite = false;
 /** The shared work-type setting as it was when a page's answers were unlocked,
  *  so Cancel Edit can put it back. Keyed by draft id, session only. */
 const workTypeAtUnlock = new Map<string, string>();
@@ -261,25 +269,11 @@ function render(): void {
     </div>
   </header>
   <div class="subbar">
-    <div class="subbar-left">${drawerToggle()}</div>
+    <div class="subbar-left">${pageMenu(d)}${drawerToggle()}</div>
     <div class="subbar-right">${stageBar(d)}</div>
   </div>
   <div class="workspace">
     <aside id="pc-drawer" class="drawer" aria-label="Pages and controls" data-testid="drawer"${drawerOpen ? '' : ' hidden'}>
-      <nav class="pages-pane" aria-label="Pages">
-        <h2 class="zone-label">Your site</h2>
-        <div class="pages-scroll">
-          <ol class="pages">
-            ${project.pages.map((p) => {
-              const s = status(p);
-              return `<li><button data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}"${p.id === view ? ' aria-current="page"' : ''}>
-                <span class="pname">${esc(pageName(p))}</span>
-                <span class="pill ${s.cls}">${s.text}</span></button></li>`;
-            }).join('')}
-          </ol>
-        </div>
-        <div class="pages-foot"><button data-act="add-case" class="ghost small" data-testid="add-case">+ Add a case study</button></div>
-      </nav>
       <section class="ctl-pane" aria-label="Page and site controls">${controlsHtml(d)}</section>
     </aside>
     <main class="stage" data-testid="stage">${d ? stageHtml(d) : ''}</main>
@@ -310,11 +304,34 @@ function render(): void {
 
 // ---------- the "Pages & controls" drawer ----------
 function drawerToggle(): string {
-  const label = drawerOpen
-    ? '<span class="chev" aria-hidden="true">«</span><span>Pages &amp; controls</span>'
-    : '<span>Pages &amp; controls</span><span class="chev" aria-hidden="true">»</span>';
   return `<button type="button" class="drawer-toggle small" data-act="toggle-drawer" data-testid="drawer-toggle" aria-controls="pc-drawer" aria-expanded="${drawerOpen}"
-    title="${drawerOpen ? 'Hide' : 'Show'} the page list and the controls for this page">${label}</button>`;
+    aria-label="${drawerOpen ? 'Hide' : 'Show'} controls" title="${drawerOpen ? 'Hide' : 'Show'} controls"><span class="chev" aria-hidden="true">${drawerOpen ? '«' : '»'}</span></button>`;
+}
+
+/** Page switcher in the subbar, replacing the old Your site list: a
+ *  dropdown naming the current page, a plus that adds a case study,
+ *  and quiet progress text. Unstarted pages live in the dropdown with
+ *  a not-started note; status for the current page is implied. */
+function pageMenu(d: PageDraft | undefined): string {
+  const built = project.pages.filter((p) => p.content).length;
+  const total = project.pages.length;
+  const items = project.pages.filter((p) => p.content || p.id === view).map((p) =>
+    `<li><button type="button" data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}"${p.id === view ? ' aria-current="page"' : ''}><span class="pname">${esc(pageName(p))}</span></button></li>`).join('');
+  const uncreated = project.pages.filter((p) => !p.content && p.pageType !== 'caseStudy');
+  const addItems = [
+    ...uncreated.map((p) => `<li><button type="button" data-go="${p.id}" data-testid="add-${p.pageType}"><span class="pname">${esc(pageName(p))}</span></button></li>`),
+    '<li><button type="button" data-act="add-case" data-testid="add-case"><span class="pname">New case study</span></button></li>',
+  ].join('');
+  const addSubmenu = `<li class="has-submenu"><button type="button" data-act="add-menu" data-testid="add-menu" aria-haspopup="true" aria-expanded="${addMenuOpen}"><span class="pname">Add New Page</span><span class="chev" aria-hidden="true">›</span></button>${addMenuOpen ? `<ul class="page-menu page-submenu" data-testid="add-menu-list">${addItems}</ul>` : ''}</li>`;
+  const name = d ? pageName(d) : 'Pages';
+  const btn = drawerOpen
+    ? `<button type="button" class="page-menu-btn small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" title="Switch page"><span class="pname">${esc(name)}</span><span class="chev" aria-hidden="true">▾</span></button>`
+    : `<button type="button" class="page-menu-btn page-menu-square small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" aria-label="Switch page, current: ${esc(name)}" title="Switch page, current: ${esc(name)}"><span class="chev" aria-hidden="true">▾</span></button>`;
+  return `<div class="page-menu-wrap">
+    ${btn}
+    ${pageMenuOpen ? `<ul class="page-menu" data-testid="page-menu-list">${items}${addSubmenu}</ul>` : ''}
+  </div>
+  ${drawerOpen ? `<span class="page-count" data-testid="page-count">${built} of ${total} page${total === 1 ? '' : 's'} built</span>` : ''}`;
 }
 
 /** Show or hide the drawer without redrawing the preview. */
@@ -324,7 +341,7 @@ function setDrawer(open: boolean, focusToggle = false): void {
   app.classList.toggle('drawer-open', open);
   app.querySelector<HTMLElement>('#pc-drawer')?.toggleAttribute('hidden', !open);
   const left = app.querySelector('.subbar-left');
-  if (left) left.innerHTML = drawerToggle();
+  if (left) left.innerHTML = pageMenu(current()) + drawerToggle();
   if (focusToggle) app.querySelector<HTMLElement>('[data-testid=drawer-toggle]')?.focus();
   fitPreview();
 }
@@ -353,7 +370,7 @@ function controlsHtml(d: PageDraft | undefined): string {
   return `
   <div class="ctl-head">
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
-    <div class="ctl-heading"><div class="ctl-name"${publish ? '' : ' data-page-name'}>${publish ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : esc(pageName(d))}</div></div>
+    ${publish ? `<div class="ctl-heading"><div class="ctl-name">${pageCount} page${pageCount === 1 ? '' : 's'}</div></div>` : ''}
   </div>
   <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
   ${connectModalHtml()}${importModalHtml()}${passwordModalHtml()}`;
@@ -944,7 +961,7 @@ function previewPanel(d: PageDraft): string {
  *  session; a page emptied again, or a new site, shows it afresh. */
 function emptyStateMessage(d: PageDraft): string {
   if (!pageNotStarted(d)) { emptyMessageDone.delete(d.id); return ''; }
-  if (emptyMessageDone.has(d.id)) return '';
+  if (emptyMessageDoneSite || emptyMessageDone.has(d.id)) return '';
   const text = emptyStateText(effectiveMode());
   return `<div class="empty-overlay" data-testid="empty-overlay">
     <div class="empty-mask" data-testid="empty-mask"></div>
@@ -959,6 +976,7 @@ function emptyStateMessage(d: PageDraft): string {
 /** The page just started, so its empty-state message goes away at once,
  *  without a re-render that would lose the typist's place. */
 function hideEmptyMessage(): void {
+  emptyMessageDoneSite = true;
   app.querySelector('[data-testid=empty-overlay]')?.remove();
 }
 
@@ -2613,7 +2631,7 @@ app.addEventListener('submit', (e) => {
 
 function loadExample(): void {
 styleOpen = false;
-questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
+questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false; draftCardOpen = false; pendingDraftMode = 'paste';
 project = migrateProject(exampleProject());
 const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
 cs.rawReply = EXAMPLE_REPLIES.caseStudy;
@@ -2693,8 +2711,12 @@ app.addEventListener('click', async (e) => {
     setStyle({ ...DEFAULT_SITE_STYLE, ...(customFonts ? { customFonts } : {}) });
     return;
   }
+  if (el.dataset.act === 'page-menu') { pageMenuOpen = !pageMenuOpen; addMenuOpen = false; render(); return; }
+  if (el.dataset.act === 'add-menu') { addMenuOpen = !addMenuOpen; render(); return; }
   if (el.dataset.go) {
     styleOpen = false;
+    pageMenuOpen = false;
+    addMenuOpen = false;
     // Pages list only. The mode is left alone, so switching pages on Publish Site
     // stays on Publish Site while the preview follows the clicked page.
     view = project.pages.some((p) => p.id === el.dataset.go) ? el.dataset.go : project.pages[0].id;
@@ -2771,13 +2793,14 @@ app.addEventListener('click', async (e) => {
     case 'empty-dismiss': {
       const cur = current();
       if (cur) emptyMessageDone.add(cur.id);
+      emptyMessageDoneSite = true;
       hideEmptyMessage();
       break;
     }
     case 'reset-confirm':
       resetConfirm = false;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); draftCardOpen = false; pendingDraftMode = 'paste';
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false; draftCardOpen = false; pendingDraftMode = 'paste';
       project = blank();
       images = {};
       for (const k of Object.keys(results)) delete results[k];
@@ -2802,6 +2825,7 @@ app.addEventListener('click', async (e) => {
       persist();
       view = nd.id;
       mode = 'build';
+      addMenuOpen = false;
       render();
       break;
     }
@@ -3036,7 +3060,7 @@ app.addEventListener('click', async (e) => {
       importError = '';
       styleOpen = false;
       connectModal = null;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear();
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false;
       draftCardOpen = false;
       project = incoming.project;
       pendingDraftMode = effectiveMode();

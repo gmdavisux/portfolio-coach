@@ -110,7 +110,9 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .draft-option{display:flex;gap:.6rem;align-items:flex-start;padding:.65rem .75rem;border:1px solid var(--line);border-radius:8px;margin:0 0 .5rem;cursor:pointer}
 .draft-option:hover{border-color:var(--line-strong);background:var(--surface-2)}
 .draft-option:has(input:checked){border-color:var(--primary);background:var(--tint)}
-.draft-option input[type=radio]{width:auto;margin:.2rem 0 0;flex:none}
+.draft-option input[type=radio]{appearance:none;-webkit-appearance:none;width:18px;height:18px;aspect-ratio:1;padding:0;margin:.15rem 0 0;flex:0 0 18px;border:2px solid var(--line-strong);border-radius:50%;background:var(--surface);cursor:pointer}
+.draft-option input[type=radio]:checked{border-color:var(--primary);background:radial-gradient(circle,var(--primary) 0 5px,var(--surface) 6px)}
+.draft-edit-note{margin:0 0 .65rem;color:var(--muted);font-size:.9rem}
 .draft-option-text{display:flex;flex-direction:column;gap:.15rem}
 .draft-option-label{font-weight:600}
 .draft-help{color:var(--muted);font-size:.9rem}
@@ -354,7 +356,7 @@ button.danger.solid{background:var(--bad);border-color:var(--bad);color:#fff}
 button.danger.solid:hover:not(:disabled){background:var(--bad-d);border-color:var(--bad-d);color:#fff}
 input,textarea,select{padding:10px 12px;border:1px solid var(--input-border);border-radius:9px;min-height:42px;font-size:.906rem}
 input:hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--line-strong)}
-input[type=checkbox],input[type=radio]{width:18px;height:18px;min-height:0;accent-color:var(--primary)}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--primary)}
 input::placeholder,textarea::placeholder{color:#98a4b3}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 input:focus,textarea:focus,select:focus{border-color:var(--primary)}
@@ -399,8 +401,9 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .num{width:23px;height:23px;font-size:.8125rem}
 .draft-card{border:1.5px solid var(--primary);border-radius:12px;box-shadow:0 1px 3px rgba(20,30,45,.06);padding:16px 18px}
 .draft-option{border-radius:9px;padding:9px 10px;border-color:var(--line-2)}
-.draft-option:hover{border-color:var(--line-2);background:var(--tint)}
-.draft-option:has(input:checked){border-color:var(--line-2);background:var(--tint-2)}
+.draft-option{background:var(--surface)}
+.draft-option:hover{border-color:var(--line-strong);background:var(--tint)}
+.draft-option:has(input:checked){border-color:var(--primary);background:var(--surface);box-shadow:inset 0 0 0 1px var(--primary)}
 .mode-badge{background:var(--surface);border:1px solid #fdba74;color:var(--primary-d);border-radius:999px;padding:1px 7px;font-size:.656rem;text-transform:uppercase}
 .draft-top button.ghost{background:transparent;border-color:transparent;color:var(--primary-d);font-weight:700}
 .draft-top button.ghost:hover:not(:disabled){background:var(--tint);border-color:transparent;color:var(--primary-d)}
@@ -504,3 +507,29 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .empty-message p+p{margin-top:.5rem}
 .empty-message ul{margin:.5rem 0 0;padding-left:1.25rem}
 .empty-message .empty-dismiss{margin-top:.75rem}
+
+/* Page switcher in the subbar (replaces the Your site list) */
+.subbar-left{gap:.4rem}
+.page-menu-wrap{position:relative}
+.page-menu-btn{display:inline-flex;align-items:center;gap:.45rem;background:var(--surface);color:var(--ink);border:1px solid #c9d0d7;font-weight:600;padding:.35rem .7rem;max-width:16rem}
+.page-menu-btn .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-menu-btn:hover:not(:disabled){background:var(--tint);color:var(--primary-d);border-color:var(--primary-d)}
+.page-menu{position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:15rem;max-width:20rem;list-style:none;margin:0;padding:.3rem;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.page-menu button{width:100%;text-align:left;background:transparent;color:var(--ink);border:1px solid transparent;display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.4rem .6rem;border-radius:6px}
+.page-menu button.current{border-color:var(--primary);background:var(--tint);font-weight:600}
+.page-menu button:hover{background:var(--tint);color:var(--ink)}
+.page-menu-note{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.page-add{background:var(--surface);color:var(--ink);border:1px solid #c9d0d7;font-weight:700;padding:.35rem .6rem;line-height:1}
+.page-add:hover:not(:disabled){background:var(--tint);color:var(--primary-d);border-color:var(--primary-d)}
+.page-count{color:var(--muted);font-size:.85rem;white-space:nowrap}
+
+/* Subbar left fills the drawer width; collapsed it shrinks to buttons */
+.subbar-left{flex:0 0 auto}
+#app.drawer-open .subbar-left{flex:0 0 var(--drawer-w);box-sizing:border-box}
+.page-menu-wrap{flex:1;min-width:0}
+.page-menu-btn{width:100%;justify-content:space-between;max-width:none}
+.page-menu-square{width:2.1rem;height:2.1rem;padding:0;justify-content:center}
+.page-add-wrap{flex:none}
+.has-submenu{position:relative}
+.page-submenu{top:-.3rem;left:calc(100% + 2px)}
+.page-count{margin-right:.6rem}

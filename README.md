@@ -11,14 +11,15 @@ is saved in your browser.
 
 1. **Pick how to draft text.** The card at the top of Build asks "How do you
    plan to draft text?" Four ways, site-wide, change anytime:
-   - **Copypasta mode** (default): paste your facts into an AI you already use.
-     The app builds the prompt, you copy it to ChatGPT, Claude, or any AI, then
-     paste the reply back.
-   - **Robot mode**: connect with a free Gemini API key and the AI drafts
-     inside the app. The key stays in your browser.
-   - **Nerd mode**: use AI on your own computer through Ollama. Answers never
-     leave the machine. Available when you run the app locally.
-   - **Animal mode**: write every page yourself. Switch to an AI draft anytime.
+   - **Use my own AI chat** (Copypasta mode, default): no setup. The app builds
+     a prompt, you copy it to ChatGPT, Claude, or any AI you choose, then paste
+     the reply back. Your answers go to that AI.
+   - **Draft here with Gemini** (Robot mode): no copying and pasting. Needs a
+     free Gemini API key, and your answers are sent to Google. The key stays in
+     your browser.
+   - **Draft privately on this computer** (Nerd mode): needs Ollama set up.
+     Your answers stay on this computer. Available when you run the app locally.
+   - **Write it myself** (Animal mode): no setup or AI. Switch later anytime.
 2. **Answer the questions** for each page: Home, About / Services, case
    studies, Contact. Add case studies with **+ Add a case study**. Say what
    kind of work you do and how you present (employee, consultant, or either);

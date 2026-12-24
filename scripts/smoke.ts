@@ -62,7 +62,7 @@ try {
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the card starts closed showing the Copypasta default');
   assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
-  assert((await page.getByTestId('draft-close').count()) === 0, 'no Close button while the card is closed');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'no Done button while the card is closed');
   assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
   assert(await page.getByTestId('empty-message').isVisible(), 'empty page shows the empty-state message at once');
   assert((await page.getByTestId('empty-message').innerText()).includes('You are in Copypasta mode'), 'message names the default Copypasta mode');
@@ -87,9 +87,24 @@ try {
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
   assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
-  assert((await page.getByTestId('draft-close').innerText()) === 'Close', 'expanded card button reads Close');
+  assert((await page.getByTestId('draft-close').innerText()) === 'Done', 'expanded card button reads Done');
+  const draftCardText = await page.getByTestId('draft-mode-card').innerText();
+  assert(draftCardText.includes('Use my own AI chat') && draftCardText.includes('No setup. Copy a prompt'), 'Copypasta leads with no setup and the copy-paste tradeoff');
+  assert(draftCardText.includes('Draft here with Gemini') && draftCardText.includes('Your answers are sent to Google'), 'Robot names Gemini and where answers go');
+  assert(draftCardText.includes('Draft privately on this computer') && draftCardText.includes('Your answers stay on this computer'), 'Nerd names privacy and Ollama setup');
+  assert((draftCardText.match(/You can edit everything afterward\./g) ?? []).length === 1, 'edit-afterward reassurance appears once');
+  assert(await page.evaluate(() => {
+    const selected = document.querySelector('[data-testid=draft-mode-paste]')!.closest('.draft-option')!;
+    const unselected = document.querySelector('[data-testid=draft-mode-api]')!.closest('.draft-option')!;
+    const radio = document.querySelector('[data-testid=draft-mode-paste]')!;
+    return getComputedStyle(selected).borderColor === 'rgb(194, 65, 12)'
+      && getComputedStyle(selected).backgroundColor === 'rgb(255, 255, 255)'
+      && getComputedStyle(unselected).backgroundColor === 'rgb(255, 255, 255)'
+      && getComputedStyle(radio).borderColor === 'rgb(194, 65, 12)'
+      && radio.getBoundingClientRect().width === radio.getBoundingClientRect().height;
+  }), 'selected draft option has an orange border and ring on white');
   await page.getByTestId('draft-close').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Close collapses the card with no mode change');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Done collapses the card with no mode change');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-manual').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'selecting Animal saves it and collapses the card at once');
@@ -1722,7 +1737,7 @@ try {
   await page.getByTestId('empty-message').waitFor();
   assert((await page.getByTestId('empty-message').innerText()).includes('Copypasta mode'), 'New site shows the empty message at once, naming Copypasta');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
-  assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Close button');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Done button');
   assert((await page.locator('.pages .pname').count()) === 4, 'New site returns to the four starter pages');
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
