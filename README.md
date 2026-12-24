@@ -1,32 +1,70 @@
 # Benchdog Works (v0.9)
 
-A small web app that helps someone build a portfolio site
-without writing code, and without any AI built into the app.
+Build a portfolio site by answering questions. An AI drafts the copy, or you
+write it yourself. You edit everything in place, then download the site as a
+zip or publish it to GitHub Pages. No code, no account, no server. Your work
+is saved in your browser.
 
-1. **Say what kind of work you do** (the default is industrial design consulting), then
-   **answer fixed questions** for a page (Home, About / Services, Case study, Contact).
-2. **Copy the prompt** the app builds and paste it into any AI you already use
-   (ChatGPT, Grok, Claude…). The AI may ask up to three clarifying questions first.
-3. **Paste the AI's reply back.** The app finds the ```` ```portfolio-page ```` block
-   (chatter around it is fine), checks it against a strict schema, and lists anything
-   missing in plain words. It never guesses.
-4. **Preview** the page, always on the right once a reply has been checked. Click any
-   text to **edit it in place**, click an image to **replace, caption, describe, outline or remove** it,
-   and hover a block to choose its **width** on a 12-segment bar
-   (1/12, 1/6, 1/4, 1/3 … Full) or add a **break** so a block starts a new row.
-5. **Page settings** (in the Pages & controls drawer): the menu label, web address, search text,
-   photos the preview hides, home-page card photos, suggested shots, and headings for blocks
-   that have none.
-6. **Site style** (in the bar above the preview): open a panel to pick a preset or set colors,
-   fonts, and corners. The same look is used in the preview, the zip, and GitHub publish.
-7. **Revise with AI** whenever you like: the app writes a follow-up prompt with the page as it
-   is now (your hand edits included), what changed in your answers, and your instructions. When
-   you paste the revised reply, your hand edits are kept and you choose where the AI disagreed.
-8. **Download the site as a zip** or **publish it to GitHub Pages**.
+![Starting Benchdog Works: questions on the left, live preview on the right](docs/screenshots/start.png)
 
-The site is built deterministically from templates: the AI only writes copy. Each page is a
-real static file with its own title and description (`/work/pocket-loop/`), the menu and
-home-page grid update on every page, and a `sitemap.xml` is written for you.
+## How to use it
+
+1. **Pick how to draft text.** The card at the top of Build asks "How do you
+   plan to draft text?" Four ways, site-wide, change anytime:
+   - **Copypasta mode** (default): paste your facts into an AI you already use.
+     The app builds the prompt, you copy it to ChatGPT, Claude, or any AI, then
+     paste the reply back.
+   - **Robot mode**: connect with a free Gemini API key and the AI drafts
+     inside the app. The key stays in your browser.
+   - **Nerd mode**: use AI on your own computer through Ollama. Answers never
+     leave the machine. Available when you run the app locally.
+   - **Animal mode**: write every page yourself. Switch to an AI draft anytime.
+2. **Answer the questions** for each page: Home, About / Services, case
+   studies, Contact. Add case studies with **+ Add a case study**. Say what
+   kind of work you do and how you present (employee, consultant, or either);
+   the questions and the AI's voice follow from that.
+3. **Draft the page.** In Copypasta mode, copy the prompt, run it in your AI,
+   and paste the reply back. The app checks the reply against a strict schema
+   and lists anything missing in plain words. It never guesses. In Robot or
+   Nerd mode the draft happens in place.
+4. **Edit in the preview.** Click any text to edit it. Click an image to
+   replace, caption, describe, outline, or remove it. Hover a block to set its
+   width or add a row break. Your hand edits are tracked and protected: when
+   the AI revises, your words stay yours, and where the AI disagreed you
+   choose. Changed your mind about an edit? Un-edit restores the AI's original
+   wording.
+5. **Style the site.** **Site style** sets presets, colors, fonts, and
+   corners for the whole site, with a contrast check that warns when text
+   would be hard to read.
+
+   ![Site style panel: presets, colors, fonts, corners](docs/screenshots/site-style.png)
+
+6. **Publish.** **Publish Site** downloads the finished site as a zip, or
+   publishes it straight to GitHub Pages. Tick **Export as editable** to
+   include a password-protected copy of your project with the site, so you
+   can reopen and edit it later. The plain project file is never bundled
+   without that password.
+
+   ![Publish Site: download a zip or publish to GitHub Pages](docs/screenshots/publish.png)
+
+The site is built deterministically from templates: the AI only writes copy.
+Each page is a real static file with its own title and description
+(`/work/pocket-loop/`), the menu and home-page grid update on every page,
+and a `sitemap.xml` is written for you.
+
+**Try it with no commitment:** click **Load example** in the top bar to see
+it filled in with a fictional consultant, Dana Reyes, and her Pocket Loop
+case study.
+
+**Where your work lives:** answers, copy, and images are saved in your
+browser (localStorage + IndexedDB), so they survive a reload but are not
+synced anywhere. Clearing site data loses them, so use Export as editable
+for a backup you control.
+
+---
+
+
+## Reference
 
 The spec lives in the Notion plan, section "v0: Prompt hand-off version (Dec 4)".
 
