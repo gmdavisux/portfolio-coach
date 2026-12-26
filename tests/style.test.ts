@@ -43,7 +43,7 @@ describe('site style', () => {
     expect(css).toContain('--bs-primary-text-emphasis:#042351');
     expect(css).toContain('--bs-primary-bg-subtle:#cedef4');
     expect(css).toContain('--bs-primary-border-subtle:#9dbcea');
-    expect(css).toContain('--bs-dark:#16181b');
+    expect(css).toContain('--bs-dark:#001e57');
     expect(css).not.toContain('--pc-accent');
     expect(css).not.toContain('--pc-dark');
     expect(css).not.toContain('#0d6efd'); // blue-600, not Bootstrap's primary blue
@@ -168,7 +168,7 @@ describe('site style', () => {
     const low = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, text: '#888888', background: '#999999' });
     expect(low.some((w) => /page background/.test(w) && w.includes('4.5'))).toBe(true);
 
-    const lowBand = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#2a2a2a' });
+    const lowBand = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#777777' });
     expect(lowBand.some((w) => /header band/.test(w) && w.includes('4.5'))).toBe(true);
 
     expect(styleContrastWarnings(DEFAULT_SITE_STYLE)).toEqual([]);

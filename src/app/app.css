@@ -533,3 +533,4 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .has-submenu{position:relative}
 .page-submenu{top:-.3rem;left:calc(100% + 2px)}
 .page-count{margin-right:.6rem}
+.subbar-left{padding:0 18px}

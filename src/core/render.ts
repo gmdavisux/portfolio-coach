@@ -173,7 +173,7 @@ ${main}
   </main>
   <footer class="site-footer py-4">
     <div class="container d-flex flex-wrap justify-content-between gap-2 small">
-      <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${esc(ctx.ownerName)}</span>
+      <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
       ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
     </div>
   </footer>

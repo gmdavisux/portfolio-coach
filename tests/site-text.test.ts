@@ -57,7 +57,7 @@ describe('site-word overrides', () => {
     p.settings.workHeading = 'Selected work';
     const home = text(buildSite(p).files, 'index.html');
     expect(home).toContain('<span class="pc-brand-owner">Dana R.</span>');
-    expect(home).toContain('&copy; Dana R.');
+    expect(home).toContain(`&copy; ${new Date().getFullYear()} Dana R.`);
     // Studio name sits beside the owner in the header brand, never as an
     // eyebrow line over the headline.
     expect(home).toContain('<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span>Reyes Studio</span></span>');

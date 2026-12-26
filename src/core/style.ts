@@ -134,13 +134,13 @@ export function builderGoogleFontsUrl(customFonts: readonly CustomFont[] = []): 
   return `https://fonts.googleapis.com/css2?${unique.map((g) => `family=${g}`).join('&')}&display=swap`;
 }
 
-/** Today's look: dark header band, blue primary (Bootstrap blue-600, a step
+/** Today's look: navy header band, blue primary (Bootstrap blue-600, a step
  *  darker than Bootstrap's primary blue), system font, soft corners. */
 export const DEFAULT_SITE_STYLE: SiteStyle = {
   primary: '#0a58ca',
   background: '#ffffff',
   text: '#222222',
-  header: '#16181b',
+  header: '#001e57',
   headingFont: 'system',
   bodyFont: 'system',
   radius: 'soft',
@@ -148,7 +148,7 @@ export const DEFAULT_SITE_STYLE: SiteStyle = {
 
 /** The default look before the blue primary. A saved project with no style
  *  meant this look, so migration pins it rather than recoloring the site. */
-export const LEGACY_DEFAULT_SITE_STYLE: SiteStyle = { ...DEFAULT_SITE_STYLE, primary: '#e8590c' };
+export const LEGACY_DEFAULT_SITE_STYLE: SiteStyle = { ...DEFAULT_SITE_STYLE, primary: '#e8590c', header: '#16181b' };
 
 export interface StylePreset {
   id: 'classic' | 'light' | 'warm' | 'bold';
@@ -324,8 +324,8 @@ function formatRatio(ratio: number): string {
 
 /**
  * Plain warnings for the two pairs a person sets: text on the page background, and
- * text on the header band. The untouched default band uses light letters on a dark
- * ground, so that built-in pair is not flagged.
+ * the letters actually painted on the header band. A dark band gets light letters
+ * automatically, so it is not flagged for the dark text color it never shows.
  */
 export function styleContrastWarnings(input?: unknown): string[] {
   const s = resolveStyle(input);
@@ -334,9 +334,8 @@ export function styleContrastWarnings(input?: unknown): string[] {
   if (onPage < AA_RATIO) {
     warnings.push(`Text is hard to read on the page background (${formatRatio(onPage)}:1). It needs at least 4.5:1.`);
   }
-  const headerIsDefault = sameHex(s.text, DEFAULT_SITE_STYLE.text) && sameHex(s.header, DEFAULT_SITE_STYLE.header);
-  const onBand = contrastRatio(s.text, s.header);
-  if (!headerIsDefault && onBand < AA_RATIO) {
+  const onBand = contrastRatio(headerInk(s.header, s.text), s.header);
+  if (onBand < AA_RATIO) {
     warnings.push(`Text is hard to read on the header band (${formatRatio(onBand)}:1). It needs at least 4.5:1.`);
   }
   return warnings;
