@@ -45,8 +45,7 @@ code{background:var(--line-2);padding:0 .25rem;border-radius:6px}
 .q{display:block;margin:.75rem 0}
 .qtext{display:block;margin-bottom:.3rem}
 .qhelp{display:block;color:var(--muted);font-size:.9rem;margin:.3rem 0 0}
-.req,.opt{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-left:.3rem}
-.req{color:var(--primary)}.opt{color:var(--muted)}
+.req{color:var(--primary);font-weight:700}
 .row{display:flex;gap:.5rem;align-items:center;margin-top:.6rem;flex-wrap:wrap}
 .prompt{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;background:var(--surface-2)}
 .copied{color:var(--ok);font-size:.9rem;background:var(--surface-2);padding:0 .3rem;border-radius:6px}
@@ -98,7 +97,6 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 @media (prefers-reduced-motion:reduce){.acc-toggle .chev{transition:none}}
 .acc-body{margin-top:.6rem}
 .acc-body[hidden]{display:none}
-.q-intro{margin:0}
 /* Draft mode card: collapsed header by default, expanded radios under Change */
 .draft-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}
 .draft-fieldset{border:0;margin:0;padding:0;min-width:0}

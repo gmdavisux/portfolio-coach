@@ -4,8 +4,7 @@ import type { PageType, PresentAs, SiteProject } from './types.ts';
 export const WORK_TYPE_QUESTION = {
   id: 'workType',
   text: 'What kind of work do you do?',
-  help: 'UX design, graphic design, photography... This helps the AI write in the right voice.',
-  placeholder: 'designer',
+  placeholder: 'UX design, photography, illustration...',
 } as const;
 
 /** The kind of work for the prompt: the saved answer, or '' when not answered yet.
@@ -57,7 +56,7 @@ export const STEERING_QUESTION: Question = {
   placeholder: 'Mention the return on investment. Use plain language, not jargon.',
   required: false,
   multiline: true,
-  help: 'This guides the AI; it does not appear on your page.',
+  help: 'Not published.',
 };
 
 export const QUESTIONS: Record<PageType, Question[]> = {
@@ -65,7 +64,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('name', 'Name', true, 'Your name', 'As it should appear on the site'),
     q('whatWho', 'What you do and for whom', true, 'What do you do, and for whom?', 'I help medical-device companies get early hardware ready for users and manufacturing.', true),
     q('siteName', 'Studio or site name', false, 'Studio or site name', 'Your name, unless you use a studio name', false,
-      'Shown in the browser tab, and next to your name in the header if it differs from your name. Leave blank to use your name.'),
+      'Blank uses your name.'),
     q('subhead', 'Second line', false, 'Second line', 'Under the headline, if it needs help'),
     q('wantedClients', 'Clients wanted', false, 'Clients wanted', 'Industries or kinds of clients'),
     q('heroImage', 'Hero image', false, 'Hero image', 'Photo of me at the bench (blank if none)'),
@@ -89,7 +88,7 @@ export const QUESTIONS: Record<PageType, Question[]> = {
     q('reframe', 'What you discovered the real problem was', false, 'What you discovered the real problem was', 'The need behind the need. What changed once you saw it?', true),
     q('role', 'Role', true, 'Your role', 'What you personally did; what others did', true),
     q('outcome', 'Outcome', true, 'Outcome', 'What shipped, was built, or changed?', true),
-    q('results', 'Measurable results', false, 'Measurable results', 'Numbers that prove it worked: time saved, adoption, revenue, error rates. Real numbers only.', true),
+    q('results', 'Measurable results', false, 'Measurable results', 'Time saved, adoption, revenue. Real numbers only.', true),
     q('imagesHave', 'Images available', true, 'Images you have', 'Three pages of sketches, a CAD screenshot, a foam model photo', true),
     q('yearDuration', 'Year and duration', false, 'Year and duration', '2024, about three months'),
     q('constraints', 'Constraints', false, 'Constraints', 'Budget, timeline, materials, regulations, brand, manufacturing', true),

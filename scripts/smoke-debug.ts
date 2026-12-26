@@ -139,7 +139,7 @@ try {
 
   // Case study: answers -> prompt
   await page.getByTestId('nav-caseStudy').click();
-  assert(await page.getByText('Answer the required questions first').isVisible(), 'prompt is gated on required answers');
+  assert(await page.getByText('Answer the questions above first.').isVisible(), 'prompt is gated on required answers');
   assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions start as TO ANSWER');
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions start expanded');
   assert((await page.getByTestId('questions-toggle').innerText()).includes('Hide'), 'the toggle offers Hide while expanded');

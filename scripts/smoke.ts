@@ -87,12 +87,12 @@ try {
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
   assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
-  assert((await page.getByTestId('draft-close').innerText()) === 'Done', 'expanded card button reads Done');
+  assert((await page.getByTestId('draft-close').innerText()) === 'Close', 'expanded card button reads Close');
   const draftCardText = await page.getByTestId('draft-mode-card').innerText();
-  assert(draftCardText.includes('Use my own AI chat') && draftCardText.includes('No setup. Copy a prompt'), 'Copypasta leads with no setup and the copy-paste tradeoff');
-  assert(draftCardText.includes('Draft here with Gemini') && draftCardText.includes('Your answers are sent to Google'), 'Robot names Gemini and where answers go');
-  assert(draftCardText.includes('Draft privately on this computer') && draftCardText.includes('Your answers stay on this computer'), 'Nerd names privacy and Ollama setup');
-  assert((draftCardText.match(/You can edit everything afterward\./g) ?? []).length === 1, 'edit-afterward reassurance appears once');
+  assert(draftCardText.includes('Paste my facts into an AI') && draftCardText.includes('No setup. Answers go to your AI.'), 'Copypasta leads with no setup and where answers go');
+  assert(draftCardText.includes('Connect with an API key') && draftCardText.includes('Answers go to Google'), 'Robot names the key and where answers go');
+  assert(draftCardText.includes('Use AI on this computer') && draftCardText.includes('Answers stay here'), 'Nerd names privacy and Ollama setup');
+  assert(!draftCardText.includes('edit everything afterward'), 'edit-afterward reassurance is omitted');
   assert(await page.evaluate(() => {
     const selected = document.querySelector('[data-testid=draft-mode-paste]')!.closest('.draft-option')!;
     const unselected = document.querySelector('[data-testid=draft-mode-api]')!.closest('.draft-option')!;
@@ -104,7 +104,7 @@ try {
       && radio.getBoundingClientRect().width === radio.getBoundingClientRect().height;
   }), 'selected draft option has an orange border and ring on white');
   await page.getByTestId('draft-close').click();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Done collapses the card with no mode change');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Close collapses the card with no mode change');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-manual').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'selecting Animal saves it and collapses the card at once');
@@ -191,7 +191,7 @@ try {
 
   // Case study: answers -> prompt
   await page.getByTestId('nav-caseStudy').click();
-  assert(await page.getByText('Answer the required questions first').isVisible(), 'prompt is gated on required answers');
+  assert(await page.getByText('Answer the questions above first.').isVisible(), 'prompt is gated on required answers');
   assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions start as TO ANSWER');
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions start expanded');
   assert((await page.getByTestId('questions-toggle').innerText()).includes('Hide'), 'the toggle offers Hide while expanded');

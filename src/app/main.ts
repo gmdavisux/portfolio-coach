@@ -430,26 +430,22 @@ function stageHtml(d: PageDraft): string {
   return previewPanel(d);
 }
 
-const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string; short: string }[] = [
+const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string }[] = [
   {
     id: 'paste', label: 'Paste my facts into an AI', badge: 'Copypasta mode',
-    help: 'An AI writes a draft from your answers. You can manually edit everything afterward.',
-    short: 'AI drafts it. Edit anything yourself afterward.',
+    help: 'No setup. Answers go to your AI.',
   },
   {
     id: 'api', label: 'Connect with an API key', badge: 'Robot mode',
-    help: 'Gemini drafts inside this app with a free key. You can manually edit everything afterward.',
-    short: 'Gemini drafts it here. Edit anything yourself afterward.',
+    help: 'Free Gemini key. Answers go to Google.',
   },
   {
     id: 'local', label: 'Use AI on this computer', badge: 'Nerd mode',
-    help: 'A local model in Ollama drafts it; answers stay on this computer. You can manually edit everything afterward.',
-    short: 'Your local model drafts it. Edit anything yourself afterward.',
+    help: 'Needs Ollama. Answers stay here.',
   },
   {
     id: 'manual', label: 'Write it myself', badge: 'Animal mode',
-    help: 'You write the pages yourself. You can switch to an AI draft anytime.',
-    short: 'You write it. Switch to an AI draft anytime.',
+    help: 'No AI. Switch anytime.',
   },
 ];
 const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
@@ -467,20 +463,16 @@ function draftModeCard(): string {
     const o = draftOption(chosen);
     return `<section class="draft-card" data-testid="draft-mode-card">
       <div class="draft-top">
-        <span class="draft-question">How do you plan to draft text?</span>
+        <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
         <button type="button" class="ghost small draft-toggle-btn" data-act="draft-change" data-testid="draft-change" aria-expanded="false" aria-controls="draft-mode-options">Change</button>
       </div>
-      <div class="draft-body">
-        <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
-        <span class="draft-short">${o.short}</span>
-        ${nerdHeldBack() ? `<span class="draft-short" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</span>` : ''}
-      </div>
+      ${nerdHeldBack() ? `<div class="draft-body"><span class="draft-short" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</span></div>` : ''}
     </section>`;
   }
   const selected = pendingDraftMode;
   return `<section class="draft-card" data-testid="draft-mode-card">
     <div class="draft-top">
-      <span class="draft-question" id="draft-mode-question">How do you plan to draft text?</span>
+      <span class="draft-question" id="draft-mode-question">Draft text</span>
       <button type="button" class="ghost small draft-toggle-btn" data-act="draft-close" data-testid="draft-close" aria-expanded="true" aria-controls="draft-mode-options">Close</button>
     </div>
     <div class="draft-body">
@@ -540,29 +532,27 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
     <h2 class="acc-head"><span class="num">${num}</span> Questions <span class="acc-status" data-testid="questions-status">${d.content && !missingLabels(d).length ? 'Completed' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
-    <p class="q-intro">Answer a few questions. The AI uses them to draft this page.</p>
     ${d.content ? `<div class="notice lock-note" data-testid="answers-notice">
       <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
       ${isLocked
         ? '<button type="button" class="ghost small" data-act="unlock" data-testid="unlock-to-edit">Unlock to Edit</button>'
         : '<button type="button" class="ghost small" data-act="cancel-edit" data-testid="cancel-edit">Cancel Edit</button>'}</div>
-      <p>If you change an answer, use <em>Revise the draft</em> below. Changes you made to the page by hand are kept.</p>
+      <p>Changed answers need <em>Revise</em>. Hand edits stay.</p>
     </div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
-      <span class="qtext">${esc(WORK_TYPE_QUESTION.text)} <span class="req">Required</span></span>
+      <span class="qtext">${esc(WORK_TYPE_QUESTION.text)} <span class="req" aria-label="required">*</span></span>
       <input data-setting="workType" data-testid="work-type" value="${esc(project.settings.workType ?? '')}" placeholder="${esc(WORK_TYPE_QUESTION.placeholder)}"${isLocked || disabled ? ' disabled' : ''}>
-      <span class="qhelp">${esc(WORK_TYPE_QUESTION.help)}</span>
     </label>
     <div class="q">
       <span class="qtext">Present as</span>
       <div class="seg" role="group" aria-label="Present as">${PRESENT_AS_OPTIONS.map((o) => `<button type="button" data-act="present-as" data-value="${o.id}" data-testid="present-as-${o.id}" aria-pressed="${presentAsOf(project) === o.id}"${isLocked || disabled ? ' disabled' : ''}>${o.label}</button>`).join('')}</div>
-      <span class="qhelp">Who the site speaks to. Switching rewords the questions and reframes the copy on the next revise. Your answers stay.</span>
+      <span class="qhelp">Who the site speaks to.</span>
     </div>
     <form class="questions" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
-          <span class="qtext">${esc(q.text)} <span class="${q.required ? 'req' : 'opt'}">${q.required ? 'Required' : 'Optional'}</span></span>
+          <span class="qtext">${esc(q.text)}${q.required ? ' <span class="req" aria-label="required">*</span>' : ''}</span>
           ${q.multiline
             ? `<textarea name="${q.id}" rows="3"${isLocked || disabled ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">${esc(d.answers[q.id] ?? '')}</textarea>`
             : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked || disabled ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
@@ -596,14 +586,14 @@ function connectedLine(mode: DraftMode): string {
 
 function robotSetupBody(): string {
   return `
-    <p>Get a free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>, then paste it here. No card needed.</p>
+    <p>Get a free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>. No card needed.</p>
     <label class="q"><span class="qtext">Gemini API key</span>
       <input type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your key"></label>
     <ul class="advice">
-      <li>Your key is stored only in this browser and sent only to Google. Benchdog Works has no server.</li>
-      <li>Drafting a page sends your answers to Google Gemini.</li>
-      <li>The free tier costs nothing and needs no card. On the free tier, Google may use what you send to improve its products.</li>
-      <li>You can disconnect and erase the key at any time. Your pages stay.</li>
+      <li>Key stays in this browser; sent only to Google.</li>
+      <li>Answers go to Google Gemini.</li>
+      <li>Free tier: Google may use what you send to improve its products.</li>
+      <li>Disconnect anytime to erase the key.</li>
     </ul>
     ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}`;
 }
@@ -619,14 +609,14 @@ function nerdSetupBody(): string {
   const saved = ollamaStore.get();
   const address = saved.address || OLLAMA_DEFAULT_ADDRESS;
   return `
-    <p>Drafting runs on a model in Ollama on this computer. Your answers never leave this computer.</p>
+    <p>Answers never leave this computer.</p>
     <label class="q"><span class="qtext">Ollama address</span>
       <input data-testid="ollama-address" value="${esc(address)}" autocomplete="off"></label>
     ${ollamaModels ? (ollamaModels.length ? `<label class="q"><span class="qtext">Model</span>
       <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>`
       : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}
     ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
-    <p class="qhelp">If the check cannot reach Ollama, make sure Ollama is running on this computer, then check again.</p>`;
+    <p class="qhelp">Make sure Ollama is running, then check again.</p>`;
 }
 function nerdActions(): string {
   const hasModels = !!(ollamaModels && ollamaModels.length);
@@ -790,9 +780,9 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
   return `<section class="step" id="revise">
     <h2><span class="num">2</span> ${verb}</h2>
     <p>${d.content
-      ? 'The AI drafts a new version of this page, or catches up with changed answers. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
-      : 'The AI writes a draft from your answers. It may still leave open questions, listed below the draft.'}</p>
-    ${missing.length && !d.content ? `<div class="notice">Answer the required questions first: ${missing.map(esc).join(', ')}.</div>` : ''}
+      ? 'Hand edits stay. Conflicts are yours to choose.'
+      : 'Open questions, if any, appear below.'}</p>
+    ${missing.length && !d.content ? `<div class="notice">Answer the questions above first.</div>` : ''}
     <div class="row"><button type="button" data-act="ai-draft" data-testid="ai-draft"${busy || (missing.length && !d.content) ? ' disabled' : ''}>${busy ? 'Drafting…' : verb}</button>
     ${busy ? '<span aria-live="polite">Working. <span data-ai-elapsed>0:00</span> so far. A local model can take a few minutes.</span>' : ''}</div>
     ${aiFailureBlock(d)}
@@ -827,19 +817,19 @@ function buildPanel(d: PageDraft): string {
   ${questionsSection(d, 1)}
 
   ${d.content ? reviseStep(d) : `<section class="step">
-    <h2><span class="num">2</span> Copy the prompt to draft this page</h2>
-    <p>Paste it into ChatGPT, Claude, Gemini, or any chat AI, and it writes a draft. It may ask up to three clarifying questions first; answer them in that chat.</p>
+    <h2><span class="num">2</span> Copy prompt</h2>
+    <p>Paste into your favorite chat AI.</p>
     <div data-slot="prompt">${promptBlock(d, missing)}</div>
   </section>`}
 
   <section class="step">
-    <h2><span class="num">3</span> ${d.content ? 'Paste the revised draft reply here' : 'Paste the draft reply here'}</h2>
+    <h2><span class="num">3</span> Paste reply</h2>
     <p>${d.content
-      ? 'Paste the whole reply (chatter is fine). The app updates the page automatically. Anything you changed by hand stays as you left it; if the AI also changed something you edited, you get to choose.'
-      : 'Paste the whole reply (chatter is fine). The draft appears on the page automatically.'}</p>
-    ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">You edited this page by hand before this version of the app tracked edits. Pasting a new reply will replace those edits (you will be asked first).</div>' : ''}
-    <textarea data-reply="${d.id}" rows="5" placeholder="Paste the draft reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
-    <p class="reply-hint" data-testid="reply-hint" hidden>That doesn't look like a draft reply yet. Paste the whole reply, including the portfolio-page block.</p>
+      ? 'Paste the whole reply. Hand edits stay; conflicts are yours to choose.'
+      : 'Paste the whole reply.'}</p>
+    ${d.content && d.manualEdits && !d.editedFields ? '<div class="notice">Older hand edits are not tracked. A new reply may replace them; you will be asked first.</div>' : ''}
+    <textarea data-reply="${d.id}" rows="5" placeholder="Paste reply…" data-testid="reply">${esc(d.rawReply ?? '')}</textarea>
+    <p class="reply-hint" data-testid="reply-hint" hidden>Not a draft reply yet. Paste the whole reply.</p>
     ${res ? resultBlock(res) : ''}
     ${conflictsBlock(d)}
     ${d.content ? aiNotes(d) : ''}
@@ -862,16 +852,13 @@ function staleNotice(d: PageDraft, withButton = false): string {
   if (!d.content) return '';
   const n = changedAnswers(d, project).length;
   if (!n) return '';
-  return `<div class="notice stale" data-testid="stale">You changed ${n === 1 ? 'an answer' : `${n} answers`} since the AI wrote this page, so the page may be out of date.
-    ${withButton ? reviseButton('small') : 'Use <em>Revise the draft</em> below to update it.'}</div>`;
+  return `<div class="notice stale" data-testid="stale">Answers changed. ${withButton ? reviseButton('small') : 'Use <em>Revise</em> below.'}</div>`;
 }
 
 function reviseStep(d: PageDraft): string {
   return `<section class="step" id="revise">
     <h2><span class="num">2</span> Revise the draft</h2>
-    <p>Want the AI to draft a new version of this page, or catch up with changed answers? Copy the prompt and paste it into the same chat or a new one.
-    It includes the page as it is now, with your hand edits, and asks the AI to leave those alone unless you say otherwise.
-    To steer it, unlock the answers above and edit the last question.</p>
+    <p>Copy into any chat AI. Hand edits stay unless you say otherwise.</p>
     ${promptPreview(buildRevisePrompt(d, project), 'revise-prompt', 'copy-revise', 'revise-prompt')}
   </section>`;
 }
@@ -882,8 +869,8 @@ function conflictsBlock(d: PageDraft): string {
   const cs = d.conflicts ?? [];
   if (!cs.length) return '';
   return `<div class="conflicts" data-testid="conflicts">
-    <strong>The AI suggested changes to ${cs.length === 1 ? 'a field' : `${cs.length} fields`} you edited by hand.</strong>
-    <p>Your version is on the page now. Choose which to keep for each one.</p>
+    <strong>AI changed ${cs.length === 1 ? 'a field' : `${cs.length} fields`} you edited.</strong>
+    <p>Yours is on the page. Choose per field.</p>
     <div class="row"><button type="button" class="small" data-act="keep-all" data-testid="keep-all">Keep all mine</button>
       <button type="button" class="ghost small" data-act="take-all" data-testid="take-all">Use all of the AI's</button></div>
     <ol>${cs.map((c, i) => `<li data-testid="conflict-${i}"><div class="clabel">${esc(c.label)}</div>
@@ -895,13 +882,13 @@ function conflictsBlock(d: PageDraft): string {
 /** Compact prompt in the subbar when changed answers leave the page out of date. */
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d, project).length > 0;
-  return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Your answers changed since the AI wrote this page, so it may be out of date.' : 'Want the AI to rework this page? Your hand edits are kept.'}
+  return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Answers changed.' : 'Rework this page? Hand edits stay.'}
     ${reviseButton('small ghost', 'goto-revise')}</div>`;
 }
 
 function promptBlock(d: PageDraft, missing: string[]): string {
   if (missing.length) {
-    return `<div class="notice">Answer the required questions first: ${missing.map(esc).join(', ')}.</div>`;
+    return `<div class="notice">Answer the questions above first.</div>`;
   }
   return promptPreview(buildPrompt(d, project), 'prompt', 'copy');
 }

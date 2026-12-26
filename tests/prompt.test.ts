@@ -36,7 +36,7 @@ describe('questions', () => {
     expect(siteName.text).toBe('Studio or site name');
     expect(siteName.required).toBe(false);
     expect(siteName.placeholder).toBe('Your name, unless you use a studio name');
-    expect(siteName.help).toBe('Shown in the browser tab, and next to your name in the header if it differs from your name. Leave blank to use your name.');
+    expect(siteName.help).toBe('Blank uses your name.');
   });
 });
 
@@ -113,7 +113,7 @@ describe('work type in the prompt', () => {
   });
 
   it('never prefills the kind of work: blank stays blank, placeholder only', () => {
-    expect(WORK_TYPE_QUESTION.placeholder).toBe('designer');
+    expect(WORK_TYPE_QUESTION.placeholder).toBe('UX design, photography, illustration...');
     const project = exampleProject();
     const home = project.pages.find((p) => p.pageType === 'home')!;
     project.settings.workType = '   ';
