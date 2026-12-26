@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { packRows, pageBlocks } from '../src/core/blocks.ts';
-import { addFact, blankPage } from '../src/core/edit.ts';
+import { blankPage } from '../src/core/edit.ts';
 import { buildSite, renderPage, renderSitemap, MANIFEST_PATH } from '../src/core/render.ts';
 import { filledExample } from './helpers.ts';
 import type { OutFile, PortfolioPageV1 } from '../src/core/types.ts';
@@ -48,9 +48,8 @@ describe('buildSite', () => {
     expect(home).toContain('href="work/pocket-loop/"');
   });
 
-  it('renders facts, sections, and visible placeholders for required images', () => {
+  it('renders sections and visible placeholders for required images', () => {
     const cs = text(files, 'work/pocket-loop/index.html');
-    expect(cs).toContain('Helion Tools (fictional example)');
     expect(cs).toContain('<h2>Outcome</h2>');
     expect(cs).toContain('<strong>living hinge</strong>');
     expect(cs).toContain('Image needed</span><span>A research photo of how an electrician packs a van');
@@ -145,7 +144,7 @@ describe('buildSite', () => {
   it('shows un-edit buttons only on hand-edited fields, never in the built site', () => {
     const p = filledExample();
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
-    cs.editedFields = ['title', 'metaDescription', 'navLabel', 'facts.0.value'];
+    cs.editedFields = ['title', 'metaDescription', 'navLabel', 'sections.1.heading', 'sections.1.body'];
     p.settings.ownerName = 'Dana R.';
     const home = p.pages.find((d) => d.pageType === 'home')!.content!;
     const preview = renderPage(p, home, {}, { inlineCss: true, editable: true });
@@ -153,8 +152,9 @@ describe('buildSite', () => {
     expect(preview).toContain('data-pc-release-site="ownerName"');
     const csPreview = renderPage(p, cs.content!, {}, { inlineCss: true, editable: true });
     expect(csPreview).toContain('data-pc-release="title"');
-    expect(csPreview).toContain('data-pc-release="facts.0.value"');
     expect(csPreview).toContain('data-pc-release="navLabel"');
+    expect(csPreview).toContain('data-pc-release="sections.1.heading"');
+    expect(csPreview).toContain('data-pc-release="sections.1.body"');
     const built = text(buildSite(p).files, 'index.html') + text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('data-pc-release');
     expect(built).not.toContain('pc-release');
@@ -315,7 +315,6 @@ describe('editable preview markup', () => {
     expect(html).toContain('data-pc-field="body" data-pc-section="0"'); // the intro in the hero
     expect(html).toContain('data-pc-field="heading" data-pc-section="1"');
     expect(html).toContain('data-pc-field="body" data-pc-section="1"');
-    expect(html).toContain('data-pc-field="fact-value" data-pc-fact="0"');
     expect(html).toContain('data-pc-block="image" data-pc-image="1"');
     expect(html).toContain('role="slider"');
     expect(html).toContain('data-pc-width');
@@ -353,13 +352,8 @@ describe('insert zones in the editable preview', () => {
     // The menu is hidden until its button is clicked (shown only by the open state).
     expect(preview).toContain('.pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;');
     expect(preview).toContain('.pc-insert-open .pc-insert-menu{display:block}');
-    // A page with facts still shows the "+" to add another one, in the next grid space after the last fact.
-    expect(preview).toContain('data-pc-add-fact');
-    expect(preview).toMatch(/<button[^>]*data-pc-add-fact[^>]*aria-label="Add Fact"[^>]*>\+<\/button>/);
-    expect(preview.indexOf('data-pc-add-fact')).toBeGreaterThan(preview.lastIndexOf('data-pc-field="fact-value"'));
-    // Empty bodies and facts carry a placeholder for the click-to-type text.
+    // Empty bodies carry a placeholder for the click-to-type text.
     expect(preview).toContain('data-pc-field="body" data-pc-section="1" data-placeholder="Write your text here"');
-    expect(preview).toContain('data-pc-field="fact-label" data-pc-fact="0" data-placeholder="Label"');
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('data-pc-insert');
     expect(built).not.toContain('data-pc-add');
@@ -368,53 +362,45 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('pc-insert');
   });
 
-  it('every fact gets a remove button in the preview, AI-written or hand-added', () => {
+  it('a key fact is a quarter-width text block: h6 heading over plain text, same controls', () => {
     const p = filledExample();
-    const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
-    const withFact = addFact(c).page;
-    const preview = renderPage(p, withFact, {}, { inlineCss: true, editable: true });
-    expect(preview).toContain(`data-pc-fact-remove="${withFact.facts.length - 1}"`);
-    expect(preview).toContain('data-pc-fact-remove="0"');
-    expect(preview.match(/data-pc-fact-remove=/g)).toHaveLength(withFact.facts.length);
-    const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
-    expect(built).not.toContain('data-pc-fact-remove');
+    const cs = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
+    cs.sections.splice(1, 0, { id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
+    const preview = renderPage(p, cs, {}, { inlineCss: true, editable: true });
+    expect(preview).toMatch(/<h6 class="h6 text-uppercase text-body-secondary"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h6>/);
+    expect(preview).toContain('pc-block pc-w-3');
+    expect(preview).toContain('data-pc-block="text" data-pc-section="1"');
+    const built = renderPage(p, cs, {});
+    expect(built).toContain('>Role</h6>');
+    expect(built).toContain('<p>Lead designer</p>');
+    expect(built).not.toContain('pc-facts');
   });
 
-  it('edit chrome stays hidden at rest: no persistent block outline, Add Fact on hover only', () => {
+  it('edit chrome stays hidden at rest: no persistent block outline', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
     // No always-on outline on non-full-width columns; hover outlines are dotted.
     expect(preview).not.toContain('.pc-block:not(.pc-w-12)');
     expect(preview).toContain('.pc-block:hover>.pc-text{outline:2px dotted');
+    expect(preview).toContain('.pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c');
     expect(preview).toContain('[data-pc-figure]:hover{outline:2px dotted');
-    // Add Fact and fact remove are absolute overlays, hidden at rest and
-    // revealed by hover or focus-within, so hovering shifts no layout.
-    expect(preview).toContain('.pc-add-fact{position:absolute;inset:0;');
-    expect(preview).toContain('opacity:0;pointer-events:none}');
-    expect(preview).toContain('.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact');
-    expect(preview).toContain('.pc-fact-remove{position:absolute;');
-    expect(preview).toContain('.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:block}');
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
-    expect(built).not.toContain('pc-add-fact');
-    expect(built).not.toContain('pc-fact-remove');
   });
 
-  it('a blank page shows its header, a "+" Add Fact button, and a single insert zone', () => {
+  it('a blank page shows its header and a single insert zone', () => {
     const p = filledExample();
     const blank = blankPage('caseStudy', []);
     p.pages.find((d) => d.pageType === 'caseStudy')!.content = blank;
     const preview = renderPage(p, blank, {}, { inlineCss: true, editable: true });
     expect(preview).toMatch(/<h1[^>]*data-pc-field="title"[^>]*>Untitled<\/h1>/);
     expect(preview).toContain('data-pc-field="subtitle"');
-    expect(preview).toContain('data-pc-add-fact');
     expect(preview.match(/data-pc-insert="/g)).toHaveLength(1);
     expect(preview).toContain('data-pc-insert="0"');
     expect(preview).not.toContain('data-pc-field="body"');
     const built = renderPage(p, blank, {});
     expect(built).toContain('>Untitled</h1>');
     expect(built).not.toContain('data-pc-insert');
-    expect(built).not.toContain('data-pc-add-fact');
     expect(built).not.toContain('pc-insert');
     expect(built).not.toContain('pc-add-fact');
   });

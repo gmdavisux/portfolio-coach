@@ -1,5 +1,5 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
-import { hasLede, toCols } from './blocks.ts';
+import { factInsertAt, factSections, hasLede, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
 import { isDraftMode } from './draft-mode.ts';
@@ -26,6 +26,15 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     if (s.breakBefore !== true) delete s.breakBefore;
   }
   if (hasLede(p)) delete p.sections[0].breakBefore;
+  // Key facts become quarter-width text blocks after the intro, on case
+  // studies only. Facts on other pages are dropped.
+  if (p.pageType === 'caseStudy' && p.facts.length) {
+    const insertAt = factInsertAt(p.sections);
+    const blocks = factSections(p.facts, new Set(p.sections.map((x) => x.id).filter(Boolean) as string[]));
+    p.sections.splice(insertAt, 0, ...blocks);
+    for (const im of p.images) if (im.sectionIndex >= insertAt) im.sectionIndex += blocks.length;
+  }
+  p.facts = [];
   for (const im of p.images) {
     const w = toCols(im.width);
     if (w === undefined) delete im.width; else im.width = w;
@@ -123,6 +132,22 @@ export function migrateProject(project: SiteProject): SiteProject {
   for (const d of p.pages) {
     migrateSteering(d);
     if (!d.content) continue;
+    // Hand-edit paths for facts move to the text blocks they become.
+    if (d.content.pageType === 'caseStudy' && d.content.facts.length) {
+      const insertAt = factInsertAt(d.content.sections);
+      const count = d.content.facts.length;
+      const remap = (path: string): string => {
+        const fact = /^facts\.(\d+)\.(label|value)$/.exec(path);
+        if (fact) return `sections.${insertAt + Number(fact[1])}.${fact[2] === 'label' ? 'heading' : 'body'}`;
+        const sec = /^sections\.(\d+)\.(.+)$/.exec(path);
+        if (sec && Number(sec[1]) >= insertAt) return `sections.${Number(sec[1]) + count}.${sec[2]}`;
+        return path;
+      };
+      if (d.editedFields) d.editedFields = d.editedFields.map(remap);
+      if (d.conflicts) d.conflicts = d.conflicts.map((c) => ({ ...c, path: remap(c.path) }));
+    } else if (d.editedFields) {
+      d.editedFields = d.editedFields.filter((path) => !path.startsWith('facts.'));
+    }
     d.content = migratePage(d.content, siteNames);
     const taken = p.pages.filter((x) => x.id !== d.id && x.content).map((x) => x.content!.slug);
     syncCaseStudyTitle(d, taken);

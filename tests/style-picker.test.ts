@@ -125,8 +125,9 @@ describe('reading the optional reply fields', () => {
     expect(r.warnings.join('\n')).not.toMatch(/headingLevel|bodyStyle/);
   });
 
-  it('is not in the AI prompt, so no fresh prompt is needed', () => {
-    expect(buildPrompt(csDraft(), project)).not.toMatch(/headingLevel|bodyStyle/);
+  it('headingLevel is in the AI prompt for key-fact blocks; bodyStyle is not', () => {
+    expect(buildPrompt(csDraft(), project)).toMatch(/headingLevel/);
+    expect(buildPrompt(csDraft(), project)).not.toMatch(/bodyStyle/);
   });
 
   it('is in the page JSON a revise prompt sends, so the AI keeps it', () => {

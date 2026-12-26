@@ -10,7 +10,7 @@ export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'c
  */
 export type Width = number;
 
-export const HEADING_LEVELS = [2, 3, 4] as const;
+export const HEADING_LEVELS = [2, 3, 4, 6] as const;
 /** 'none' hides the heading (its words stay, so picking a level brings it back). */
 export type HeadingLevel = (typeof HEADING_LEVELS)[number] | 'none';
 export const BODY_STYLES = ['none', 'normal', 'lead', 'small'] as const;

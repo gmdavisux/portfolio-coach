@@ -67,8 +67,8 @@ export function emptyStateText(mode: DraftMode): { lead: string[]; also: string[
           'Or you can also:',
         ],
         also: [
-          'Choose Got it below, then write it myself in this preview pane',
           'Choose Change in the panel on the left to connect to Gemini with an API key, or to switch to Animal mode and write every page myself',
+          'Directly add and edit text and images in this preview pane',
         ],
       };
     case 'api':

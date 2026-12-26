@@ -103,11 +103,12 @@ export function setSectionField(page: PortfolioPageV1, index: number, field: 'he
 export function setHeadingLevel(page: PortfolioPageV1, index: number, level: HeadingLevel): EditResult {
   const s = page.sections[index];
   if (!s) return { page, error: 'No such section.' };
-  if (level !== 'none' && !HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3 or H4.' };
+  if (level !== 'none' && !HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3, H4 or H6.' };
   if (isLedeSection(page, index)) return { page, error: 'The intro at the top of the page has no heading.' };
   const p = clone(page);
   if (level === 'none') p.sections[index].headingLevel = 'none';
   else if (level === 2) delete p.sections[index].headingLevel;
+  else if (level === 6) p.sections[index].headingLevel = 6;
   else {
     const max = maxHeadingLevel(page.sections, index);
     if (level > max) return { page, error: `The heading before this one is H${max - 1}, so this can be H${max} at most. Headings go one level deeper at a time.` };
@@ -148,15 +149,6 @@ export function setImageField(page: PortfolioPageV1, index: number, field: 'alt'
     if (v) p.images[index][field] = v;
     else delete p.images[index][field];
   } else p.images[index][field] = v;
-  return { page: p };
-}
-
-export function setFactField(page: PortfolioPageV1, index: number, field: 'label' | 'value', value: string): EditResult {
-  if (!page.facts[index]) return { page, error: 'No such fact.' };
-  const v = value.replace(/\s+/g, ' ').trim();
-  if (!v) return { page, error: 'A fact needs both a label and a value.' };
-  const p = clone(page);
-  p.facts[index][field] = v;
   return { page: p };
 }
 
@@ -490,41 +482,6 @@ export function insertImage(page: PortfolioPageV1, at: number): InsertImageResul
     sectionIndex,
     createdSection,
     mapPath: (path) => path,
-  };
-}
-
-/** Add a fact at the end, empty so the user fills it in on the page. Marked handAdded. */
-export function addFact(page: PortfolioPageV1): { page: PortfolioPageV1; index: number } {
-  const p = clone(page);
-  p.facts.push({ label: '', value: '', handAdded: true });
-  return { page: p, index: p.facts.length - 1 };
-}
-
-export interface RemoveFactResult {
-  page: PortfolioPageV1;
-  /** Remembered on the draft so a revised AI reply cannot bring the fact back. */
-  removal?: Removal;
-  /** Where a hand-edit path (or conflict path) points after the removal; null when its field is gone. */
-  mapPath: (path: string) => string | null;
-  error?: string;
-}
-
-/** Remove one fact. Facts after it renumber, and their hand-edit paths move with them. */
-export function removeFact(page: PortfolioPageV1, index: number): RemoveFactResult {
-  if (!page.facts[index]) return { page, error: 'No such fact.', mapPath: (path) => path };
-  const gone = page.facts[index];
-  const p = clone(page);
-  p.facts.splice(index, 1);
-  return {
-    page: p,
-    removal: { kind: 'fact', label: gone.label, value: gone.value },
-    mapPath: (path) => {
-      const m = /^facts\.(\d+)\.(.+)$/.exec(path);
-      if (!m) return path;
-      const n = Number(m[1]);
-      if (n === index) return null;
-      return n > index ? `facts.${n - 1}.${m[2]}` : path;
-    },
   };
 }
 

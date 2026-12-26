@@ -1,5 +1,7 @@
-// Limited Markdown -> HTML: paragraphs, **bold**, *italic*, [links](url), bullet and numbered lists.
+// Limited Markdown -> HTML: paragraphs, **bold**, *italic*, [links](url),
+// {color:#b02a37}colored text{/color}, bullet and numbered lists.
 // Everything else (raw HTML, headings, images) is escaped and shown as text.
+import { normalizeColor } from './format.ts';
 
 export function escapeHtml(s: string): string {
   return s
@@ -17,11 +19,31 @@ function safeUrl(url: string): string | null {
   return null;
 }
 
+/** Plain words with inline marks removed, for titles and other plain places. */
+export function stripInline(text: string): string {
+  return text
+    .replace(/\{color:[^}]+\}/g, '')
+    .replace(/\{\/color\}/g, '')
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*]+?)\*\*/g, '$1')
+    .replace(/__([^_]+?)__/g, '$1')
+    .replace(/\*([^*]+?)\*/g, '$1')
+    .replace(/_([^_]+?)_/g, '$1');
+}
+
 /** Inline formatting on one line of text. */
 export function inline(text: string): string {
-  // Pull links out first so their URLs are not touched by emphasis rules.
+  // Pull colored spans out first; their insides get full inline formatting.
+  const spans: string[] = [];
+  const colored = text.replace(/\{color:([^}]+)\}([\s\S]*?)\{\/color\}/g, (m, raw: string, inner: string) => {
+    const color = normalizeColor(raw);
+    if (!color) return m;
+    spans.push(`<span style="color:${escapeHtml(color)}">${inline(inner)}</span>`);
+    return `\u0001${spans.length - 1}\u0001`;
+  });
+  // Pull links out next so their URLs are not touched by emphasis rules.
   const links: string[] = [];
-  let s = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => {
+  let s = colored.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => {
     const safe = safeUrl(url);
     if (!safe) return m;
     const ext = /^https?:/i.test(safe) ? ' rel="noopener"' : '';
@@ -29,7 +51,9 @@ export function inline(text: string): string {
     return `\u0000${links.length - 1}\u0000`;
   });
   s = inlineNoLinks(s);
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => links[Number(i)]);
+  return s
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => links[Number(i)])
+    .replace(/\u0001(\d+)\u0001/g, (_, i: string) => spans[Number(i)]);
 }
 
 function inlineNoLinks(text: string): string {

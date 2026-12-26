@@ -1,6 +1,6 @@
 // Finds the ```portfolio-page block in an AI reply, parses it, and validates it
 // against schemaVersion 1. Never guesses: anything wrong becomes a friendly error.
-import { defaultWidth, parseBodyStyle, parseBool, parseHeadingLevel, parseWidth } from './blocks.ts';
+import { defaultWidth, factInsertAt, factSections, parseBodyStyle, parseBool, parseHeadingLevel, parseWidth } from './blocks.ts';
 import { newSectionId } from './edit.ts';
 import { splitTitle } from './titles.ts';
 import { IMAGE_PURPOSES, PAGE_TYPES, type ImagePurpose, type PageType, type PortfolioPageV1 } from './types.ts';
@@ -157,7 +157,7 @@ const FIELD_NAMES: Record<string, string> = {
   schemaVersion: 'schemaVersion', pageType: 'page type', slug: 'slug', title: 'title',
   metaDescription: 'meta description', navLabel: 'menu label (navLabel)', includeInNav: 'includeInNav',
   sections: 'sections', images: 'images list', openQuestions: 'openQuestions list',
-  assumptions: 'assumptions list', facts: 'facts list',
+  assumptions: 'assumptions list',
 };
 const REQUIRED = Object.keys(FIELD_NAMES);
 
@@ -399,6 +399,20 @@ export function validatePage(
 
 /** Keep only schema fields, trimmed, in a stable key order. */
 function normalize(p: PortfolioPageV1): PortfolioPageV1 {
+  const sections: PortfolioPageV1['sections'] = p.sections.map((s) => ({
+    ...(s.id ? { id: s.id } : {}),
+    heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12,
+    ...(s.headingLevel && s.headingLevel !== 2 && s.heading?.trim() ? { headingLevel: s.headingLevel } : {}),
+    ...(s.bodyStyle && s.bodyStyle !== 'normal' ? { bodyStyle: s.bodyStyle } : {}),
+    ...(s.breakBefore === true ? { breakBefore: true } : {}),
+  }));
+  // Key facts become quarter-width text blocks after the intro. Only case
+  // studies have them; facts sent for other pages are dropped.
+  const factBlocks = p.pageType === 'caseStudy'
+    ? factSections(p.facts ?? [], new Set(sections.map((s) => s.id).filter(Boolean) as string[]))
+    : [];
+  const insertAt = factInsertAt(sections);
+  sections.splice(insertAt, 0, ...factBlocks);
   return {
     schemaVersion: 1,
     pageType: p.pageType,
@@ -408,13 +422,7 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
     metaDescription: p.metaDescription.trim(),
     navLabel: p.navLabel.trim(),
     includeInNav: p.includeInNav,
-    sections: p.sections.map((s) => ({
-      ...(s.id ? { id: s.id } : {}),
-      heading: s.heading?.trim() || null, body: s.body.trim(), width: s.width ?? 12,
-      ...(s.headingLevel && s.headingLevel !== 2 && s.heading?.trim() ? { headingLevel: s.headingLevel } : {}),
-      ...(s.bodyStyle && s.bodyStyle !== 'normal' ? { bodyStyle: s.bodyStyle } : {}),
-      ...(s.breakBefore === true ? { breakBefore: true } : {}),
-    })),
+    sections,
     images: p.images.map((i) => ({
       id: i.id, suggestedShot: i.suggestedShot.trim(), purpose: i.purpose,
       ...(i.description?.trim() ? { description: i.description.trim() } : {}),
@@ -423,10 +431,11 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
       ...(i.breakBefore === true ? { breakBefore: true } : {}),
       ...(i.caption?.trim() ? { caption: i.caption.trim() } : {}),
       alt: i.alt.trim(),
-      sectionIndex: i.sectionIndex, optional: i.optional,
+      sectionIndex: i.sectionIndex >= insertAt ? i.sectionIndex + factBlocks.length : i.sectionIndex,
+      optional: i.optional,
     })),
     openQuestions: [...p.openQuestions],
     assumptions: [...p.assumptions],
-    facts: p.facts.map((f) => ({ label: f.label.trim(), value: f.value.trim() })),
+    facts: [],
   };
 }

@@ -1,19 +1,20 @@
 import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questionsFor, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback, looksLikeReply } from '../core/extract.ts';
-import { buildSite, cardImageIndex, renderPage } from '../core/render.ts';
+import { buildSite, cardImageIndex, headingParts, renderPage } from '../core/render.ts';
 import { makeZip } from '../core/zip.ts';
 import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makeProjectFile, parseProjectFile, withEditableFile, type ImportedProject } from '../core/project-file.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
-import { escapeHtml as esc, markdownToHtml } from '../core/markdown.ts';
+import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { addFact, blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, removeFact, setBlockBreak, setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, setBlockBreak, setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
+import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
@@ -1020,7 +1021,9 @@ function reloadPreviewSoon(): void {
   reloadTimer = window.setTimeout(reloadPreview, 250);
 }
 
-const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'fact-label', 'fact-value', 'card-title', 'card-text', 'owner-name', 'site-name', 'work-heading', 'nav-label', 'caption']);
+const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'card-title', 'card-text', 'owner-name', 'site-name', 'work-heading', 'nav-label', 'caption']);
+/** Fields whose text may carry bold, italic, link, and color marks. */
+const FORMAT_FIELDS = new Set(['body', 'title', 'subtitle', 'heading']);
 const SITE_FIELDS = new Set(['owner-name', 'site-name', 'work-heading']);
 
 let wiredPreview: Document | null = null;
@@ -1037,6 +1040,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
   if (!doc.querySelector('[data-pc-field]')) return;
   const already = doc === wiredPreview;
   wiredPreview = doc;
+  markPanelTarget();
   // Say plainly what un-editing will do on this field: restore the AI's
   // original wording now, or only release it to the next revise.
   doc.querySelectorAll<HTMLElement>('[data-pc-release]').forEach((b) => {
@@ -1058,7 +1062,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
   if (previewScroll) win.scrollTo(0, previewScroll);
   if (previewRefocus) { doc.querySelector<HTMLElement>(previewRefocus)?.focus(); previewRefocus = ''; }
 
-  const field = (t: EventTarget | null) => (t as Element | null)?.closest?.('[data-pc-field]') as HTMLElement | null;
+  const field = (t: EventTarget | null) => {
+    const node = t as Node | null;
+    const el = node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
+    return el?.closest('[data-pc-field]') as HTMLElement | null;
+  };
   const content = () => current()!.content!;
   /** The page (and its draft) a preview field edits. A card's fields belong to its case study; the rest belong to the page in view. On an unedited page the transient page stands in for reading; a real edit creates the content first (see apply). */
   const pageOfField = (el: HTMLElement): { page: PortfolioPageV1; draft: PageDraft } | null => {
@@ -1090,7 +1098,6 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (!target) return '';
     const c = target.page;
     const i = Number(el.dataset.pcSection);
-    const f = Number(el.dataset.pcFact);
     switch (el.dataset.pcField) {
       case 'nav-label': return c.navLabel;
       case 'caption': return c.images[Number(el.dataset.pcImage)]?.caption ?? '';
@@ -1100,8 +1107,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       case 'subtitle': return c.subtitle ?? '';
       case 'heading': return c.sections[i]?.heading ?? '';
       case 'body': return c.sections[i]?.body ?? '';
-      case 'fact-label': return c.facts[f]?.label ?? '';
-      default: return c.facts[f]?.value ?? '';
+      default: return '';
     }
   };
   const apply = (el: HTMLElement, v: string): void => {
@@ -1128,7 +1134,6 @@ function wirePreview(frame: HTMLIFrameElement): void {
     // Typing in the header of an unedited page creates the page first, under its name.
     const c = target.draft.content ?? ensureContent(target.draft);
     const i = Number(el.dataset.pcSection);
-    const f = Number(el.dataset.pcFact);
     let res: EditResult;
     switch (el.dataset.pcField) {
       case 'nav-label': res = setPageField(c, 'navLabel', v); break;
@@ -1139,8 +1144,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       case 'subtitle': res = setPageField(c, 'subtitle', v); break;
       case 'heading': res = setSectionField(c, i, 'heading', v); break;
       case 'body': res = setSectionField(c, i, 'body', v); break;
-      case 'fact-label': res = setFactField(c, f, 'label', v); break;
-      default: res = setFactField(c, f, 'value', v);
+      default: return;
     }
     if (!res.error) {
       commitContent(res.page, target.draft);
@@ -1154,11 +1158,14 @@ function wirePreview(frame: HTMLIFrameElement): void {
 
   doc.addEventListener('focusin', (e) => {
     const el = field(e.target);
-    if (!el || el.dataset.pcField !== 'body' || el.dataset.editing) return;
+    if (!el || !FORMAT_FIELDS.has(el.dataset.pcField!) || el.dataset.editing) return;
     // Show the Markdown source while editing so bold, lists and links survive.
+    // A header line with no marks yet keeps the words as shown (the headline
+    // or subtitle may be derived from other fields).
     el.dataset.editing = '1';
     el.classList.add('pc-editing');
-    el.textContent = stored(el);
+    const src = stored(el);
+    el.textContent = el.dataset.pcField === 'body' || /[*{[]/.test(src) ? src : (el.textContent ?? src);
     const r = doc.createRange();
     r.selectNodeContents(el);
     r.collapse(false);
@@ -1173,12 +1180,163 @@ function wirePreview(frame: HTMLIFrameElement): void {
   doc.addEventListener('focusout', (e) => {
     const el = field(e.target);
     if (!el) return;
-    if (el.dataset.pcField === 'body') {
+    if (FORMAT_FIELDS.has(el.dataset.pcField!)) {
       el.classList.remove('pc-editing');
       delete el.dataset.editing;
-      el.innerHTML = markdownToHtml(stored(el));
+      if (el.dataset.pcField === 'body') el.innerHTML = markdownToHtml(stored(el));
+      else if (el.dataset.pcField === 'heading') el.innerHTML = inline(stored(el));
+      else {
+        const target = pageOfField(el);
+        const names = resolveSiteText(project);
+        const parts = target ? headingParts(target.page, [names.siteName, names.ownerName]) : null;
+        el.innerHTML = inline(el.dataset.pcField === 'title' ? (parts?.headline ?? stored(el)) : (parts?.subtitle ?? stored(el)));
+      }
     } else el.textContent = stored(el);
   });
+  // Floating B / I / Link toolbar for selected body text. It edits the
+  // Markdown source in place, so the saved page keeps ordinary Markdown.
+  const formatBar = doc.createElement('div');
+  formatBar.className = 'pc-format-bar';
+  formatBar.dataset.testid = 'format-bar';
+  formatBar.hidden = true;
+  formatBar.innerHTML = `
+    <button type="button" data-format="bold" data-testid="format-bold" aria-label="Bold" title="Bold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h7a4 4 0 0 1 0 8H7zM7 12h8a4 4 0 0 1 0 8H7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></button>
+    <button type="button" data-format="italic" data-testid="format-italic" aria-label="Italic" title="Italic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h9M5 20h9M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <button type="button" data-format="link" data-testid="format-link" aria-label="Link" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 5.9M14 10a5 5 0 0 0-7.1 0L4.1 12.8a5 5 0 0 0 7.1 7.1L13 18.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button type="button" data-format="color" data-testid="format-color" aria-label="Text color" title="Text color"><span class="pc-format-swatch" data-testid="format-swatch"></span></button>
+    <span class="pc-format-link" hidden>
+      <input type="text" inputmode="url" data-testid="format-url" placeholder="https:// or mailto:" aria-label="Link address">
+      <button type="button" data-format-apply data-testid="format-apply">Apply</button>
+      <span class="pc-format-error" data-testid="format-error" role="alert" hidden>Not a valid link. Try https://example.com or mailto:name@example.com.</span>
+    </span>
+    <span class="pc-format-color" hidden>
+      <input type="text" data-testid="format-color-value" placeholder="#b02a37 or rgb(176, 42, 55)" aria-label="Text color value">
+      <button type="button" data-format-color-apply data-testid="format-color-apply">Apply</button>
+      <span class="pc-format-error" data-testid="format-color-error" role="alert" hidden>Not a valid color. Try #b02a37, rgb(176, 42, 55), or rgba(176, 42, 55, 0.8). Leave empty to remove color.</span>
+    </span>`;
+  doc.body.append(formatBar);
+  const linkBox = formatBar.querySelector<HTMLElement>('.pc-format-link')!;
+  const linkInput = formatBar.querySelector<HTMLInputElement>('[data-testid="format-url"]')!;
+  const linkError = formatBar.querySelector<HTMLElement>('[data-testid="format-error"]')!;
+  const colorBox = formatBar.querySelector<HTMLElement>('.pc-format-color')!;
+  const colorInput = formatBar.querySelector<HTMLInputElement>('[data-testid="format-color-value"]')!;
+  const colorError = formatBar.querySelector<HTMLElement>('[data-testid="format-color-error"]')!;
+  const swatch = formatBar.querySelector<HTMLElement>('[data-testid="format-swatch"]')!;
+  let formatTarget: { el: HTMLElement; start: number; end: number } | null = null;
+  const hideFormatBar = () => {
+    formatBar.hidden = true;
+    linkBox.hidden = true;
+    linkError.hidden = true;
+    linkInput.value = '';
+    colorBox.hidden = true;
+    colorError.hidden = true;
+    colorInput.value = '';
+  };
+  const selectionOffsets = (el: HTMLElement, range: Range): { start: number; end: number } => {
+    const before = range.cloneRange();
+    before.selectNodeContents(el);
+    before.setEnd(range.startContainer, range.startOffset);
+    const start = before.toString().length;
+    return { start, end: start + range.toString().length };
+  };
+  const showFormatBar = () => {
+    if (!linkBox.hidden || !colorBox.hidden) return;
+    const sel = win.getSelection();
+    if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) { hideFormatBar(); return; }
+    const range = sel.getRangeAt(0);
+    const el = field(range.commonAncestorContainer);
+    if (!el || !FORMAT_FIELDS.has(el.dataset.pcField!) || !el.dataset.editing || !el.contains(range.startContainer) || !el.contains(range.endContainer)) {
+      hideFormatBar();
+      return;
+    }
+    const offsets = selectionOffsets(el, range);
+    if (offsets.start === offsets.end) { hideFormatBar(); return; }
+    formatTarget = { el, ...offsets };
+    swatch.style.background = selectionColor(el.textContent ?? '', offsets.start, offsets.end)
+      || win.getComputedStyle(el).color;
+    const rect = range.getBoundingClientRect();
+    formatBar.hidden = false;
+    const barRect = formatBar.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - barRect.width / 2, win.innerWidth - barRect.width - 8));
+    const top = rect.top > barRect.height + 12 ? rect.top - barRect.height - 8 : rect.bottom + 8;
+    formatBar.style.left = `${left}px`;
+    formatBar.style.top = `${Math.max(8, top)}px`;
+  };
+  const applyFormat = (kind: InlineFormat, url = '') => {
+    if (!formatTarget) return;
+    const { el, start, end } = formatTarget;
+    const src = el.textContent ?? '';
+    const alreadyLinked = src.slice(0, start).endsWith('[') && src.slice(end).startsWith('](');
+    if (kind === 'link' && !alreadyLinked && !normalizeUrl(url)) {
+      linkError.hidden = false;
+      linkInput.focus();
+      linkInput.select();
+      return;
+    }
+    if (kind === 'color' && url.trim() && !normalizeColor(url)) {
+      colorError.hidden = false;
+      colorInput.focus();
+      colorInput.select();
+      return;
+    }
+    linkError.hidden = true;
+    colorError.hidden = true;
+    const result = formatSelection(el.textContent ?? '', start, end, kind, url);
+    if (result.text === (el.textContent ?? '')) return;
+    el.textContent = result.text;
+    apply(el, result.text);
+    el.focus();
+    const node = el.firstChild;
+    if (node) {
+      const range = doc.createRange();
+      range.setStart(node, result.start);
+      range.setEnd(node, result.end);
+      const sel = win.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    formatTarget = { el, start: result.start, end: result.end };
+    hideFormatBar();
+    showFormatBar();
+  };
+  formatBar.addEventListener('mousedown', (e) => {
+    if ((e.target as Element).closest('button')) e.preventDefault();
+  });
+  formatBar.addEventListener('click', (e) => {
+    const button = (e.target as Element).closest<HTMLElement>('[data-format]');
+    if (button) {
+      const kind = button.dataset.format as InlineFormat;
+      if (kind === 'link') {
+        colorBox.hidden = true;
+        linkBox.hidden = false;
+        linkInput.focus();
+        linkInput.select();
+      } else if (kind === 'color') {
+        linkBox.hidden = true;
+        colorBox.hidden = false;
+        if (formatTarget) colorInput.value = selectionColor(formatTarget.el.textContent ?? '', formatTarget.start, formatTarget.end);
+        colorInput.focus();
+        colorInput.select();
+      } else applyFormat(kind);
+      return;
+    }
+    if ((e.target as Element).closest('[data-format-apply]')) applyFormat('link', linkInput.value);
+    if ((e.target as Element).closest('[data-format-color-apply]')) applyFormat('color', colorInput.value);
+  });
+  linkInput.addEventListener('input', () => { linkError.hidden = true; });
+  colorInput.addEventListener('input', () => { colorError.hidden = true; });
+  colorInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); applyFormat('color', colorInput.value); }
+    if (e.key === 'Escape') { e.preventDefault(); hideFormatBar(); formatTarget?.el.focus(); }
+  });
+  linkInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); applyFormat('link', linkInput.value); }
+    if (e.key === 'Escape') { e.preventDefault(); hideFormatBar(); formatTarget?.el.focus(); }
+  });
+  doc.addEventListener('selectionchange', showFormatBar);
+  win.addEventListener('scroll', showFormatBar, true);
+  win.addEventListener('resize', showFormatBar);
+
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && closeInsertMenus(doc)) { e.preventDefault(); return; }
     if (e.key === 'Escape' && panel.onEscape()) return;
@@ -1267,9 +1425,6 @@ function wirePreview(frame: HTMLIFrameElement): void {
     }
     const add = target.closest<HTMLElement>('[data-pc-add]');
     if (add) { insertAt(add, add.dataset.pcAdd === 'image' ? 'image' : 'text'); closeInsertMenus(doc); return; }
-    if (target.closest<HTMLElement>('[data-pc-add-fact]')) { addFactHere(); return; }
-    const rmFact = target.closest<HTMLElement>('[data-pc-fact-remove]');
-    if (rmFact) { removeFactHere(rmFact); return; }
     // The × on a heading or body field hides that element (its words stay).
     // It is not a field click and it does not open the panel.
     const rmField = target.closest<HTMLElement>('[data-pc-remove-field]');
@@ -1582,34 +1737,6 @@ function insertAt(el: Element, kind: 'text' | 'image'): void {
   panel.open({ kind: 'image', index: res.imageIndex });
 }
 
-/** Add a fact to the header, and put the cursor in its label. On a page with no content yet, this creates the page first. */
-function addFactHere(): void {
-  const d = current();
-  if (!d) return;
-  const c = ensureContent(d);
-  const res = addFact(c);
-  d.content = res.page;
-  d.editedFields = addEdited(d.editedFields ?? [], [`facts.${res.index}.label`, `facts.${res.index}.value`]);
-  saveEdited(d);
-  previewRefocus = `[data-pc-field="fact-label"][data-pc-fact="${res.index}"]`;
-  reloadPreview();
-}
-
-/** Remove one fact from the header, AI-written or hand-added. The removal is remembered so a revise cannot bring it back. */
-function removeFactHere(el: Element): void {
-  const d = current();
-  const c = d?.content;
-  if (!d || !c) return;
-  const res = removeFact(c, Number((el as HTMLElement).dataset.pcFactRemove));
-  if (res.error) return;
-  d.content = res.page;
-  if (res.removal) d.removed = [...(d.removed ?? []), res.removal];
-  d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
-  d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
-  saveEdited(d);
-  reloadPreview();
-}
-
 /** Mark the page as hand-edited, save, and refresh its sidebar pill. */
 function saveEdited(d: PageDraft): void {
   d.manualEdits = true;
@@ -1672,6 +1799,19 @@ function releaseSiteField(key: 'ownerName' | 'siteName' | 'workHeading'): void {
 }
 
 // ---------- click an image or block in Preview ----------
+let panelTarget: Target | null = null;
+/** Keep the dotted outline on the block the panel is editing. */
+function markPanelTarget(): void {
+  const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
+  if (!doc) return;
+  doc.querySelectorAll('.pc-panel-target').forEach((el) => el.classList.remove('pc-panel-target'));
+  if (!panelTarget) return;
+  const sel = panelTarget.kind === 'card' ? `[data-pc-card="${panelTarget.slug}"]`
+    : panelTarget.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${panelTarget.index}"]`
+    : `[data-pc-block="image"][data-pc-image="${panelTarget.index}"]`;
+  doc.querySelector(sel)?.classList.add('pc-panel-target');
+}
+
 const panel = createPanel({
   model(t): PanelModel | null {
     if (t.kind === 'card') {
@@ -1681,8 +1821,6 @@ const panel = createPanel({
       const hero = pc.images[cardImageIndex(pc)];
       return {
         name: pc.navLabel,
-        breakBefore: false,
-        canBreak: false,
         releases: [
           ...(target.editedFields ?? []).includes('title') ? [{ path: 'title', label: 'card title' }] : [],
           ...(target.editedFields ?? []).includes('metaDescription') ? [{ path: 'metaDescription', label: 'card text' }] : [],
@@ -1705,7 +1843,7 @@ const panel = createPanel({
       const level = headingLevels(c.sections)[t.index];
       const edited = new Set(d.editedFields ?? []);
       const rel = (path: string, label: string) => edited.has(path) ? [{ path, label: canRestore(d, path) ? `${label} (restore AI wording)` : label }] : [];
-      return { name: s.heading ?? 'Intro', breakBefore: s.breakBefore === true, canBreak: !isLedeSection(c, t.index),
+      return { name: s.heading ?? 'Intro',
         releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text'),
           ...rel(`sections.${t.index}.headingLevel`, 'heading level'), ...rel(`sections.${t.index}.bodyStyle`, 'text style'),
           ...rel(`sections.${t.index}.width`, 'width'), ...rel(`sections.${t.index}.breakBefore`, 'row break')],
@@ -1715,7 +1853,7 @@ const panel = createPanel({
     if (!im) return null;
     const edited = new Set(d.editedFields ?? []);
     const rel = (key: string, label: string) => edited.has(`images.${im.id}.${key}`) ? [{ path: `images.${im.id}.${key}`, label: canRestore(d, `images.${im.id}.${key}`) ? `${label} (restore AI wording)` : label }] : [];
-    return { name: im.id, breakBefore: im.breakBefore === true, canBreak: im.purpose !== 'hero',
+    return { name: im.id,
       releases: [...rel('caption', 'caption'), ...rel('alt', 'alt text'), ...rel('description', 'notes'),
         ...rel('outline', 'outline'), ...rel('width', 'width'), ...rel('breakBefore', 'row break')],
       image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
@@ -1736,15 +1874,9 @@ const panel = createPanel({
     reloadPreview();
     return undefined;
   },
-  setBreak(t, on) {
-    if (t.kind === 'card') return 'Cards do not break rows.';
-    const d = current();
-    if (!d?.content) return undefined;
-    const res = setBlockBreak(d.content, t.kind === 'text' ? { kind: 'text', sectionIndex: t.index } : { kind: 'image', imageIndex: t.index }, on);
-    if (res.error) return res.error;
-    commitContent(res.page);
-    reloadPreview();
-    return undefined;
+  onOpen(t) {
+    panelTarget = t;
+    markPanelTarget();
   },
   setOutline(index, on) {
     const res = setImageOutline(current()!.content!, index, on);
@@ -1870,7 +2002,6 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
     }
     case 'section': res = setSectionField(c, Number(a), b as 'heading' | 'body', String(value)); break;
     case 'image': res = setImageField(c, Number(a), b as 'alt' | 'caption', String(value)); break;
-    case 'fact': res = setFactField(c, Number(a), b as 'label', String(value)); break;
     default: return 'Unknown field.';
   }
   if (res.error) return res.error;

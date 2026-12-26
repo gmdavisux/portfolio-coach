@@ -22,13 +22,9 @@ main{flex:1 0 auto}
 .pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
 .pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
 .pc-lede p{margin-bottom:.5rem}
-.pc-hero .pc-facts dd{color:#fff}
 .pc-head{padding-top:2.5rem}
 .pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.11em;color:var(--bs-primary)}
 .pc-subtitle{font-size:1.15rem;font-weight:500}
-.pc-head .pc-facts{border-top:1px solid #dee2e6;border-bottom:1px solid #dee2e6;padding:.85rem 0;margin-left:0;margin-right:0}
-.pc-facts dt{letter-spacing:.045em}
-.pc-facts dd{line-height:1.4}
 /* Two measures: wide 1140px for header, hero, work, and footer; text 960px
    for content and pager. Bootstrap containers grow wider at 1400px and up,
    so cap the wide ones back to the 1140px step. Content and pager containers
@@ -65,11 +61,24 @@ const EDIT_PREVIEW_CSS = `
 [data-pc-field]:hover{outline:2px dashed rgba(var(--bs-primary-rgb),.45);outline-offset:3px}
 [data-pc-field]:focus{outline:2px solid var(--bs-primary);outline-offset:3px}
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
+.pc-format-bar{position:fixed;z-index:70;display:flex;align-items:center;gap:2px;background:#212529;color:#fff;border-radius:8px;padding:3px;box-shadow:0 8px 24px rgba(0,0,0,.28);font:14px system-ui}
+.pc-format-bar[hidden]{display:none}
+.pc-format-bar button{display:grid;place-items:center;border:0;background:transparent;color:#fff;border-radius:5px;padding:.3rem .45rem;font:inherit;cursor:pointer}
+.pc-format-bar svg{width:18px;height:18px;display:block}
+.pc-format-bar button:hover,.pc-format-bar button:focus-visible{background:rgba(255,255,255,.16);outline:none}
+.pc-format-link,.pc-format-color{position:relative;display:flex;align-items:center;gap:2px}
+.pc-format-link[hidden],.pc-format-color[hidden]{display:none}
+.pc-format-link input,.pc-format-color input{width:13rem;border:0;border-radius:5px;padding:.35rem .5rem;font:inherit}
+.pc-format-swatch{display:block;width:18px;height:14px;border:1.5px solid currentColor;border-radius:4px}
+.pc-format-error{position:absolute;top:calc(100% + 8px);left:0;width:max-content;max-width:19rem;background:#b02a37;color:#fff;border-radius:6px;padding:.35rem .55rem;font-size:.82rem;line-height:1.3;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.pc-format-error[hidden]{display:none}
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
 [data-pc-figure]{cursor:pointer;border-radius:6px}
 [data-pc-figure]:hover{outline:2px dotted rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
 [data-pc-figure]:focus-visible{outline:3px solid rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
 .pc-block:hover>.pc-text{outline:2px dotted rgba(var(--bs-primary-rgb),.45);outline-offset:6px;border-radius:4px}
+.pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
+.pc-block.pc-panel-target [data-pc-figure],[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid rgba(var(--bs-primary-rgb),.2);outline-offset:6px}
 /* Block controls sit above the block, never in the flow: a horizontal strip with the
@@ -121,7 +130,6 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
-[data-pc-field=fact-label]:empty::before,[data-pc-field=fact-value]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=owner-name]:empty::before,[data-pc-field=site-name]:empty::before,[data-pc-field=work-heading]:empty::before,[data-pc-field=caption]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 /* An image with no caption yet: the add-a-caption line is edit chrome, hidden
    at rest so the preview matches the published page, shown while the figure
@@ -144,7 +152,6 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    margin (the built site keeps that margin on the row, so the spacing is identical), and the
    zone is absolutely positioned over the margin gap above its row, or below the last row.
    Hovering the gap shows the dotted outline across the full content width and one dotted
-   rectangle with a centered +, like the Add Fact button, filling the gap strip. Clicking
    it opens a small menu with "Add text block" and "Add image". A page with no blocks gets
    one zone in an empty area instead. */
 .pc-rowwrap{position:relative;margin:2.5rem 0}
@@ -162,23 +169,6 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-insert-open .pc-insert-menu{display:block}
 .pc-insert-menu button{display:block;width:100%;border:0;background:transparent;color:#343a40;padding:.4rem .6rem;border-radius:4px;font:13px system-ui;text-align:left;cursor:pointer}
 .pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:none}
-/* Add Fact and fact remove are edit chrome: hidden at rest so the preview matches
-   the published page, shown while the facts row is hovered or holds focus. A header
-   with no facts yet has no row to hover, so hovering or tabbing into the header
-   itself reveals Add Fact; the empty facts strip collapses so no bordered gap is
-   left where the published page has nothing. */
-.pc-facts:not(:has([data-pc-field="fact-label"])){margin:0!important;border:0;padding:0}
-/* Both fact controls are absolute overlays, like the text-block toolbar:
-   revealing them on hover adds no height and shifts nothing. The add cell
-   keeps its grid space; on a fact-less header the button overlays the area
-   below the collapsed strip instead of expanding it. */
-.pc-fact,.pc-add-fact-cell{position:relative}
-.pc-add-fact{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;width:100%;min-height:3rem;border:1px dashed #adb5bd;background:rgba(255,255,255,.1);color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
-.pc-facts:hover .pc-add-fact,.pc-facts:focus-within .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):hover .pc-add-fact,.pc-hero:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact,.pc-head:not(:has([data-pc-field="fact-label"])):focus-within .pc-add-fact{opacity:1;pointer-events:auto}
-.pc-add-fact:hover,.pc-add-fact:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
-.pc-fact-remove{position:absolute;top:-.35rem;right:.15rem;z-index:3;display:none;width:1.4rem;height:1.4rem;border:0;background:transparent;color:#868e96;border-radius:4px;padding:0 0 2px;font:16px/1 system-ui;cursor:pointer}
-.pc-facts>div:hover .pc-fact-remove,.pc-facts>div:focus-within .pc-fact-remove{display:block}
-.pc-fact-remove:hover,.pc-fact-remove:focus-visible{color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary)}
 /* Un-edit button over a hand-edited field: absolute overlay, hover/focus only,
    so revealing it shifts nothing. The anchor wraps only edited fields. */
 .pc-release-anchor{position:relative;display:block}
@@ -186,6 +176,6 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-release{position:absolute;top:-.55rem;right:-.55rem;z-index:6;width:1.45rem;height:1.45rem;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:999px;padding:0 0 2px;font:15px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-release-anchor:hover .pc-release,.pc-release-anchor:focus-within .pc-release{opacity:1;pointer-events:auto}
 .pc-release:hover,.pc-release:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:2px;opacity:1;pointer-events:auto}
-.pc-fact .pc-release{right:1.35rem}
+.pc-fieldwrap .pc-release{right:1.9rem;top:-.2rem}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

@@ -62,10 +62,13 @@ export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sect
  * level that would skip one (H2 straight to H4) is shown one level shallower. A heading set
  * to 'none' is hidden, so it is null here and does not deepen the chain for the headings after it.
  */
-export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (2 | 3 | 4 | null)[] {
+export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (2 | 3 | 4 | 6 | null)[] {
   let prev = 1;
   return sections.map((s) => {
     if (!s.heading || s.headingLevel === 'none') return null;
+    // H6 is the small key-fact label. It sits outside the H2-H4 chain, so
+    // it neither clamps nor deepens the headings around it.
+    if (s.headingLevel === 6) return 6;
     const level = Math.min(s.headingLevel ?? 2, prev + 1) as 2 | 3 | 4;
     prev = level;
     return level;
@@ -74,7 +77,7 @@ export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['secti
 
 /** The deepest level this section's heading may use: one deeper than the heading before it. */
 export function maxHeadingLevel(sections: Pick<PortfolioPageV1, 'sections'>['sections'], index: number): 2 | 3 | 4 {
-  const before = headingLevels(sections.slice(0, index)).filter((l): l is 2 | 3 | 4 => l !== null);
+  const before = headingLevels(sections.slice(0, index)).filter((l): l is 2 | 3 | 4 => l !== null && l !== 6);
   return Math.min(4, (before.at(-1) ?? 1) + 1) as 2 | 3 | 4;
 }
 
@@ -209,3 +212,28 @@ export function idleBreaks(blocks: Block[]): Set<Block> {
   });
   return idle;
 }
+
+/**
+ * Key facts as ordinary quarter-width text blocks: an H6 label over plain
+ * text. They move, resize, and edit like any other block. Ids come from the
+ * label so an AI revise that repeats the facts matches the same blocks.
+ */
+export function factSections(
+  facts: { label: string; value: string; handAdded?: boolean }[],
+  taken: Set<string>,
+): PortfolioPageV1['sections'] {
+  return facts.map((f) => {
+    const base = `fact-${f.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'fact'}`;
+    let id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    taken.add(id);
+    return {
+      id, heading: f.label.trim(), body: f.value.trim(), width: 3, headingLevel: 6 as const,
+      ...(f.handAdded ? { handAdded: true } : {}),
+    };
+  });
+}
+
+/** Where fact blocks go: right after the intro, before the story sections. */
+export const factInsertAt = (sections: PortfolioPageV1['sections']): number =>
+  sections[0]?.heading === null ? 1 : 0;

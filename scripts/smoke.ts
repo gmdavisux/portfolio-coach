@@ -486,6 +486,22 @@ try {
   await outcome.fill('Pocket Loop is in production. **Shipped** in 2024.\n\n- Clips to the bag\n- Holds two leads');
   await outcome.blur();
   await frame.locator('[data-pc-section="5"] strong').filter({ hasText: 'Shipped' }).waitFor();
+  await outcome.click();
+  await outcome.evaluate((el) => {
+    const node = el.firstChild!;
+    const text = node.textContent ?? '';
+    const start = text.indexOf('production');
+    const range = el.ownerDocument.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + 'production'.length);
+    const sel = el.ownerDocument.defaultView!.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+  await frame.getByTestId('format-bar').waitFor();
+  await frame.getByTestId('format-italic').click();
+  assert((await outcome.innerText()).includes('*production*'), 'selection toolbar italicizes selected body text');
+  await outcome.blur();
   assert((await frame.locator('[data-pc-section="5"] li').count()) === 2, 'markdown list rendered after leaving the block');
   const titleEl = frame.locator('[data-pc-field="title"]');
   await titleEl.fill('Pocket Loop: edited in place');

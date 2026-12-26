@@ -1,7 +1,7 @@
 // Deterministic static-site renderer. Same project + images in => same files out.
 // HTML structure follows the Bootstrap 5 layout of usersimple.com (Gary's portfolio),
 // but every page is a real file (/work/<slug>/index.html) with its own title.
-import { escapeHtml as esc, markdownToHtml } from './markdown.ts';
+import { escapeHtml as esc, inline, markdownToHtml, stripInline } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
@@ -9,7 +9,7 @@ import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } 
 import { widthBarHtml } from './width-bar.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
-import type { Fact, ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
+import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
 export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
@@ -194,7 +194,8 @@ const heading = (ctx: Ctx, p: PortfolioPageV1) => headingParts(p, [ctx.siteName,
 /** Browser tab title: "Headline | Site name". The site name never appears in on-page headings. */
 function pageTitle(ctx: Ctx, p: PortfolioPageV1): string {
   const { headline } = heading(ctx, p);
-  return headline.toLowerCase() === ctx.siteName.toLowerCase() ? headline : `${headline} | ${ctx.siteName}`;
+  const plain = stripInline(headline);
+  return plain.toLowerCase() === ctx.siteName.toLowerCase() ? plain : `${plain} | ${ctx.siteName}`;
 }
 
 const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}` : '');
@@ -229,7 +230,7 @@ function widthControls(ctx: Ctx, b: Block): string {
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
-const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"' };
+const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 6: ' class="h6 text-uppercase text-body-secondary"' };
 
 /**
  * Preview only: a heading or body field in a wrapper that holds its remove (⨉) button.
@@ -260,11 +261,11 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     // empty, so the person can type it after adding it back; the built site only
     // renders a heading with words (its level is null without them).
     const level = levels[i];
-    const headingLevel: 2 | 3 | 4 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
-    const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${esc(s.heading ?? '')}</h${headingLevel}>`;
-    const headingHtml = !headingRemoved && (ctx.opts.editable || level !== null) ? fieldWrap(ctx, headingField, 'heading', i) : '';
+    const headingLevel: 2 | 3 | 4 | 6 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
+    const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${inline(s.heading ?? '')}</h${headingLevel}>`;
+    const headingHtml = !headingRemoved && (ctx.opts.editable || level !== null) ? fieldWrap(ctx, releaseWrap(ctx, headingField, draftOf(ctx, p), `sections.${i}.heading`, 'heading'), 'heading', i) : '';
     const bodyField = `<div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>`;
-    const bodyHtml = !bodyRemoved && (ctx.opts.editable || s.body.trim()) ? fieldWrap(ctx, bodyField, 'body', i) : '';
+    const bodyHtml = !bodyRemoved && (ctx.opts.editable || s.body.trim()) ? fieldWrap(ctx, releaseWrap(ctx, bodyField, draftOf(ctx, p), `sections.${i}.body`, 'body text'), 'body', i) : '';
     // Both elements removed: the block is empty. In the preview it still renders,
     // with a note, so the person can click it and add one back. The built site
     // never reaches this block (blocksHtml leaves it out).
@@ -347,13 +348,6 @@ function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   return p.images.flatMap((im, i) => im.purpose === 'hero' ? [figure(ctx, p, i, prefix, 'pc-hero-figure', true)] : []).join('');
 }
 
-/** Preview only: a small remove button on any fact, AI-written or hand-added.
- *  Absolute overlay in edit CSS, so hovering never shifts the layout. Never exported. */
-function factRemove(ctx: Ctx, _f: Fact, i: number): string {
-  if (!ctx.opts.editable) return '';
-  return `<button type="button" class="pc-fact-remove" data-pc-fact-remove="${i}" aria-label="Remove this fact" contenteditable="false">×</button>`;
-}
-
 /**
  * Top of the page. Home gets the big dark band; every other page gets a plain heading area under
  * the navbar. Either way the h1 is the headline alone, with details in a smaller line below it.
@@ -371,25 +365,15 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     contact: 'Add a short line about how to reach you',
   }[p.pageType];
   const subField = subtitle || ctx.opts.editable
-    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${esc(subtitle)}</p>`
+    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
     : '';
   const sub = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
-  // In edit mode the "+" sits in the next grid space after the last fact, so a second,
-  // third, or further fact can be added. Edit CSS keeps it hidden until the facts row
-  // (or a fact-less header) is hovered or holds focus. The built site shows only facts.
-  const addFactCell = ctx.opts.editable
-    ? `<div class="col-6 col-md-3 pc-add-fact-cell"><button type="button" class="pc-add-fact" data-pc-add-fact title="Add Fact" aria-label="Add Fact" contenteditable="false">+</button></div>`
-    : '';
-  const facts = p.facts.length || ctx.opts.editable
-    ? `<dl class="row g-3 mt-2 pc-facts">${p.facts.map((f, i) =>
-        `<div class="col-6 col-md-3 pc-fact">${releaseWrap(ctx, `<dt class="${muted} small text-uppercase mb-1"${ed(ctx, `data-pc-field="fact-label" data-pc-fact="${i}" data-placeholder="Label"`)}>${esc(f.label)}</dt>`, draftOf(ctx, p), `facts.${i}.label`, `fact ${i + 1} label`)}${releaseWrap(ctx, `<dd class="fw-semibold mb-0"${ed(ctx, `data-pc-field="fact-value" data-pc-fact="${i}" data-placeholder="Value"`)}>${esc(f.value)}</dd>`, draftOf(ctx, p), `facts.${i}.value`, `fact ${i + 1} value`)}${factRemove(ctx, f, i)}</div>`).join('')}${addFactCell}</dl>`
-    : '';
   // The studio or site name lives in the header brand beside the owner
   // name, never as an eyebrow line over the headline. When the headline
   // itself is the site name, the headline is that editable field; otherwise
   // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
-  const headlineField = `<h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${esc(headline)}</h1>`;
+  const headlineField = `<h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
   const headlineHtml = headlineIsSiteName
     ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
     : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
@@ -397,8 +381,7 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const inner = `${badge}
             ${headlineHtml}
             ${sub}
-            ${ledeHtml}
-            ${facts}`;
+            ${ledeHtml}`;
   const top = dark
     ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
       <div class="container">
@@ -455,7 +438,7 @@ function workCards(ctx: Ctx, prefix: string): string {
       ? `<img src="${esc(photo.src)}" class="card-img-top${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<div class="card-img-top pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
     return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
-          <div class="card-body">${releaseWrap(ctx, `<h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(heading(ctx, p).headline)}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a></div>`;
+          <div class="card-body">${releaseWrap(ctx, `<h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a></div>`;
   }).join('\n        ');
   return `    <section class="container pc-section" id="work">
       ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}

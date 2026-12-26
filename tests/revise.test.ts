@@ -266,7 +266,7 @@ describe('un-editing a hand-edited field', () => {
     expect(r.matched).toBe(true);
     expect(r.restored).toBe(true);
   });
-  it('matches a moved section by id, and a fact by its label', () => {
+  it('matches a moved section by id', () => {
     const original = csDraft().content!;
     const mine = structuredClone(original);
     const moved = mine.sections.splice(2, 1)[0];
@@ -275,12 +275,8 @@ describe('un-editing a hand-edited field', () => {
     const at = mine.sections.length - 1;
     const r = releaseEditedField(mine, [`sections.${at}.body`], `sections.${at}.body`, original);
     expect(r.page.sections[at].body).toBe(original.sections[2].body);
-    const factMine = structuredClone(original);
-    factMine.facts[0].value = 'Hand value';
-    const f = releaseEditedField(factMine, ['facts.0.value'], 'facts.0.value', original);
-    expect(f.page.facts[0].value).toBe(original.facts[0].value);
   });
-  it('is release-only with no original, an absent field, or a hand-added fact', () => {
+  it('is release-only with no original or an absent field', () => {
     const original = csDraft().content!;
     const mine = structuredClone(original);
     mine.title = 'Mine';
@@ -288,10 +284,5 @@ describe('un-editing a hand-edited field', () => {
     expect(noOrig.page.title).toBe('Mine');
     expect(noOrig.edited).toEqual([]);
     expect(noOrig.matched).toBe(false);
-    mine.facts.push({ label: 'Mine', value: 'Hand added', handAdded: true });
-    const at = mine.facts.length - 1;
-    const hand = releaseEditedField(mine, [`facts.${at}.value`], `facts.${at}.value`, original);
-    expect(hand.page.facts[at].value).toBe('Hand added');
-    expect(hand.matched).toBe(false);
   });
 });

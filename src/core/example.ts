@@ -64,13 +64,6 @@ export const EXAMPLE_REPLIES: Record<PageType, string> = {
   "metaDescription": "Industrial design for a compact test-lead caddy that keeps field electricians' leads from tangling on the job.",
   "navLabel": "Pocket Loop",
   "includeInNav": true,
-  "facts": [
-    { "label": "Client", "value": "Helion Tools (fictional example)" },
-    { "label": "Industry", "value": "Hand tools for electrical contractors" },
-    { "label": "Role", "value": "Lead industrial designer" },
-    { "label": "Year", "value": "2024" },
-    { "label": "Duration", "value": "14 weeks" }
-  ],
   "sections": [
     {
       "heading": null,
@@ -129,7 +122,6 @@ Let me know if you'd like a shorter version or a different title.`,
   "metaDescription": "Dana Reyes is an industrial design consultant helping small hardware companies take products from first sketch to factory-ready files.",
   "navLabel": "Home",
   "includeInNav": false,
-  "facts": [],
   "sections": [
     { "heading": null, "body": "I help small hardware companies turn rough product ideas into designs that are ready for users and for manufacturing." },
     { "heading": "Who I work with", "body": "Tool makers, outdoor gear brands, and small medical-device teams who need a designer for one product, start to finish." }
@@ -151,7 +143,6 @@ Let me know if you'd like a shorter version or a different title.`,
   "metaDescription": "Independent industrial designer for small and mid-size hardware companies: research, concepts, CAD, prototypes, and design for manufacturing.",
   "navLabel": "About",
   "includeInNav": true,
-  "facts": [],
   "sections": [
     { "heading": null, "body": "I'm Dana Reyes, an independent industrial designer. I join a team for one product, do the design work end to end, and hand over files a factory can use." },
     { "heading": "Who I help", "body": "Small and mid-size hardware companies, usually 5 to 200 people, that don't have an in-house designer." },
@@ -178,7 +169,6 @@ That's the About page.`,
   "metaDescription": "Contact Dana Reyes, industrial design consultant in Rochester, New York, about a new product project.",
   "navLabel": "Contact",
   "includeInNav": true,
-  "facts": [],
   "sections": [
     { "heading": null, "body": "Most projects start with a one-hour call and a short written proposal. I'm booking work for next quarter." }
   ],

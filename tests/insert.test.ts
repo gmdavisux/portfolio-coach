@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extractHandback } from '../src/core/extract.ts';
-import { addFact, blankPage, insertImage, insertSection, removeFact } from '../src/core/edit.ts';
+import { blankPage, insertImage, insertSection } from '../src/core/edit.ts';
+import { migratePage } from '../src/core/migrate.ts';
 import { mergeRevision } from '../src/core/merge.ts';
 import { dropRemoved } from '../src/core/remove.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
@@ -114,40 +115,29 @@ describe('insertImage', () => {
   });
 });
 
-describe('facts by hand', () => {
-  it('addFact appends an empty hand-added fact', () => {
-    const p = cs();
-    const res = addFact(p);
-    expect(res.index).toBe(p.facts.length);
-    expect(res.page.facts[res.index]).toEqual({ label: '', value: '', handAdded: true });
-    expect(p.facts).toHaveLength(5);
+describe('key facts become text blocks', () => {
+  it('a reply with legacy facts converts them to quarter-width H6 blocks after the intro', () => {
+    const o = raw();
+    o.facts = [{ label: 'Role', value: 'Lead designer' }, { label: 'Year', value: '2024' }];
+    const r = extractHandback(wrap(o));
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.page.facts).toEqual([]);
+    expect(r.page.sections[1]).toMatchObject({ id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
+    expect(r.page.sections[2]).toMatchObject({ id: 'fact-year', heading: 'Year', body: '2024', width: 3, headingLevel: 6 });
+    expect(r.page.sections[3].heading).toBe('The problem');
+    expect(r.page.images.find((im) => im.id === 'van-research')!.sectionIndex).toBe(4);
   });
 
-  it('removeFact drops one fact and renumbers the paths after it', () => {
+  it('saved facts migrate to blocks on case studies and drop elsewhere', () => {
     const p = cs();
-    const added = addFact(p).page;
-    const res = removeFact(added, 1);
-    expect(res.error).toBeUndefined();
-    expect(res.page.facts).toHaveLength(5);
-    expect(res.page.facts[1].label).toBe('Role');
-    expect(res.mapPath('facts.0.label')).toBe('facts.0.label');
-    expect(res.mapPath('facts.1.label')).toBeNull();
-    expect(res.mapPath('facts.2.label')).toBe('facts.1.label');
-    expect(removeFact(p, 9).error).toMatch(/No such fact/);
-  });
-
-  it('a removed AI fact stays removed when a revise brings it back', () => {
-    const p = cs();
-    const res = removeFact(p, 0);
-    expect(res.removal).toEqual({ kind: 'fact', label: p.facts[0].label, value: p.facts[0].value });
-    // The AI re-sends the fact, even with a reworded value under the same label.
-    const ai = structuredClone(p);
-    ai.facts[0] = { label: p.facts[0].label, value: 'Reworded by the AI' };
-    const trimmed = dropRemoved(ai, [res.removal!]);
-    expect(trimmed.facts.map((f) => f.label)).not.toContain(p.facts[0].label);
-    expect(trimmed.facts).toHaveLength(p.facts.length - 1);
-    const merged = mergeRevision(res.page, trimmed, []);
-    expect(merged.page.facts.map((f) => f.label)).not.toContain(p.facts[0].label);
+    p.facts = [{ label: 'Role', value: 'Lead designer' }];
+    const migrated = migratePage(p, []);
+    expect(migrated.facts).toEqual([]);
+    expect(migrated.sections[1]).toMatchObject({ heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
+    const home = filledExample().pages.find((d) => d.pageType === 'home')!.content!;
+    home.facts = [{ label: 'Years', value: '30' }];
+    expect(migratePage(home, []).facts).toEqual([]);
+    expect(migratePage(home, []).sections.some((x) => x.heading === 'Years')).toBe(false);
   });
 });
 
@@ -189,12 +179,9 @@ describe('hand-added blocks survive a revise', () => {
     page = sec.page;
     const img = insertImage(page, 4);
     page = img.page;
-    const fact = addFact(page);
-    page = fact.page;
     const edited = [
       'sections.2.heading', 'sections.2.body',
       `images.${img.imageId}.alt`, `images.${img.imageId}.suggestedShot`,
-      `facts.${fact.index}.label`, `facts.${fact.index}.value`,
     ];
     return { page, edited };
   };
@@ -213,7 +200,6 @@ describe('hand-added blocks survive a revise', () => {
     expect(im!.sectionIndex).toBe(3);
     expect(m.page.sections[im!.sectionIndex].heading).toBe('Approach');
     expect(im!.purpose).toBe('inline');
-    expect(m.page.facts.at(-1)).toEqual({ label: '', value: '', handAdded: true });
     // No spurious conflicts: the hand-added blocks agree with themselves.
     expect(m.conflicts.map((c) => c.path)).not.toContain('sections.2.body');
     expect(m.edited).toEqual(expect.arrayContaining(edited));
@@ -253,12 +239,12 @@ describe('extract strips the handAdded marker', () => {
     const o = raw();
     o.sections[1].handAdded = true;
     o.images[1].handAdded = true;
-    o.facts[0].handAdded = true;
+    o.facts = [{ label: 'Role', value: 'Lead', handAdded: true }];
     const r = extractHandback(wrap(o));
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.page.sections[1]).not.toHaveProperty('handAdded');
     expect(r.page.images[1]).not.toHaveProperty('handAdded');
-    expect(r.page.facts[0]).not.toHaveProperty('handAdded');
+    expect(r.page.sections[1]).not.toHaveProperty('handAdded');
     expect(r.warnings.join('\n')).not.toMatch(/handAdded/);
   });
 });

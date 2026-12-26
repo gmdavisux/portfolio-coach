@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultWidth, hasLede, packRows, pageBlocks, parseWidth, toCols, widthClass, widthLabel, widthPhrase, type Block } from '../src/core/blocks.ts';
-import { setBlockWidth, setFactField, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
+import { setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField } from '../src/core/edit.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { filledExample } from './helpers.ts';
@@ -186,10 +186,8 @@ describe('edit operations', () => {
     expect(setImageOutline(p, 99, false).error).toBeTruthy();
     expect(p.images[0].outline).toBeUndefined();
   });
-  it('edits facts and page fields, validating the slug', () => {
+  it('edits page fields, validating the slug', () => {
     const p = caseStudy();
-    expect(setFactField(p, 0, 'value', ' Helion  Tools ').page.facts[0].value).toBe('Helion Tools');
-    expect(setFactField(p, 0, 'label', '').error).toBeTruthy();
     expect(setPageField(p, 'title', ' Pocket  Loop 2 ').page.title).toBe('Pocket Loop 2');
     expect(setPageField(p, 'slug', 'pocket-loop-2').page.slug).toBe('pocket-loop-2');
     expect(setPageField(p, 'slug', 'Pocket Loop').error).toMatch(/lowercase/);

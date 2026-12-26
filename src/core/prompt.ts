@@ -53,10 +53,11 @@ problem: finding the need behind the need, and solving the right
 problem. When the answers describe what the real problem turned out to
 be, make that discovery the turning point of the story: the problem as
 first stated, what was uncovered, the reframed problem, then the
-solution. Feature measurable results early, in the opening lines or the
-facts strip, not buried at the end. Put the strongest numbers in
-"facts" as label and value pairs so they scan at a glance. Only use
-numbers that appear in the answers.`;
+solution. Feature measurable results early, in the opening lines, not
+buried at the end. On a case study, right after the intro section, add
+the key facts (for example Role, Year, Client, and the strongest
+number) as small sections: heading is the label, body is the value,
+width 3, headingLevel 6. Only use numbers that appear in the answers.`;
 }
 
 const CLARIFY = `You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
@@ -79,7 +80,9 @@ export const OUTPUT_RULES = `Final output rules:
 - Body text may use only this Markdown: paragraphs, **bold**,
   *italic*, [links](url), and bullet or numbered lists. No headings
   inside body (use the "heading" field). No images inside body (use
-  the "images" array). No raw HTML.
+  the "images" array). No raw HTML. Colored words are written
+  {color:#b02a37}like this{/color}; keep any color marks already in
+  the text, and do not add new ones unless asked.
 - Suggest images in the "images" array, based on what the person said
   they have and on what would help the story. If they listed a shot,
   include it. If a useful shot is missing, still add a placeholder and
@@ -112,9 +115,11 @@ slug (lowercase kebab-case; use "index" for Home),
 title (the headline alone), metaDescription, navLabel,
 subtitle (optional: one short line shown smaller under the headline),
 includeInNav (boolean),
-sections (array of {id, heading, body, width}; heading may be null;
-  id is a short tag like "sec-a1b2c3" that identifies the block; keep it,
-  width is optional, see "Layout" below),
+sections (array of {id, heading, body, width, headingLevel}; heading
+  may be null; id is a short tag like "sec-a1b2c3" that identifies the
+  block; keep it. width is optional, see "Layout" below. headingLevel
+  is optional: 2, 3, or 4 for story headings, 6 for a small key-fact
+  label),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
@@ -130,17 +135,17 @@ images (array, may be empty). Each image is an object with:
   sectionIndex (integer, which section it belongs with, starting at 0),
   optional (boolean),
 openQuestions (array of strings; use [] if none),
-assumptions (array of strings; use [] if none),
-facts (array of {label, value}; use [] if none; for case studies this
-is the short key-facts strip, for example Role, Year, Client).
+assumptions (array of strings; use [] if none).
 
-Layout (optional): the page uses a 12-column grid on desktop. Each section
-and each image may carry a "width": a whole number of columns from 1 to
-12 (12 = full width, 6 = half, 4 = a third, 8 = two thirds, 3 = a
-quarter, 9 = three quarters). Blocks that follow each other share a row
-while their widths add up to 12 or less (for example 4 then 8, or 6 then
-6), and stack on phones. Leave width out unless you are suggesting a
-side-by-side layout. Hero images are always full width.
+Layout: the page uses a 12-column grid on desktop. Each section and
+each image may carry a "width": a whole number of columns from 1 to 12
+(12 = full width, 6 = half, 4 = a third, 8 = two thirds, 3 = a quarter,
+9 = three quarters). Blocks that follow each other share a row while
+their widths add up to 12 or less (for example 4 then 8, or 6 then 6),
+and stack on phones. Use a two-column layout when it helps scanning:
+text beside an image, or two short sections side by side. Keep long
+reading passages wide. Do not force every page into columns. Hero
+images are always full width.
 
 Example of one image object (copy this shape):
 {

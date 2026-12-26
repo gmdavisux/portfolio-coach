@@ -23,11 +23,7 @@ export const CARD_POSITIONS: [string, string][] = [
 export interface PanelModel {
   /** Image id, the text block's heading, or the case study's menu label, for the panel title. */
   name: string;
-  /** This block starts a new row on purpose. */
-  breakBefore: boolean;
-  /** False for the intro and hero images, which are not part of the rows. */
-  canBreak: boolean;
-  text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
+  text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 6; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   /** Hand-edited fields on this block that can be un-edited here. */
@@ -38,8 +34,8 @@ export interface PanelActions {
   model(t: Target): PanelModel | null;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setField(index: number, field: 'caption' | 'alt' | 'description', value: string): string | undefined;
-  /** Returns an error message when a break cannot go here. */
-  setBreak(t: Target, on: boolean): string | undefined;
+  /** The panel opened on a target, or closed (null). */
+  onOpen(t: Target | null): void;
   setOutline(index: number, on: boolean): void;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
@@ -75,7 +71,7 @@ export function createPanel(actions: PanelActions) {
   const panelEl = () => layer.querySelector<HTMLElement>('[data-testid=image-panel]');
   const modalEl = () => layer.querySelector<HTMLElement>('[data-testid=confirm-remove]');
 
-  function imageBody(m: NonNullable<PanelModel['image']>, rowBreak: string): string {
+  function imageBody(m: NonNullable<PanelModel['image']>): string {
     return `
       <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the photo' : 'Add your photo'}</span>
         <label class="file-btn"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}"><span aria-hidden="true">${m.hasFile ? 'Replace photo' : 'Choose a photo'}</span></label>
@@ -90,7 +86,6 @@ export function createPanel(actions: PanelActions) {
       <label class="check"><input type="checkbox" data-pcp-outline data-testid="panel-outline"${m.outline ? ' checked' : ''}> Thin gray outline</label>
       <label class="pcp-field"><span class="pcp-label">Notes <small>(not shown on the page)</small></span>
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
-      ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
   }
 
@@ -116,32 +111,30 @@ export function createPanel(actions: PanelActions) {
 
   const BODY_LABELS: Record<BodyStyle, string> = { none: 'Hide', normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
 
-  function textBody(m: NonNullable<PanelModel['text']>, rowBreak: string): string {
+  function textBody(m: NonNullable<PanelModel['text']>): string {
     const radio = (field: string, value: string, label: string, checked: boolean, disabled = false) =>
       `<label class="check"><input type="radio" name="pcp-${field}" value="${value}" data-pcp-style="${field}" data-testid="panel-${field}-${value}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
     const level = !m.isLede ? `
       <fieldset class="pcp-field"><legend class="pcp-label">Heading level</legend>
-        <div class="pcp-choices">${radio('headingLevel', 'none', 'Hide', m.headingLevel === 'none')}${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l > m.maxHeadingLevel)).join('')}</div>
-        <small class="pcp-hint">Hide takes the heading off the page. The words stay, so picking a level brings it back. H2 is a main heading. H3 and H4 are smaller sub-headings. A heading can only go one level deeper than the one before it.</small></fieldset>` : '';
+        <div class="pcp-choices">${radio('headingLevel', 'none', 'Hide', m.headingLevel === 'none')}${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l !== 6 && l > m.maxHeadingLevel)).join('')}</div>
+        </fieldset>` : '';
     return `
       <section aria-label="Style">
         <h3 class="pcp-sub">Style</h3>${level}
         <fieldset class="pcp-field"><legend class="pcp-label">Body text</legend>
           <div class="pcp-choices">${BODY_STYLES.map((s) => radio('bodyStyle', s, BODY_LABELS[s], s === m.bodyStyle)).join('')}</div>
-          <small class="pcp-hint">Hide takes the body text off the page. The words stay, so picking a style brings it back.</small></fieldset>
+          </fieldset>
         <small class="pcp-err" data-err-for="style" role="alert"></small>
       </section>
-      <p class="pcp-hint">Click the text in the preview to change the words. Here you can change its style or take the whole block off the page.</p>
       <section aria-label="Move">
         <h3 class="pcp-sub">Move</h3>
         <div class="pcp-choices">
           <button type="button" class="ghost" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this block up"${m.canMoveUp ? '' : ' disabled'}>Move up</button>
           <button type="button" class="ghost" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this block down"${m.canMoveDown ? '' : ' disabled'}>Move down</button>
         </div>
-        <small class="pcp-hint">Moves this heading and its text. Photos attached to it move along. The intro at the top stays put.</small>
+        <small class="pcp-hint">Photos placed under this heading move too. The intro stays put.</small>
         <small class="pcp-err" data-err-for="move" role="alert"></small>
       </section>
-      ${rowBreak}
       <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
   }
 
@@ -151,17 +144,7 @@ export function createPanel(actions: PanelActions) {
       <section aria-label="Edited by you">
         <h3 class="pcp-sub">Edited by you</h3>
         <div class="pcp-choices">${m.releases.map((r) => `<button type="button" class="ghost" data-pcp-release="${esc(r.path)}" data-testid="panel-release-${esc(r.path.replaceAll('.', '-'))}">Un-edit ${esc(r.label)}</button>`).join('')}</div>
-        <small class="pcp-hint">Un-editing lets the AI revise that part again. If the last AI draft still has the original wording, it comes back right away.</small>
-      </section>`;
-  }
-
-  function breakBody(m: PanelModel): string {
-    if (!m.canBreak) return '';
-    return `
-      <section aria-label="Row break">
-        <label class="check"><input type="checkbox" data-pcp-break data-testid="panel-break"${m.breakBefore ? ' checked' : ''}> Break before this (starts a new row)</label>
-        <small class="pcp-hint">Blocks share a row while they fit. A break makes this one start a new row. In the preview a dashed orange line marks it, with a Remove break button.</small>
-        <small class="pcp-err" data-err-for="break" role="alert"></small>
+        <small class="pcp-hint">Lets AI revise it again. Original wording returns if it was kept.</small>
       </section>`;
   }
 
@@ -172,7 +155,7 @@ export function createPanel(actions: PanelActions) {
     layer.querySelector('.pcp-wrap')?.remove();
     const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
     const body = (t.kind === 'card' && m.card ? cardBody(m.card)
-      : t.kind === 'image' && m.image ? imageBody(m.image, breakBody(m)) : textBody(m.text!, breakBody(m))) + releaseBody(m);
+      : t.kind === 'image' && m.image ? imageBody(m.image) : textBody(m.text!)) + releaseBody(m);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -182,6 +165,7 @@ export function createPanel(actions: PanelActions) {
         <div class="dlg-body">${body}</div>
       </aside>`;
     layer.prepend(wrap);
+    actions.onOpen(t);
     panelEl()!.focus();
   }
 
@@ -190,6 +174,7 @@ export function createPanel(actions: PanelActions) {
     open = null;
     confirming = null;
     layer.replaceChildren();
+    actions.onOpen(null);
     if (restore && t) actions.restoreFocus(t);
   }
 
@@ -314,10 +299,6 @@ export function createPanel(actions: PanelActions) {
         show(open);
         layer.querySelector<HTMLElement>('[data-err-for="style"]')!.textContent = err;
       }
-    } else if (el.hasAttribute('data-pcp-break')) {
-      const err = actions.setBreak(open, el.checked);
-      const out = layer.querySelector<HTMLElement>('[data-err-for="break"]');
-      if (out) out.textContent = err ?? '';
     } else if (el.hasAttribute('data-pcp-outline') && open.kind === 'image') actions.setOutline(open.index, el.checked);
     else if (el.type === 'file' && el.files?.[0]) {
       const t = open;
