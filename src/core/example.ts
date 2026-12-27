@@ -93,7 +93,7 @@ export const EXAMPLE_REPLIES: Record<PageType, string> = {
     }
   ],
   "images": [
-    { "id": "hero", "suggestedShot": "The production Pocket Loop clipped to a tool bag, leads wound in", "purpose": "hero", "alt": "Pocket Loop caddy clipped to an electrician's tool bag with two test leads wound in a figure eight", "sectionIndex": 0, "optional": false },
+    { "id": "hero", "suggestedShot": "The production Pocket Loop clipped to a tool bag, leads wound in", "purpose": "inline", "width": 12, "alt": "Pocket Loop caddy clipped to an electrician's tool bag with two test leads wound in a figure eight", "sectionIndex": 0, "optional": false },
     { "id": "van-research", "suggestedShot": "A research photo of how an electrician packs a van", "purpose": "inline", "alt": "Inside of an electrician's van with test leads in a loose pouch", "sectionIndex": 2, "optional": false },
     { "id": "sketches", "suggestedShot": "One page of sketches comparing the reel, comb, and flat caddy", "purpose": "gallery", "alt": "Sketches of three directions: a reel, a comb, and a flat caddy", "sectionIndex": 2, "optional": false },
     { "id": "cad-render", "suggestedShot": "The CAD render of the caddy", "purpose": "gallery", "alt": "CAD render of the Pocket Loop caddy", "sectionIndex": 2, "optional": true },
@@ -127,7 +127,7 @@ Let me know if you'd like a shorter version or a different title.`,
     { "heading": "Who I work with", "body": "Tool makers, outdoor gear brands, and small medical-device teams who need a designer for one product, start to finish." }
   ],
   "images": [
-    { "id": "hero", "suggestedShot": "Photo of you at the workbench with foam models", "purpose": "hero", "alt": "Dana Reyes at a workbench surrounded by foam product models", "sectionIndex": 0, "optional": true }
+    { "id": "hero", "suggestedShot": "Photo of you at the workbench with foam models", "purpose": "inline", "width": 12, "alt": "Dana Reyes at a workbench surrounded by foam product models", "sectionIndex": 0, "optional": true }
   ],
   "openQuestions": [],
   "assumptions": []

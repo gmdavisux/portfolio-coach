@@ -1,4 +1,5 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
+import { validCrop } from './crop.ts';
 import { factInsertAt, factSections, hasLede, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
@@ -39,10 +40,12 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
   for (const im of p.images) {
     const w = toCols(im.width);
     if (w === undefined) delete im.width; else im.width = w;
-    if (im.purpose === 'hero') { im.width = 12; }
+    if ((im.purpose as string) === 'hero') { im.purpose = 'inline'; im.width = 12; im.sectionIndex = 0; }
     if (im.outline !== false) delete im.outline;
+    const crop = validCrop(im.crop);
+    if (crop) im.crop = crop; else delete im.crop;
     dropNewRow(im);
-    if (im.breakBefore !== true || im.purpose === 'hero') delete im.breakBefore;
+    if (im.breakBefore !== true) delete im.breakBefore;
   }
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);

@@ -65,18 +65,20 @@ describe('width in the hand-back', () => {
     expect(r.page.images.map((i) => i.width)).toEqual([12, 12, 4, 4, 12]);
     expect(r.warnings).toEqual([]);
   });
-  it('is forgiving: old words, fractions, nonsense, hero forced to full', () => {
+  it('is forgiving: old words, fractions, nonsense; an old hero purpose is forced to full', () => {
     const o = raw();
     o.sections[1].width = 'Half';
     o.sections[2].width = 'about 1/3 of the row';
     o.sections[3].width = 'chunky';
     o.sections[4].width = '2/3';
-    o.images[0].width = 4; // hero
+    o.images[0].purpose = 'hero'; // old replies: becomes inline, full width, section 0
+    o.images[0].width = 4;
+    o.images[0].sectionIndex = 3;
     o.images[1].width = '50%';
     const r = extractHandback(wrap(o));
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.page.sections.slice(1, 5).map((s) => s.width)).toEqual([6, 4, 12, 8]);
-    expect(r.page.images[0].width).toBe(12);
+    expect(r.page.images[0]).toMatchObject({ purpose: 'inline', width: 12, sectionIndex: 0 });
     expect(r.page.images[1].width).toBe(6);
     const w = r.warnings.join('\n');
     expect(w).not.toMatch(/Section 2's width|Section 3's width|Section 5's width|Image 2's width/);
@@ -101,22 +103,22 @@ describe('width in the hand-back', () => {
 });
 
 describe('blocks and rows', () => {
-  it('lists blocks in order: each section, then its images; the intro is not a block', () => {
+  it('lists blocks in order: intro images first, then each section and its images; the intro text is not a block', () => {
     const p = caseStudy();
     expect(hasLede(p)).toBe(true);
     const blocks = pageBlocks(p);
     expect(blocks.map((b) => (b.kind === 'text' ? `t${b.sectionIndex}` : `i${b.imageIndex}`))).toEqual(
-      ['t1', 't2', 'i1', 'i2', 'i3', 't3', 'i4', 't4', 't5']);
+      ['i0', 't1', 't2', 'i1', 'i2', 'i3', 't3', 'i4', 't4', 't5']);
     expect(blocks.find((b) => b.kind === 'text' && b.sectionIndex === 1)!.width).toBe(6);
   });
   it('keeps old saved content loading: no widths gives defaults, old words become columns', () => {
     const p = caseStudy();
     for (const s of p.sections) delete s.width;
     for (const i of p.images) delete i.width;
-    expect(pageBlocks(p).map((b) => b.width)).toEqual([12, 12, 12, 4, 4, 12, 12, 12, 12]);
+    expect(pageBlocks(p).map((b) => b.width)).toEqual([12, 12, 12, 12, 4, 4, 12, 12, 12, 12]);
     (p.sections[1] as { width?: unknown }).width = 'half';
     (p.sections[2] as { width?: unknown }).width = 'third';
-    expect(pageBlocks(p).slice(0, 2).map((b) => b.width)).toEqual([6, 4]);
+    expect(pageBlocks(p).slice(1, 3).map((b) => b.width)).toEqual([6, 4]);
     expect(defaultWidth('gallery')).toBe(4);
     expect(defaultWidth('inline')).toBe(12);
   });

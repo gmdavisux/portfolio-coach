@@ -24,14 +24,13 @@ const slot = (h: string, id: string) => {
 };
 
 describe('Page settings', () => {
-  it('gap 1: an optional image with no photo (hidden in Preview) can get one', () => {
+  it('gap 1: an optional image with no file shows a placeholder and can get one', () => {
     const h = html(filledExample(), 'caseStudy');
     const s = slot(h, 'cad-render');
-    expect(s).toContain('hidden in Preview until it has a photo');
+    expect(s).not.toContain('hidden in Preview');
     expect(s).toContain('data-testid="img-cad-render"');
     expect(s).toContain('type="file"');
-    expect(h).toContain('1 hidden in Preview');
-    expect(slot(html(filledExample(), 'caseStudy', ['example-caseStudy/cad-render']), 'cad-render')).not.toContain('hidden in Preview until');
+    expect(h).toContain('>Images<');
   });
 
   it('gap 2: search text is editable on Home and About, but a case study has no Search section (its card text on the home page is the editor)', () => {
@@ -68,12 +67,16 @@ describe('Page settings', () => {
     expect(html(p, 'caseStudy')).not.toContain('data-testid="settings-cards"');
   });
 
-  it('gap 6: "Remove photo, keep the spot" shows only when a photo is stored', () => {
+  it('gap 6: Replace, Remove, Delete in Page settings; Remove disabled until an image is stored', () => {
     const p = filledExample();
-    expect(html(p, 'caseStudy')).not.toContain('data-testid="rmimg-hero"');
+    const empty = slot(html(p, 'caseStudy'), 'hero');
+    expect(empty).toContain('>Add</span>');
+    expect(empty).toMatch(/data-testid="rmimg-hero" title="Remove the image, keep the frame" disabled>Remove</);
+    expect(empty).toContain('data-testid="delimg-hero"');
     const h = html(p, 'caseStudy', ['example-caseStudy/hero']);
-    expect(slot(h, 'hero')).toContain('data-testid="rmimg-hero"');
-    expect(slot(h, 'hero')).toContain('Remove photo, keep the spot');
+    expect(slot(h, 'hero')).toContain('>Replace</span>');
+    expect(slot(h, 'hero')).toMatch(/data-testid="rmimg-hero" title="Remove the image, keep the frame">Remove</);
+    expect(slot(h, 'hero')).toContain('>Delete</button>');
   });
 
   it('gap 7: the suggested shot is editable for each image', () => {
@@ -102,7 +105,7 @@ describe('Page settings', () => {
     expect(h).not.toContain('edit-section-1-heading');
   });
 
-  it('photos: a photo the preview shows keeps only its suggested shot and add/replace/remove here; a hidden photo keeps the full fields', () => {
+  it('images: Page settings keeps only the suggested shot and add/replace/remove; the rest is in the image panel', () => {
     const p = filledExample();
     // The hero has a file, so the preview shows it: no caption, alt, notes or outline here.
     const withHero = html(p, 'caseStudy', ['example-caseStudy/hero']);
@@ -114,20 +117,22 @@ describe('Page settings', () => {
     expect(hero).not.toContain('data-testid="edit-image-0-description"');
     expect(hero).not.toContain('data-testid="outline-hero"');
     expect(hero).toContain('in the image panel');
-    // The optional cad-render has no file, so it is hidden in Preview and keeps everything.
+    // The optional cad-render has no file; its placeholder shows in the
+    // preview, so it is edited in the image panel like the rest.
     const hidden = slot(withHero, 'cad-render');
-    expect(hidden).toContain('data-testid="edit-image-3-caption"');
-    expect(hidden).toContain('data-testid="edit-image-3-alt"');
-    expect(hidden).toContain('data-testid="edit-image-3-description"');
-    expect(hidden).toContain('data-testid="outline-cad-render"');
+    expect(hidden).not.toContain('data-testid="edit-image-3-caption"');
     expect(hidden).toContain('data-testid="edit-image-3-suggestedShot"');
+    expect(hidden).toContain('in the image panel');
   });
 
-  it('marks fields you edited by hand', () => {
+  it('does not tag fields you edited by hand', () => {
     const p = filledExample();
     const d = p.pages.find((x) => x.pageType === 'caseStudy')!;
     d.editedFields = ['navLabel'];
-    expect(html(p, 'caseStudy')).toMatch(/Menu label <span class="edited-tag"/);
+    const h = html(p, 'caseStudy');
+    expect(h).toContain('Menu label');
+    expect(h).not.toContain('edited-tag');
+    expect(h).not.toContain('Edited by you');
   });
 
   it('an old save (same stored format) shows the same settings after loading', () => {
@@ -139,9 +144,9 @@ describe('Page settings', () => {
 });
 
 describe('cardImageIndex', () => {
-  it('uses the hero, else the first image, else none', () => {
+  it('uses the first image, else none', () => {
     const img = (purpose: string) => ({ purpose }) as never;
-    expect(cardImageIndex({ images: [img('inline'), img('hero')] })).toBe(1);
+    expect(cardImageIndex({ images: [img('gallery'), img('inline')] })).toBe(0);
     expect(cardImageIndex({ images: [img('inline'), img('gallery')] })).toBe(0);
     expect(cardImageIndex({ images: [] })).toBe(-1);
   });

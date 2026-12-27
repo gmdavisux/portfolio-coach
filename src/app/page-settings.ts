@@ -38,9 +38,6 @@ export function keyPath(c: PortfolioPageV1, key: string): string {
   return `images.${c.images[Number(a)]?.id}.${b}`;
 }
 
-/** An optional image without a photo is left out of the preview, so it can only be reached here. */
-export const hiddenInPreview = (c: PortfolioPageV1, i: number, hasFile: boolean): boolean => !!c.images[i]?.optional && !hasFile;
-
 /** Text blocks that can gain a heading here: every block except the intro under the
     headline, that does not already have one. A headed block edits its heading on the page. */
 export const headingBlocks = (c: PortfolioPageV1): number[] => c.sections.flatMap((s, i) => (isLedeSection(c, i) || s.heading ? [] : [i]));
@@ -53,8 +50,7 @@ const excerpt = (s: string, n = 70) => {
 export function pageSettingsHtml(ctx: SettingsContext): string {
   const { draft: d, page: c } = ctx;
   const edited = new Set(d.editedFields ?? []);
-  const tag = (key: string) => edited.has(keyPath(c, key))
-    ? ` <span class="edited-tag" title="The AI will leave this alone when you revise">Edited by you</span> <button type="button" class="ghost small edited-release" data-release-path="${esc(keyPath(c, key))}" data-testid="release-${key.replaceAll(':', '-')}" title="Un-edit: let AI revise this again">Un-edit</button>` : '';
+  const tag = (_key: string) => '';
   const testId = (key: string) => `edit-${key.replaceAll(':', '-')}`;
   const field = (key: string, label: string, value: string, opts: { multiline?: boolean; rows?: number; help?: string; prefix?: string } = {}) => `
     <label class="q"><span class="qtext">${esc(label)}${tag(key)}</span>
@@ -86,36 +82,25 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
     help: 'Search engines show this, and so do link previews when someone shares the page.',
   });
 
-  const cardIdx = c.pageType === 'caseStudy' ? cardImageIndex(c) : -1;
-  let hidden = 0;
+  const cardIdx = c.pageType === 'caseStudy' ? (d.card?.imageId ? c.images.findIndex((im) => im.id === d.card!.imageId) : cardImageIndex(c)) : -1;
   const photos = c.images.length ? c.images.map((im, i) => {
     const key = `${d.id}/${im.id}`;
     const has = ctx.hasFile(key);
-    const isHidden = hiddenInPreview(c, i, has);
-    if (isHidden) hidden++;
-    const notes = [im.purpose, im.optional ? 'optional' : '', isHidden ? '<strong class="warn-text">hidden in Preview until it has a photo</strong>' : '']
-      .filter(Boolean).join(' · ');
-    // A photo the preview shows is edited in the image panel (caption, alt, outline,
-    // notes), so this keeps only what the panel has no field for. A hidden photo cannot
-    // be reached in the preview, so it keeps the full set of fields here.
-    const detailFields = isHidden
-      ? `<details class="more"><summary><span>Caption, alt text, notes and outline</span><span class="chev" aria-hidden="true"></span></summary>
-          ${field(`image:${i}:caption`, 'Caption (shown under the image; optional)', im.caption ?? '')}
-          ${field(`image:${i}:alt`, 'Alt text', im.alt)}
-          ${field(`image:${i}:description`, 'Notes (not shown on the page)', im.description ?? '', { multiline: true, rows: 2 })}
-          <label class="check"><input type="checkbox" data-edit-outline="${i}" data-testid="outline-${im.id}"${im.outline === false ? '' : ' checked'}> Thin gray outline${tag(`image:${i}:outline`)}</label>
-        </details>`
-      : '<p class="qhelp">Caption, alt text, notes and outline are in the image panel. Click the image in the preview.</p>';
+    const notes = [im.purpose, im.optional ? 'optional' : ''].filter(Boolean).join(' · ');
+    // Images are edited in the image panel (caption, alt, outline, notes),
+    // so this keeps only what the panel has no field for.
+    const detailFields = '<p class="qhelp">Caption, alt text, notes and outline are in the image panel. Click the image in the preview.</p>';
     return `<div class="slot" data-slot-card="${i}" data-testid="slot-${im.id}" tabindex="-1">
-      <div class="thumb">${has ? `<img alt="" src="${esc(ctx.fileUrl(key))}">` : `<span>No photo${im.optional ? '<br>optional' : ''}</span>`}</div>
+      <div class="thumb">${has ? `<img alt="" src="${esc(ctx.fileUrl(key))}">` : `<span>No image${im.optional ? '<br>optional' : ''}</span>`}</div>
       <div class="slot-body">
         <h4>${esc(im.id)} <small>${notes}</small></h4>
         ${i === cardIdx ? (ctx.hasFile(`${d.id}/card`)
-          ? '<p class="qhelp">The home-page card uses its own photo (click the card in the preview to change it).</p>'
-          : '<p class="qhelp">Also the photo on this case study\'s card on the home page.</p>') : ''}
+          ? '<p class="qhelp">The home-page card uses its own image (click the card in the preview to change it).</p>'
+          : '<p class="qhelp">Shown on this case study\'s card on the home page.</p>') : ''}
         <div class="row">
-          <label class="file-btn"><input type="file" accept="image/*" data-img="${key}" data-testid="img-${im.id}" aria-label="${has ? 'Replace' : 'Add'} the photo for ${esc(im.id)}"><span aria-hidden="true">${has ? 'Replace photo' : 'Add a photo'}</span></label>
-          ${has ? `<button type="button" class="ghost small" data-rmimg="${key}" data-testid="rmimg-${im.id}">Remove photo, keep the spot</button>` : ''}
+          <label class="file-btn" title="${has ? 'Replace the image file, keep the frame, caption and alt text' : 'Choose an image file for this frame'}"><input type="file" accept="image/*" data-img="${key}" data-testid="img-${im.id}" aria-label="${has ? 'Replace' : 'Add'} the image for ${esc(im.id)}"><span aria-hidden="true">${has ? 'Replace' : 'Add'}</span></label>
+          <button type="button" class="ghost small" data-rmimg="${key}" data-testid="rmimg-${im.id}" title="Remove the image, keep the frame"${has ? '' : ' disabled'}>Remove</button>
+          <button type="button" class="danger small" data-delimg="${i}" data-testid="delimg-${im.id}" title="Delete the frame and the image">Delete</button>
         </div>
         ${field(`image:${i}:suggestedShot`, 'Suggested shot (shown on the placeholder)', im.suggestedShot)}
         ${detailFields}
@@ -135,7 +120,7 @@ export function pageSettingsHtml(ctx: SettingsContext): string {
   return [
     section('menu', 'Menu and web address', menu),
     ...(c.pageType === 'caseStudy' ? [] : [section('search', 'Search description', search)]),
-    section('photos', 'Photos', photos, hidden ? `${hidden} hidden in Preview` : '', hidden > 0),
+    section('photos', 'Images', photos),
     ...(blocks.length ? [section('headings', 'Headings', headings, `${blocks.length} without a heading`)] : []),
   ].join('');
 }

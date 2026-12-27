@@ -222,7 +222,7 @@ describe('moveBlock (drag and drop)', () => {
     const out: string[] = [];
     p.sections.forEach((s, i) => {
       if (!(i === 0 && s.heading === null)) out.push(`text:${s.heading}`);
-      p.images.forEach((im) => { if (im.sectionIndex === i && im.purpose !== 'hero') out.push(`image:${im.id}`); });
+      p.images.forEach((im) => { if (im.sectionIndex === i) out.push(`image:${im.id}`); });
     });
     return out;
   };

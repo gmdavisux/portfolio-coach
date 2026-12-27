@@ -2,7 +2,7 @@
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
 import { hasLede, maxHeadingLevel, pageBlocks } from './blocks.ts';
 import type { BlockRef } from './blocks.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type PortfolioPageV1, type Removal, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type ImageCrop, type PortfolioPageV1, type Removal, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -63,7 +63,7 @@ export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width
 
 /**
  * Start a new row at this block (on), or stop forcing one (off). Stored only when on.
- * The intro under the headline and hero images are not part of the rows, so they cannot have one.
+ * The intro under the headline is not part of the rows, so it cannot have one.
  */
 export function setBlockBreak(page: PortfolioPageV1, ref: BlockRef, on: boolean): EditResult {
   const p = clone(page);
@@ -75,7 +75,6 @@ export function setBlockBreak(page: PortfolioPageV1, ref: BlockRef, on: boolean)
   } else {
     const im = p.images[ref.imageIndex];
     if (!im) return { page, error: 'No such image.' };
-    if (im.purpose === 'hero') return { page, error: 'A hero image always sits at the top of the page.' };
     if (on) im.breakBefore = true;
     else delete im.breakBefore;
   }
@@ -128,6 +127,14 @@ export function setBodyStyle(page: PortfolioPageV1, index: number, style: BodySt
   const p = clone(page);
   if (style === 'normal') delete p.sections[index].bodyStyle;
   else p.sections[index].bodyStyle = style;
+  return { page: p };
+}
+
+/** Set or clear this image's hand crop. Full-image crops are stored as none. */
+export function setImageCrop(page: PortfolioPageV1, index: number, crop: ImageCrop | undefined): EditResult {
+  if (!page.images[index]) return { page, error: 'No such image.' };
+  const p = clone(page);
+  if (crop) p.images[index].crop = crop; else delete p.images[index].crop;
   return { page: p };
 }
 
@@ -349,7 +356,6 @@ export function moveBlock(
 
   // Image: choose the owning section and the spot among its images.
   const image = p.images[ref.imageIndex];
-  if (image.purpose === 'hero') return { page, ref, error: 'A hero image always sits at the top of the page.', mapPath: (path) => path };
   let owner: number;
   let beforeImage: number | null; // image index to insert before in p.images; null = end of owner's images
   if (target === 'end') { owner = p.sections.length - 1; beforeImage = null; }
@@ -358,7 +364,7 @@ export function moveBlock(
     beforeImage = position === 'before' ? target.imageIndex : target.imageIndex + 1;
   } else if (position === 'after') {
     owner = target.sectionIndex;
-    const first = p.images.findIndex((im, j) => j !== ref.imageIndex && im.sectionIndex === owner && im.purpose !== 'hero');
+    const first = p.images.findIndex((im, j) => j !== ref.imageIndex && im.sectionIndex === owner);
     beforeImage = first === -1 ? null : first;
   } else {
     owner = target.sectionIndex - 1;
@@ -373,7 +379,7 @@ export function moveBlock(
     // End of the owner's images: after the last image attached to it, else at the list end.
     at = p.images.length;
     for (let j = p.images.length - 1; j >= 0; j--) {
-      if (p.images[j].sectionIndex === owner && p.images[j].purpose !== 'hero') { at = j + 1; break; }
+      if (p.images[j].sectionIndex === owner) { at = j + 1; break; }
     }
   } else {
     at = beforeImage > ref.imageIndex ? beforeImage - 1 : beforeImage;

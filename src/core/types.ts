@@ -1,4 +1,7 @@
 // Shared types for Benchdog Works v0.9. Matches "schemaVersion 1" in the Notion plan.
+import type { ImageCrop } from './crop.ts';
+
+export type { ImageCrop };
 
 export type PageType = 'home' | 'about' | 'caseStudy' | 'contact';
 export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'contact'];
@@ -44,24 +47,26 @@ export interface Section {
   handAdded?: boolean;
 }
 
-export const IMAGE_PURPOSES = ['hero', 'inline', 'gallery'] as const;
+export const IMAGE_PURPOSES = ['inline', 'gallery'] as const;
 export type ImagePurpose = (typeof IMAGE_PURPOSES)[number];
 
 export interface ImageSlot {
   id: string;
   suggestedShot: string;
-  /** Exactly one of hero, inline, or gallery. */
+  /** Exactly one of inline or gallery. */
   purpose: ImagePurpose;
   /** Optional notes about the shot. Used when an AI writes a paragraph in "purpose". */
   description?: string;
-  /** Optional. Missing means 12 (gallery images: 4). Ignored for hero images. */
+  /** Optional. Missing means 12 (gallery images: 4). */
   width?: Width;
   /**
    * Optional. A thin border on the image itself. Missing means on.
    * Set false to turn it off. Stored only when off.
    */
   outline?: boolean;
-  /** Optional. True starts a new row at this image even when it would fit beside the block before. Stored only when on. Added by hand; not in the AI prompt. Ignored for hero images. */
+  /** Optional hand-set crop, fractions of the full image. Missing means uncropped. The AI never writes this. */
+  crop?: ImageCrop;
+  /** Optional. True starts a new row at this image even when it would fit beside the block before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;
   /** Optional. A short line shown under the image. Missing or empty means no caption. */
   caption?: string;
@@ -139,8 +144,10 @@ export interface CardSettings {
   fit?: CardImageFit;
   /** CSS object-position, e.g. 'center' or 'top'. Missing means 'center'. */
   position?: string;
-  /** Alt text for the card photo when it is a separate image. Missing means the hero image's alt. */
+  /** Alt text for the card photo when it is a separate image. Missing means the card image's alt. */
   alt?: string;
+  /** Id of the page image the card shows. Missing means the first image. A separate card file still wins. */
+  imageId?: string;
 }
 
 /** One page as the app keeps it: answers + (optionally) the validated AI content. */
@@ -155,7 +162,7 @@ export interface PageDraft {
   rawReply?: string;
   /** True once the user has changed the AI's copy or layout by hand. */
   manualEdits?: boolean;
-  /** Home-page card display for case studies: a separate card photo plus its crop. Missing means the hero photo, cover, center. */
+  /** Home-page card display for case studies: a separate card photo plus its crop. Missing means the first image, cover, center. */
   card?: CardSettings;
   /** Images, text blocks, and facts the user removed by hand. */
   removed?: Removal[];
@@ -181,6 +188,8 @@ export interface PageDraft {
   sourceText?: string;
   /** Keep the pasted words verbatim, or let AI improve them. Missing means keep. */
   sourceChoice?: 'keep' | 'improve';
+  /** The pasted writing as it was when the current page was made from it. */
+  acceptedSourceText?: string;
 }
 
 /** Who the site speaks to: a hiring manager, a prospective client, or both. */

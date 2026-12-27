@@ -190,8 +190,8 @@ function firstWordMatch<T extends string>(text: string, values: readonly T[]): T
 
 /**
  * Normalize an image purpose. Trim + lowercase first. If the text is not exactly
- * hero|inline|gallery, look for one of those words inside it; otherwise default
- * to hero for the first image and inline for the rest.
+ * inline|gallery, look for one of those words inside it; otherwise default
+ * to inline. An old reply's "hero" becomes inline, full width, section 0.
  */
 export function coerceImagePurpose(raw: unknown, imageIndex: number): { value: ImagePurpose; coerced: boolean; original?: string } {
   if (isStr(raw)) {
@@ -200,11 +200,11 @@ export function coerceImagePurpose(raw: unknown, imageIndex: number): { value: I
     if ((IMAGE_PURPOSES as readonly string[]).includes(lower)) return { value: lower as ImagePurpose, coerced: false };
     const found = firstWordMatch(trimmed, IMAGE_PURPOSES);
     if (found) return { value: found, coerced: true, original: trimmed };
-    if (trimmed) return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true, original: trimmed };
+    if (trimmed) return { value: 'inline', coerced: true, original: trimmed };
   } else if (raw != null && raw !== '') {
-    return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true, original: JSON.stringify(raw) };
+    return { value: 'inline', coerced: true, original: JSON.stringify(raw) };
   }
-  return { value: imageIndex === 0 ? 'hero' : 'inline', coerced: true };
+  return { value: 'inline', coerced: true };
 }
 
 const PAGE_TYPE_ALIASES: Record<string, PageType> = {
@@ -350,15 +350,16 @@ export function validatePage(
         if (purpose.coerced) {
           if (purpose.original) keepOriginalText(im, 'description', purpose.original);
           const shown = im.purpose == null || im.purpose === '' ? 'missing' : JSON.stringify(im.purpose);
-          warnings.push(`${n}'s purpose was ${shown}; it must be exactly "hero", "inline", or "gallery". Used "${purpose.value}" instead${purpose.original ? ', and kept the original text in "description"' : ''}.`);
+          warnings.push(`${n}'s purpose was ${shown}; it must be exactly "inline" or "gallery". Used "${purpose.value}" instead${purpose.original ? ', and kept the original text in "description"' : ''}.`);
         }
         im.purpose = purpose.value;
         const w = parseWidth(im.width);
         if (!w.missing && w.value === null) warnings.push(`${n}'s width was ${JSON.stringify(im.width)}; it should be 1 to 12 columns. Used the default.`);
-        im.width = purpose.value === 'hero' ? 12 : (w.value ?? defaultWidth(purpose.value));
+        im.width = w.value ?? defaultWidth(purpose.value);
+        if (purpose.original?.toLowerCase() === 'hero') { im.width = 12; im.sectionIndex = 0; }
         delete im.newRow; // dropped; still a known key, so an old reply does not warn
         delete im.handAdded; // hand-added is this app's marker, never the AI's; normalize would drop it anyway
-        keepBreak(im, n, purpose.value === 'hero', warnings);
+        keepBreak(im, n, false, warnings);
         const ol = parseBool(im.outline);
         if (im.outline !== undefined && ol === null) warnings.push(`${n}'s outline was ${JSON.stringify(im.outline)}; it should be true or false. Left the outline on.`);
         if (ol === false) im.outline = false; else delete im.outline;

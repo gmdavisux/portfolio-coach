@@ -40,7 +40,7 @@ describe('removing a text block keeps its images as figures', () => {
     const afterSection = removeSection(afterImage.page, 2);
     expect(afterSection.error).toBeUndefined();
     const n2 = figures(render(afterSection.page));
-    expect(before).toBe(4);
+    expect(before).toBe(5);
     expect(n1).toBe(before - 1);
     expect(n2).toBeGreaterThanOrEqual(3);
   });

@@ -61,9 +61,10 @@ describe('the editing layer never reaches the export', () => {
     const p = filledExample();
     const c = base();
     const edit = renderPage(p, c, {}, { inlineCss: true, editable: true });
-    const nonOptional = c.images.filter((im) => !im.optional).length;
+    const nonOptional = c.images.length; // every image spot shows in the preview, placeholder or not
     expect(edit.match(/data-pc-figure="/g)).toHaveLength(nonOptional);
-    expect(edit).toMatch(/<figure class="pc-figure pc-hero-figure" data-pc-figure="0" tabindex="0">/); // hero is not in a block
+    expect(edit).toMatch(/data-pc-block="image" data-pc-image="0" tabindex="0"/); // the top image is an ordinary block
+    expect(edit).not.toContain('pc-hero-figure');
     expect(edit).toMatch(/data-pc-block="text" data-pc-section="1" tabindex="0"/);
     expect(edit).toContain('data-pc-open');
     expect(edit).toContain('[data-pc-figure]{cursor:pointer');

@@ -11,7 +11,7 @@ import { buildPrompt } from '../src/core/prompt.ts';
 import { filledExample } from './helpers.ts';
 import type { PortfolioPageV1 } from '../src/core/types.ts';
 
-// Case study rows with no breaks: [S1 6, S2 6] [van-research] [sketches 4, cad-render 4] [S3] [prototype] [S4] [S5]
+// Case study rows with no breaks: [hero image] [S1 6, S2 6] [van-research] [sketches 4, cad-render 4] [S3] [prototype] [S4] [S5]
 const project = filledExample();
 const draft = () => project.pages.find((d) => d.pageType === 'caseStudy')!;
 const base = () => structuredClone(draft().content!);
@@ -24,11 +24,12 @@ const add = (c: PortfolioPageV1, ref: Parameters<typeof setBlockBreak>[1]) => se
 
 describe('break: layout and markup', () => {
   it('has no break by default', () => {
-    expect(rows(base())[0]).toEqual(['t1', 't2']);
+    expect(rows(base())[0]).toEqual(['ihero']);
+    expect(rows(base())[1]).toEqual(['t1', 't2']);
   });
   it('starts a new row at the block, even when it would fit beside the one before', () => {
     const c = add(base(), { kind: 'text', sectionIndex: 2 });
-    expect(rows(c).slice(0, 3)).toEqual([['t1'], ['t2'], ['ivan-research']]);
+    expect(rows(c).slice(0, 4)).toEqual([['ihero'], ['t1'], ['t2'], ['ivan-research']]);
   });
   it('works on an image too', () => {
     const c = add(base(), { kind: 'image', imageIndex: 3 });
@@ -39,8 +40,8 @@ describe('break: layout and markup', () => {
     const c = add(base(), { kind: 'text', sectionIndex: 2 });
     const out = exported(c);
     expect(out).not.toMatch(/break|data-pc-|contenteditable|pc-break/i);
-    expect(out.match(/<div class="row g-4 pc-row">/g)).toHaveLength(8); // 7 rows before, one more now
-    expect(exported(base()).match(/<div class="row g-4 pc-row">/g)).toHaveLength(7);
+    expect(out.match(/<div class="row g-4 pc-row">/g)).toHaveLength(9); // 8 rows before, one more now
+    expect(exported(base()).match(/<div class="row g-4 pc-row">/g)).toHaveLength(8);
     expect(out).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?The problem[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?Approach/);
     const css = buildSite(project).files.find((f) => f.path === 'assets/site.css')!.content as string;
     expect(css).not.toMatch(/break/i);
@@ -49,11 +50,12 @@ describe('break: layout and markup', () => {
     const p = structuredClone(project);
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
     cs.content = add(base(), { kind: 'text', sectionIndex: 2 });
+    for (const im of cs.content.images) im.optional = false; // placeholders show in Preview only
     const zipHtml = buildSite(p).files.find((f) => f.path === 'work/pocket-loop/index.html')!.content as string;
     const prev = renderPage(p, cs.content, {}, { editable: true });
     const shape = (h: string) => [...h.matchAll(/<div class="row g-4 pc-row">|class="(col-12 col-lg-\d+ pc-block pc-w-\d+)"/g)].map((m) => m[1] ?? 'ROW');
     expect(shape(zipHtml)).toEqual(shape(prev));
-    expect(shape(zipHtml).filter((x) => x === 'ROW')).toHaveLength(8);
+    expect(shape(zipHtml).filter((x) => x === 'ROW')).toHaveLength(9);
     expect(zipHtml).not.toMatch(/pc-break|data-pc-/);
   });
   it('shows a marker with a Remove break button in Preview only, before the row that starts at the break', () => {
@@ -93,7 +95,7 @@ describe('break: layout and markup', () => {
   it('ignores a break on a block hidden because it is an optional image with no file', () => {
     const c = add(base(), { kind: 'image', imageIndex: 3 }); // cad-render is optional and has no file
     expect(rows(c)).toContainEqual(['icad-render']);
-    expect(exported(c).match(/<div class="row g-4 pc-row">/g)).toHaveLength(7); // hidden, so no extra row
+    expect(exported(c).match(/<div class="row g-4 pc-row">/g)).toHaveLength(8); // hidden, so no extra row
   });
 });
 
@@ -113,9 +115,9 @@ describe('break: add and remove', () => {
     setBlockBreak(c, { kind: 'text', sectionIndex: 2 }, true);
     expect(c.sections[2]).not.toHaveProperty('breakBefore');
   });
-  it('refuses the intro, hero images and things that do not exist', () => {
+  it('refuses the intro and things that do not exist; the top image is an ordinary block', () => {
     expect(setBlockBreak(base(), { kind: 'text', sectionIndex: 0 }, true).error).toMatch(/intro/);
-    expect(setBlockBreak(base(), { kind: 'image', imageIndex: 0 }, true).error).toMatch(/hero/);
+    expect(setBlockBreak(base(), { kind: 'image', imageIndex: 0 }, true).error).toBeUndefined();
     expect(setBlockBreak(base(), { kind: 'text', sectionIndex: 99 }, true).error).toMatch(/No such/);
     expect(setBlockBreak(base(), { kind: 'image', imageIndex: 99 }, true).error).toMatch(/No such/);
   });
@@ -143,17 +145,18 @@ describe('break: persistence', () => {
     expect(c.sections[2].breakBefore).toBe(true);
     expect(c.images[2].breakBefore).toBe(true);
   });
-  it('migration cleans stray values, and leaves none on the intro or hero image', () => {
+  it('migration cleans stray values, and leaves none on the intro; an old hero becomes an ordinary image', () => {
     const p = structuredClone(project);
     const c = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
     (c.sections[1] as { breakBefore?: unknown }).breakBefore = 'yes';
     c.sections[0].breakBefore = true;
+    (c.images[0] as { purpose: string }).purpose = 'hero';
     c.images[0].breakBefore = true;
     c.images[2].breakBefore = false;
     const m = migrateProject(p).pages.find((d) => d.pageType === 'caseStudy')!.content!;
     expect(m.sections[1]).not.toHaveProperty('breakBefore');
     expect(m.sections[0]).not.toHaveProperty('breakBefore');
-    expect(m.images[0]).not.toHaveProperty('breakBefore');
+    expect(m.images[0]).toMatchObject({ purpose: 'inline', width: 12, sectionIndex: 0, breakBefore: true });
     expect(m.images[2]).not.toHaveProperty('breakBefore');
   });
   it('survives Revise with AI: the AI cannot move it, and its other changes still come through', () => {
@@ -222,7 +225,7 @@ describe('break: replies and the old New row', () => {
     expect(r.page.sections[1]).not.toHaveProperty('breakBefore');
     expect(r.warnings.join('\n')).not.toMatch(/breakBefore|unknown/);
   });
-  it('ignores one on the intro or a hero image, and warns about an unreadable value', () => {
+  it('ignores one on the intro, keeps one on the top image, and warns about an unreadable value', () => {
     const o = rawReply();
     o.sections[0].breakBefore = true;
     o.images[0].breakBefore = true;
@@ -230,7 +233,7 @@ describe('break: replies and the old New row', () => {
     const r = extractHandback(wrap(o));
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.page.sections[0]).not.toHaveProperty('breakBefore');
-    expect(r.page.images[0]).not.toHaveProperty('breakBefore');
+    expect(r.page.images[0].breakBefore).toBe(true);
     expect(r.page.sections[2]).not.toHaveProperty('breakBefore');
     expect(r.warnings.join('\n')).toMatch(/Section 3's breakBefore was "sometimes"/);
   });
@@ -242,7 +245,7 @@ describe('break: replies and the old New row', () => {
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.warnings.join('\n')).not.toMatch(/newRow/);
     expect(JSON.stringify(r.page)).not.toMatch(/newRow|breakBefore/);
-    expect(rows(r.page)[0]).toEqual(['t1', 't2']);
+    expect(rows(r.page)[1]).toEqual(['t1', 't2']);
 
     const p = structuredClone(project);
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;

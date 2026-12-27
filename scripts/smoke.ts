@@ -572,17 +572,17 @@ try {
 
   // Each thing only Page settings can reach (the 8 gaps the preview cannot reach)
   await settings();
-  assert((await page.getByTestId('slot-cad-render').innerText()).includes('hidden in Preview until it has a photo'), 'gap 1: the optional image is listed as hidden in Preview');
+  assert(!(await page.getByTestId('slot-cad-render').innerText()).includes('hidden in Preview'), 'gap 1: the optional image is not hidden in Preview');
   const figuresBeforeOptional = await frame.locator('[data-pc-figure]').count();
   await page.getByTestId('img-cad-render').setInputFiles({ name: 'cad.png', mimeType: 'image/png', buffer: png2 });
-  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? 0) === n + 1, figuresBeforeOptional);
-  step('gap 1: a photo for an optional image (hidden in Preview) is added from Page settings and shows up');
+  await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? 0) === n, figuresBeforeOptional);
+  step('gap 1: an image for an optional spot is added from Page settings and replaces its placeholder');
   await settings();
   await page.getByTestId('rmimg-cad-render').click();
   await page.waitForFunction((n) => (document.querySelector<HTMLIFrameElement>('iframe.preview')!.contentDocument?.querySelectorAll('[data-pc-figure]').length ?? 0) === n, figuresBeforeOptional);
   await settings();
-  assert((await page.getByTestId('slot-cad-render').count()) === 1 && (await page.getByTestId('rmimg-cad-render').count()) === 0, 'gap 6: Remove photo keeps the spot and offers to add one again');
-  step('gap 6: "Remove photo, keep the spot" takes the photo off and keeps the slot');
+  assert((await page.getByTestId('slot-cad-render').count()) === 1 && (await page.getByTestId('rmimg-cad-render').count()) === 0, 'gap 6: Remove image keeps the spot and offers to add one again');
+  step('gap 6: Remove takes the image off and keeps the frame');
   await page.getByTestId('edit-page-navLabel').fill('Pocket Loop caddy');
   await page.getByTestId('nav-caseStudy').getByText('Pocket Loop caddy').waitFor();
   const shot = page.getByTestId('edit-image-1-suggestedShot');
@@ -593,8 +593,8 @@ try {
   cs = await saved();
   assert(cs.navLabel === 'Pocket Loop caddy' && cs.includeInNav === false, 'gap 3: menu label and "show in menu" are saved');
   assert(cs.images[1].suggestedShot === 'Van shelves from the back door', 'gap 7: suggested shot is saved');
-  await settings(); // re-render the drawer so the tag shows on the edited fields
-  assert((await page.locator('.edited-tag').count()) >= 1, 'hand-edited fields are tagged "Edited by you"');
+  await settings(); // re-render the drawer
+  assert((await page.locator('.edited-tag').count()) === 0, 'hand-edited fields carry no "Edited by you" tag');
   await page.getByTestId('edit-page-includeInNav').check();
   await shot.fill(oldShot);
   await page.getByTestId('edit-page-navLabel').fill('Pocket Loop');

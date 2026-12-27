@@ -82,9 +82,15 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
   const caption = releaseWrap(ctx, captionField, draftOf(ctx, p), `images.${slot.id}.caption`, 'caption');
   const edit = ed(ctx, `data-pc-figure="${index}"${focusable ? ' tabindex="0"' : ''}`);
   if (src) {
-    return `<figure class="pc-figure ${cls}"${edit}><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">${caption}</figure>`;
+    const cropBtn = ctx.opts.editable
+      ? `<button type="button" class="pc-crop-btn" data-pc-crop="${index}" aria-label="Crop this image" title="Crop" contenteditable="false">${icon('crop')}</button>` : '';
+    const c = slot.crop;
+    const img = c
+      ? `<span class="pc-crop rounded${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
+      : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">`;
+    return `<figure class="pc-figure ${cls}"${edit}>${img}${cropBtn}${caption}</figure>`;
   }
-  if (slot.optional) return '';
+  if (slot.optional && !ctx.opts.editable) return '';
   return `<figure class="pc-figure ${cls}"${edit}><div class="pc-placeholder${line}" role="img" aria-label="${esc(slot.alt)}">` +
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
@@ -309,7 +315,7 @@ function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): str
  * positioned, so the preview rows sit exactly where the built site puts them.
  */
 function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
-  const visible = (im: ImageSlot, j: number) => !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
+  const visible = (im: ImageSlot, j: number) => ctx.opts.editable || !im.optional || imgSrc(ctx, p.slug, im, prefix) !== null;
   const levels = headingLevels(p.sections);
   // In the built site, a text block with neither a heading nor a body to show renders
   // nothing, so it takes no column. In the preview it stays, empty, so the person can
@@ -343,10 +349,6 @@ function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block): string {
   const at = b.kind === 'text' ? `data-pc-break-section="${b.sectionIndex}"` : `data-pc-break-image="${b.imageIndex}"`;
   return `    <div class="pc-break" role="group" aria-label="Row break before ${esc(name)}" contenteditable="false" ${at}>` +
     `<button type="button" data-pc-break-remove aria-label="Remove row break before ${esc(name)}" title="Remove row break">\u00d7</button></div>`;
-}
-
-function heroImages(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
-  return p.images.flatMap((im, i) => im.purpose === 'hero' ? [figure(ctx, p, i, prefix, 'pc-hero-figure', true)] : []).join('');
 }
 
 /**
@@ -396,27 +398,26 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     : `    <div class="container pc-content pc-head">
             ${inner}
     </div>`;
-  return `${top}
-    <div class="container${dark ? '' : ' pc-content'}">${heroImages(ctx, p, prefix)}</div>`;
+  return top;
 }
 
-/** Which image a case study shows on its home-page card: its hero, else its first image (-1 when none). */
+/** Which image a case study shows on its home-page card by default: its first image (-1 when none). */
 export function cardImageIndex(p: Pick<PortfolioPageV1, 'images'>): number {
-  const hero = p.images.findIndex((im) => im.purpose === 'hero');
-  return hero >= 0 ? hero : p.images.length ? 0 : -1;
+  return p.images.length ? 0 : -1;
 }
 
 /**
- * Which photo a case study's home-page card shows, and how it is cropped.
- * A photo stored under "slug/card" is a separate image made for the card and wins over the
- * hero image; the crop settings live on the page's draft (hand-set, never from the AI).
+ * Which image a case study's home-page card shows, and how it is cropped.
+ * An image stored under "slug/card" is made for the card and wins over the
+ * chosen card image; the crop settings live on the page's draft (hand-set, never from the AI).
  */
 function cardPhoto(ctx: Ctx, p: PortfolioPageV1, prefix: string): { src: string; alt: string; fit: string; position: string } | null {
   const draft = ctx.project.pages.find((d) => d.content === p);
   const card = draft?.card;
   const fit = card?.fit === 'contain' ? 'contain' : 'cover';
   const position = card?.position?.trim() || 'center';
-  const hero = p.images[cardImageIndex(p)];
+  const chosen = card?.imageId ? p.images.find((im) => im.id === card.imageId) : undefined;
+  const hero = chosen ?? p.images[cardImageIndex(p)];
   const cardFile = ctx.images[`${p.slug}/card`];
   if (cardFile) {
     const src = ctx.opts.imageUrl?.(`${p.slug}/card`) ?? prefix + imagePath(p.slug, 'card', cardFile.ext);

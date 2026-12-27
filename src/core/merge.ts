@@ -13,7 +13,7 @@ import { toCols, widthPhrase } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
-const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore'] as const;
+const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore', 'crop', 'purpose'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;
@@ -142,7 +142,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
   const names: Record<string, string> = {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
     slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width',
-    suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', label: 'label', value: 'value',
+    suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', crop: 'crop', purpose: 'image kind', label: 'label', value: 'value',
     headingLevel: 'heading level', bodyStyle: 'text style', breakBefore: 'row break',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
@@ -291,6 +291,7 @@ export function takeAi(page: PortfolioPageV1, edited: string[], c: Conflict): { 
 export function displayValue(path: string, v: unknown): string {
   const key = path.split('.').pop()!;
   if (key === 'outline') return v === false ? 'Off' : 'On';
+  if (key === 'crop') return v ? 'Cropped' : 'Full image';
   if (key === 'breakBefore') return v === true ? 'Break before this block' : 'No break';
   if (key === 'width') return widthPhrase(toCols(v) ?? 12);
   if (key === 'headingLevel') return v === 'none' ? 'No heading' : `H${v ?? 2}`;

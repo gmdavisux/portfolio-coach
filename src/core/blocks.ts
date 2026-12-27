@@ -178,7 +178,7 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
   p.sections.forEach((s, i) => {
     if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), breakBefore: s.breakBefore === true });
     p.images.forEach((im, j) => {
-      if (im.sectionIndex === i && im.purpose !== 'hero' && include(im, j))
+      if (im.sectionIndex === i && include(im, j))
         out.push({ kind: 'image', imageIndex: j, width: imageWidth(im), breakBefore: im.breakBefore === true });
     });
   });

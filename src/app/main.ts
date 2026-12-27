@@ -12,7 +12,7 @@ import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, merg
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, setBlockBreak, setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, setBlockBreak, setBlockWidth, setImageCrop, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
@@ -22,6 +22,8 @@ import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builde
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
 import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
+import { countEvent, initStats } from './stats.ts';
+import { dragCrop, fullCrop, isFullCrop, type CropEdge, type ImageCrop } from '../core/crop.ts';
 import { drawerStore, geminiKeyStore, imageDb, loadProject, ollamaStore, publishTargetStore, saveProject, tokenStore } from './store.ts';
 import { AiError, GEMINI_MODEL, OLLAMA_DEFAULT_ADDRESS, geminiGenerate, normalizeOllamaAddress, ollamaGenerate, ollamaListModels, validateGeminiKey } from '../core/ai-transport.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
@@ -315,15 +317,19 @@ function drawerToggle(): string {
  *  dropdown naming the current page, a plus that adds a case study,
  *  and quiet progress text. Unstarted pages live in the dropdown with
  *  a not-started note; status for the current page is implied. */
+function pageStarted(p: PageDraft): boolean {
+  return !!p.content || !!p.sourceText?.trim() || Object.values(p.answers ?? {}).some((v) => typeof v === 'string' && v.trim());
+}
+
 function pageMenu(d: PageDraft | undefined): string {
   // Count only pages in this menu: started pages, plus the current one.
   // A page type the person never starts (no About, say) is not a debt.
-  const listed = project.pages.filter((p) => p.content || p.id === view);
+  const listed = project.pages.filter((p) => p.pageType === 'home' || pageStarted(p) || p.id === view);
   const built = listed.filter((p) => p.content).length;
   const total = listed.length;
   const items = listed.map((p) =>
     `<li><button type="button" data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}"${p.id === view ? ' aria-current="page"' : ''}><span class="pname">${esc(pageName(p))}</span></button></li>`).join('');
-  const uncreated = project.pages.filter((p) => !p.content && p.pageType !== 'caseStudy');
+  const uncreated = project.pages.filter((p) => !pageStarted(p) && p.pageType !== 'caseStudy' && p.pageType !== 'home');
   const addItems = [
     ...uncreated.map((p) => `<li><button type="button" data-go="${p.id}" data-testid="add-${p.pageType}"><span class="pname">${esc(pageName(p))}</span></button></li>`),
     '<li><button type="button" data-act="add-case" data-testid="add-case"><span class="pname">New case study</span></button></li>',
@@ -542,13 +548,13 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
   const qs = questionsFor(d.pageType, presentAsOf(project));
   const isLocked = locked(d);
   const open = questionsShown(d);
-  const paste = !d.content && d.startPath === 'paste';
+  const paste = d.startPath === 'paste';
   return `
   <section class="step step-questions${isLocked ? ' answers-locked' : '' }">
     <h2 class="acc-head"><span class="num">${num}</span> ${paste ? 'Your writing' : 'Questions'} <span class="acc-status" data-testid="questions-status">${d.content && !missingLabels(d).length ? 'Completed' : paste ? 'Paste' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
-    ${!d.content ? `<div class="seg start-switch" role="group" aria-label="Start this page">
+    ${!d.content || d.sourceText ? `<div class="seg start-switch" role="group" aria-label="Start this page">
       <button type="button" data-act="start-questions" data-testid="start-questions" aria-pressed="${!paste}"${disabled ? ' disabled' : ''}>Answer questions</button>
       <button type="button" data-act="start-paste" data-testid="start-paste" aria-pressed="${paste}"${disabled ? ' disabled' : ''}>Paste my writing</button>
     </div>` : ''}
@@ -557,8 +563,9 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
     <div class="q"><span class="qtext">What should AI do with it?</span>
       <label class="check"><input type="radio" name="source-choice" value="keep" data-testid="source-keep" ${d.sourceChoice !== 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Keep my words. Structure only.</label>
       <label class="check"><input type="radio" name="source-choice" value="improve" data-testid="source-improve" ${d.sourceChoice === 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Improve my words.</label>
-      <span class="qhelp">Answers are filled in from your writing where it supports them.</span></div>` : ''}
-    ${d.content ? `<div class="notice lock-note" data-testid="answers-notice">
+      <span class="qhelp">${d.content ? 'Edit it and rerun to rebuild the page from your writing.' : 'Answers are filled in from your writing where it supports them.'}</span>
+      ${d.content ? `<div class="row"><button type="button" class="ghost small" data-act="source-rerun" data-testid="source-rerun"${(d.sourceText ?? '').trim() && (d.sourceText ?? '') !== (d.acceptedSourceText ?? '') ? '' : ' disabled'}>Rerun from my writing</button></div>` : ''}</div>` : ''}
+    ${d.content && !paste ? `<div class="notice lock-note" data-testid="answers-notice">
       <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
       ${isLocked
         ? '<button type="button" class="ghost small" data-act="unlock" data-testid="unlock-to-edit">Unlock to Edit</button>'
@@ -753,6 +760,7 @@ function saveDraftMode(mode: DraftMode): void {
   draftCardOpen = false;
   connectModal = null;
   connectError = '';
+  countEvent(`draft-mode-${mode}`);
   persist();
   render();
   app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
@@ -784,6 +792,7 @@ function finishConnect(mode: DraftMode): void {
   connectModal = null;
   draftCardOpen = false;
   connectError = '';
+  countEvent(`draft-mode-${mode}`);
   persist();
   render();
 }
@@ -1415,6 +1424,80 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
     ? { kind: 'text', index: Number(blk.dataset.pcSection) }
     : figureOf(blk.querySelector('[data-pc-figure]'));
+  /** Crop mode: the full image with a draggable rect. Drag edges or corners
+   *  in, drag inside to move, Done saves, Cancel leaves the image alone. */
+  const openCropper = (fig: HTMLElement, index: number) => {
+    const d = current();
+    const slot = d?.content?.images[index];
+    const img = fig.querySelector<HTMLImageElement>('img');
+    if (!d?.content || !slot || !img) return;
+    panel.close(false);
+    const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : (slot.crop?.ratio ?? 1);
+    let crop: ImageCrop = slot.crop ? { ...slot.crop, ratio } : fullCrop(ratio);
+    const box = doc.createElement('div');
+    box.className = 'pc-cropper';
+    box.dataset.testid = 'cropper';
+    box.innerHTML = `<img src="${img.src}" alt="">
+      <div class="pc-crop-rect" data-testid="crop-rect"></div>
+      <div class="pc-crop-bar">
+        <button type="button" data-crop-reset>Reset</button>
+        <button type="button" data-crop-cancel>Cancel</button>
+        <button type="button" class="pc-crop-done" data-crop-done data-testid="crop-done">Done</button>
+      </div>`;
+    const visible = fig.querySelector<HTMLElement>('.pc-crop') ?? img;
+    box.style.top = `${visible.offsetTop}px`;
+    box.style.height = `${visible.offsetHeight}px`;
+    box.style.bottom = 'auto';
+    fig.appendChild(box);
+    const rect = box.querySelector<HTMLElement>('.pc-crop-rect')!;
+    const edges: CropEdge[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const pos: Record<string, string> = { nw: 'left:0;top:0;cursor:nwse-resize', n: 'left:50%;top:0;cursor:ns-resize', ne: 'left:100%;top:0;cursor:nesw-resize', e: 'left:100%;top:50%;cursor:ew-resize', se: 'left:100%;top:100%;cursor:nwse-resize', s: 'left:50%;top:100%;cursor:ns-resize', sw: 'left:0;top:100%;cursor:nesw-resize', w: 'left:0;top:50%;cursor:ew-resize' };
+    for (const edge of edges) {
+      const h = doc.createElement('div');
+      h.className = 'pc-crop-handle';
+      h.dataset.cropEdge = edge;
+      h.style.cssText = pos[edge];
+      rect.appendChild(h);
+    }
+    const draw = () => {
+      rect.style.left = `${crop.x * 100}%`;
+      rect.style.top = `${crop.y * 100}%`;
+      rect.style.width = `${crop.w * 100}%`;
+      rect.style.height = `${crop.h * 100}%`;
+    };
+    draw();
+    const close = () => { box.remove(); doc.removeEventListener('keydown', onKey, true); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    doc.addEventListener('keydown', onKey, true);
+    box.addEventListener('pointerdown', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-crop-cancel]')) { close(); return; }
+      if (t.closest('[data-crop-reset]')) { crop = fullCrop(ratio); draw(); return; }
+      if (t.closest('[data-crop-done]')) {
+        const res = setImageCrop(d.content!, index, isFullCrop(crop) ? undefined : crop);
+        close();
+        if (!res.error) {
+          d.content = res.page;
+          d.editedFields = addEdited(d.editedFields ?? [], [`images.${slot.id}.crop`]);
+          saveEdited(d);
+          reloadPreview();
+        }
+        return;
+      }
+      const edge = (t.dataset.cropEdge as CropEdge | undefined) ?? (t === rect ? 'move' : undefined);
+      if (!edge) return;
+      e.preventDefault();
+      const startX = e.clientX, startY = e.clientY, start = { ...crop };
+      const bounds = box.getBoundingClientRect();
+      const move = (ev: PointerEvent) => {
+        crop = dragCrop(start, edge, (ev.clientX - startX) / bounds.width, (ev.clientY - startY) / bounds.height);
+        draw();
+      };
+      const up = () => { doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', up); };
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+    });
+  };
   // A menu label inside the Work dropdown is edited in place. Bootstrap
   // would close the dropdown on that click, so stop it here and put the
   // cursor in the label instead. The dropdown toggle still opens the menu.
@@ -1428,6 +1511,13 @@ function wirePreview(frame: HTMLIFrameElement): void {
   }, true);
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
+    const cropBtn = target.closest<HTMLElement>('[data-pc-crop]');
+    if (cropBtn) {
+      const fig = cropBtn.closest<HTMLElement>('[data-pc-figure]');
+      if (fig) openCropper(fig, Number(cropBtn.dataset.pcCrop));
+      return;
+    }
+    if (target.closest('.pc-cropper')) return;
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
     // Clicking outside an insert zone closes any open insert menu.
     if (!target.closest('.pc-insert')) closeInsertMenus(doc);
@@ -1841,6 +1931,17 @@ function markPanelTarget(): void {
   doc.querySelector(sel)?.classList.add('pc-panel-target');
 }
 
+/** When an image file is added and there is no caption yet, the alt text
+ * (often written by the AI) makes a good starting caption. It stays
+ * editable in the image panel; clearing it there keeps it cleared. */
+function captionFromAlt(d: PageDraft, im: { id: string; caption?: string; alt: string }): void {
+  if (im.caption === undefined && im.alt.trim()) {
+    im.caption = im.alt.trim();
+    const path = `images.${im.id}.caption`;
+    d.editedFields = [...new Set([...(d.editedFields ?? []), path])];
+  }
+}
+
 const panel = createPanel({
   model(t): PanelModel | null {
     if (t.kind === 'card') {
@@ -1851,8 +1952,8 @@ const panel = createPanel({
       return {
         name: pc.navLabel,
         releases: [
-          ...(target.editedFields ?? []).includes('title') ? [{ path: 'title', label: 'card title' }] : [],
-          ...(target.editedFields ?? []).includes('metaDescription') ? [{ path: 'metaDescription', label: 'card text' }] : [],
+          ...(target.editedFields ?? []).includes('title') ? [{ path: 'title', label: 'card title', restorable: canRestore(target, 'title') }] : [],
+          ...(target.editedFields ?? []).includes('metaDescription') ? [{ path: 'metaDescription', label: 'card text', restorable: canRestore(target, 'metaDescription') }] : [],
         ],
         card: {
           fit: target.card?.fit === 'contain' ? 'contain' : 'cover',
@@ -1871,21 +1972,16 @@ const panel = createPanel({
       if (!s) return null;
       const level = headingLevels(c.sections)[t.index];
       const edited = new Set(d.editedFields ?? []);
-      const rel = (path: string, label: string) => edited.has(path) ? [{ path, label: canRestore(d, path) ? `${label} (restore AI wording)` : label }] : [];
+      const rel = (path: string, label: string) => edited.has(path) ? [{ path, label, restorable: canRestore(d, path) }] : [];
       return { name: s.heading ?? 'Intro',
-        releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text'),
-          ...rel(`sections.${t.index}.headingLevel`, 'heading level'), ...rel(`sections.${t.index}.bodyStyle`, 'text style'),
-          ...rel(`sections.${t.index}.width`, 'width'), ...rel(`sections.${t.index}.breakBefore`, 'row break')],
+        releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text')],
         text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    const edited = new Set(d.editedFields ?? []);
-    const rel = (key: string, label: string) => edited.has(`images.${im.id}.${key}`) ? [{ path: `images.${im.id}.${key}`, label: canRestore(d, `images.${im.id}.${key}`) ? `${label} (restore AI wording)` : label }] : [];
     return { name: im.id,
-      releases: [...rel('caption', 'caption'), ...rel('alt', 'alt text'), ...rel('description', 'notes'),
-        ...rel('outline', 'outline'), ...rel('width', 'width'), ...rel('breakBefore', 'row break')],
-      image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`] } };
+      releases: [],
+      image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`], isCardImage: d.pageType === 'caseStudy' && (d.card?.imageId ? d.card.imageId === im.id : c.images[0]?.id === im.id), canCardImage: d.pageType === 'caseStudy' } };
   },
   setField(index, field, value) {
     const d = current();
@@ -1907,6 +2003,14 @@ const panel = createPanel({
     panelTarget = t;
     markPanelTarget();
   },
+  makeCardImage(index) {
+    const d = current();
+    const im = d?.content?.images[index];
+    if (!d || !im) return;
+    d.card = { ...d.card, imageId: im.id };
+    saveEdited(d);
+    reloadPreview();
+  },
   setOutline(index, on) {
     const res = setImageOutline(current()!.content!, index, on);
     if (res.error) return;
@@ -1918,7 +2022,17 @@ const panel = createPanel({
     const im = d?.content?.images[index];
     if (!d || !im) return;
     await storeImageFile(`${d.id}/${im.id}`, file);
+    captionFromAlt(d, im);
     persist();
+    reloadPreview();
+  },
+  removeFile(index) {
+    const d = current();
+    const im = d?.content?.images[index];
+    if (!d || !im) return;
+    discardImageFile(`${d.id}/${im.id}`);
+    persist();
+    renderControls();
     reloadPreview();
   },
   setCardField(slug, field, value) {
@@ -1962,6 +2076,7 @@ const panel = createPanel({
     d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
     d.removed = [...(d.removed ?? []), res.removal];
     saveEdited(d);
+    renderControls();
     reloadPreview();
     return undefined;
   },
@@ -2041,7 +2156,7 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
 /** Publish Site: the whole-site download and GitHub publish form, in the drawer. */
 function publishPanel(): string {
   const { warnings } = buildSite(project, imagesBySlug());
-  const listed = project.pages.filter((p) => p.content || p.id === view);
+  const listed = project.pages.filter((p) => pageStarted(p) || p.id === view);
   const ready = listed.filter((p) => p.content).length;
   const t = publishTargetStore.get();
   const token = tokenStore.get();
@@ -2423,6 +2538,8 @@ app.addEventListener('input', (e) => {
     d.sourceText = el.value;
     if (el.value.trim()) hideEmptyMessage();
     persist();
+    const rerun = app.querySelector<HTMLButtonElement>('[data-testid=source-rerun]');
+    if (rerun) rerun.disabled = !el.value.trim() || el.value === (d.acceptedSourceText ?? '');
     refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'workType') {
     project.settings.workType = el.value;
@@ -2488,7 +2605,12 @@ app.addEventListener('change', async (e) => {
     app.querySelector<HTMLElement>(pendingEncrypted ? '[data-testid=editable-password]' : '[data-testid=project-import-replace]')?.focus();
   } else if (el.dataset.img && el.files?.[0]) {
     await storeImageFile(el.dataset.img, el.files[0]); // same key, so the image is replaced in place
-    if (d) { d.manualEdits = d.manualEdits ?? false; persist(); }
+    if (d) {
+      d.manualEdits = d.manualEdits ?? false;
+      const im = d.content?.images.find((x) => `${d.id}/${x.id}` === el.dataset.img);
+      if (im) captionFromAlt(d, im);
+      persist();
+    }
     render();
   } else if (el.dataset.editOutline !== undefined && d?.content) {
     const res = setImageOutline(d.content, Number(el.dataset.editOutline), el.checked);
@@ -2703,8 +2825,11 @@ function acceptReply(d: PageDraft, reply: string): boolean {
     r.page = dropRemoved(fromAi, d.removed);
     if (r.page.images.length < fromAi.images.length || r.page.sections.length < fromAi.sections.length)
       r.warnings.push('The reply brought back something you removed earlier, so it was left out again.');
+    const firstContent = !d.content;
     const accept = () => {
+      if (firstContent) countEvent('page-drafted');
       d.acceptedAnswers = { ...d.answers }; d.acceptedPresentAs = presentAsOf(project); d.answersUnlocked = false;
+      if (fromSource(d)) d.acceptedSourceText = d.sourceText;
       d.notesReviewed = undefined;
       questionsOpen.set(d.id, false); workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
     };
@@ -2795,6 +2920,7 @@ app.addEventListener('submit', (e) => {
 });
 
 function loadExample(): void {
+countEvent('example-loaded');
 styleOpen = false;
 questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false; draftCardOpen = false; pendingDraftMode = 'paste';
 project = migrateProject(exampleProject());
@@ -2917,8 +3043,32 @@ app.addEventListener('click', async (e) => {
   if (el.dataset.act === 'toggle-drawer') { setDrawer(!drawerOpen, true); return; }
   if (el.dataset.pmode) { previewMode = el.dataset.pmode as 'desktop' | 'phone'; render(); return; }
   if (el.dataset.rmimg) {
-    discardImageFile(el.dataset.rmimg); // the photo goes; its spot (and placeholder) stays
+    discardImageFile(el.dataset.rmimg); // the image goes; its frame (and placeholder) stays
     render();
+    return;
+  }
+  if (el.dataset.delimg) {
+    const index = Number(el.dataset.delimg);
+    const d0 = current();
+    const im = d0?.content?.images[index];
+    if (im) askConfirm({
+      title: 'Delete this image?',
+      body: `${im.id}: it comes off the page, the downloaded site and Page settings. You can't undo this.`,
+      actionLabel: 'Delete', danger: true,
+      onConfirm: () => {
+        const d1 = current(); const c1 = d1?.content;
+        if (!d1 || !c1) return;
+        const res = removeImage(c1, index);
+        if (res.error || !res.removal) return;
+        discardImageFile(`${d1.id}/${c1.images[index].id}`);
+        d1.content = res.page;
+        d1.editedFields = (d1.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
+        d1.conflicts = d1.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+        d1.removed = [...(d1.removed ?? []), res.removal];
+        saveEdited(d1);
+        render();
+      },
+    });
     return;
   }
   const d = current();
@@ -3147,15 +3297,37 @@ app.addEventListener('click', async (e) => {
     case 'source-split': {
       if (!d || !fromSource(d)) return;
       d.content = pageFromSource(d);
+      countEvent('page-drafted');
       d.editedFields = ['title', ...d.content.sections.flatMap((_, i) => [`sections.${i}.heading`, `sections.${i}.body`])];
       d.manualEdits = true;
       d.conflicts = [];
       d.acceptedAnswers = { ...d.answers };
+      d.acceptedSourceText = d.sourceText;
       d.acceptedPresentAs = presentAsOf(project);
       d.answersUnlocked = false;
       questionsOpen.set(d.id, false);
       persist();
       render();
+      break;
+    }
+    case 'source-rerun': {
+      if (!d || !fromSource(d)) return;
+      askConfirm({
+        title: 'Rebuild from your writing?',
+        body: 'The current page is replaced by a new draft from your edited writing. Hand edits to the page are lost.',
+        actionLabel: 'Rebuild',
+        danger: true,
+        onConfirm: () => {
+          d.content = undefined;
+          d.editedFields = [];
+          d.manualEdits = false;
+          d.conflicts = [];
+          d.answersUnlocked = false;
+          questionsOpen.set(d.id, true);
+          persist();
+          render();
+        },
+      });
       break;
     }
     case 'toggle-questions':
@@ -3234,6 +3406,7 @@ app.addEventListener('click', async (e) => {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      countEvent('zip-downloaded');
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
       break;
     }
@@ -3318,6 +3491,7 @@ app.addEventListener('click', async (e) => {
         a.href = URL.createObjectURL(blob);
         a.download = 'portfolio-site.zip';
         document.body.appendChild(a); a.click(); a.remove();
+        countEvent('zip-downloaded');
         setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
         renderControls();
       } else {
@@ -3361,6 +3535,7 @@ async function doPublish(btn: HTMLButtonElement, encrypted: Uint8Array | null = 
       token, owner: t.owner, repo: t.repo, branch: t.branch || undefined, files,
       enablePages: t.enablePages, onProgress: (m) => { log.textContent = m; },
     });
+    countEvent('published');
     log.innerHTML = `Published. <a href="${esc(r.commitUrl)}" target="_blank" rel="noopener">See the commit</a>. ` +
       `Your site will be at <a href="${esc(r.pagesUrl)}" target="_blank" rel="noopener">${esc(r.pagesUrl)}</a> in a minute or two.` +
       (r.removed.length ? `\nRemoved old files: ${esc(r.removed.join(', '))}` : '') +
@@ -3373,5 +3548,6 @@ async function doPublish(btn: HTMLButtonElement, encrypted: Uint8Array | null = 
 }
 
 // ---------------- boot ----------------
+initStats();
 render();
 imageDb.all().then((all) => { images = all; if (Object.keys(all).length) render(); }).catch(() => {});

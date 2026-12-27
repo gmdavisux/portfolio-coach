@@ -107,6 +107,17 @@ describe('buildSite', () => {
     expect(out.find((f) => f.path === 'images/pocket-loop/hero.jpg')?.content).toEqual(img.data);
   });
 
+  it('renders a hand crop as a clipped wrapper in the built site', () => {
+    const p = filledExample();
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
+    cs.images[0].crop = { x: 0.25, y: 0, w: 0.5, h: 1, ratio: 1.5 };
+    const img = { ext: 'jpg', data: new Uint8Array([1]) };
+    const html = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'work/pocket-loop/index.html');
+    expect(html).toContain('class="pc-crop rounded pc-img-outline" style="aspect-ratio:0.7500"');
+    expect(html).toContain('width:200.00%;left:-50.00%;top:0.00%');
+    expect(html).not.toContain('data-pc-crop');
+  });
+
   it('home cards crop square, and a separate card photo with fit and position wins over the hero', () => {
     const img = { ext: 'jpg', data: new Uint8Array([1, 2, 3]) };
     const p = filledExample();
@@ -225,7 +236,7 @@ describe('width layout in the built site', () => {
     const html = cs();
     expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>Approach<\/h2>/);
     // the two halves share exactly one row; the next block (full) starts another
-    const row = /<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/.exec(html)![1];
+    const row = [...html.matchAll(/<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/g)][1][1]; // first row is the top image
     expect(row.match(/col-lg-6/g)).toHaveLength(2);
   });
 
@@ -239,7 +250,7 @@ describe('width layout in the built site', () => {
     c.sections[2].width = 8;
     const html = cs(p);
     expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?The problem[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?Approach/);
-    expect(rowsOf(html)[0]).toEqual([4, 8]);
+    expect(rowsOf(html)[1]).toEqual([4, 8]);
   });
 
   it('ignores a leftover newRow and packs only by width', () => {
@@ -248,7 +259,7 @@ describe('width layout in the built site', () => {
     c.sections[1].width = 4;
     c.sections[2].width = 4;
     (c.sections[2] as { newRow?: boolean }).newRow = true;
-    expect(rowsOf(cs(p))[0]).toEqual([4, 4]);
+    expect(rowsOf(cs(p))[1]).toEqual([4, 4]);
   });
 
   it('renders thirds in one row and keeps full blocks alone', () => {
@@ -262,14 +273,14 @@ describe('width layout in the built site', () => {
     expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?col-lg-4[\s\S]*?Outcome/);
   });
 
-  it('wraps full blocks as col-12 col-lg-12 and never uses a width for hero images', () => {
+  it('wraps full blocks as col-12 col-lg-12 and uses the width set on the top image', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
-    c.images[0].width = 4; // hero
+    c.images[0].width = 4; // the top image is an ordinary block now
     const html = cs(p);
     expect(html).toContain('class="col-12 col-lg-12 pc-block pc-w-12"');
-    expect(html).toMatch(/pc-hero-figure/);
-    expect(html).not.toMatch(/pc-block[^"]*">[^]*pc-hero-figure/);
+    expect(html).toContain('class="col-12 col-lg-4 pc-block pc-w-4"');
+    expect(html).not.toContain('pc-hero-figure');
   });
 
   it('renders old saved content (no widths) as before: full text, gallery in thirds', () => {

@@ -230,10 +230,15 @@ button.danger.solid{background:var(--bad);color:var(--surface)}
 .pcp legend{padding:0}
 .pcp-sub{margin:1rem 0 0;font-size:.9rem}
 .pcp-choices{display:flex;flex-wrap:wrap;gap:0 1rem}
+.pcp-actions{flex-wrap:nowrap;gap:.5rem;align-items:stretch}
+.pcp-actions>*{flex:1;justify-content:center;text-align:center;margin-top:0;line-height:1.2}
+.slot .row{gap:.5rem}
+.slot .row>*{flex:1;justify-content:center;text-align:center}
 .pcp input[type=file]{width:auto;max-width:100%;border:0;padding:0}
 .pcp button.danger,.pcm button.danger:not(.solid){background:var(--surface)}
 .pcp button.danger:hover,.pcm button.danger:not(.solid):hover{background:var(--bad-bg)}
 .pcp button.danger{margin-top:.5rem}
+.pcp .pcp-actions>button.danger{margin-top:0}
 .pcm-backdrop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:1rem;background:rgba(29,33,37,.55)}
 .pcm{width:min(24rem,100%);background:var(--surface);color:var(--ink);padding:1.25rem;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.25)}
 .pcm h2{margin:0 0 .5rem;font-size:1.15rem}

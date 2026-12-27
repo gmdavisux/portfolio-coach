@@ -120,45 +120,48 @@ describe('extractHandback', () => {
     const r = extractHandback(wrap(obj, 'Sure — here is the page in the requested format.', 'Let me know if you want changes.'));
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].purpose).toBe('inline');
       expect(r.page.images[0].description).toBe(obj.images[0].purpose);
       expect(r.page.images[1].purpose).toBe('gallery');
       expect(r.page.images[1].description).toBe(obj.images[1].purpose);
       const w = r.warnings.join('\n');
       expect(w).toMatch(/Image 1's purpose was/);
-      expect(w).toMatch(/Used "hero"/);
+      expect(w).toMatch(/Used "inline"/);
       expect(w).toMatch(/Image 2's purpose was/);
       expect(w).toMatch(/Used "gallery"/);
       expect(w).toMatch(/kept the original text in "description"/);
     }
   });
 
-  it('trims and lowercases an exact purpose, without a warning', () => {
+  it('trims and lowercases an exact purpose, without a warning; an old hero becomes inline full width at the top', () => {
     const obj = valid();
-    obj.images[0].purpose = '  HERO  ';
+    obj.images[0].purpose = '  INLINE  ';
+    obj.images[2].purpose = '  HERO  ';
+    obj.images[2].width = 4;
+    obj.images[2].sectionIndex = 3;
     obj.images[1].purpose = 'Gallery';
     const r = extractHandback(wrap(obj));
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].purpose).toBe('inline');
       expect(r.page.images[1].purpose).toBe('gallery');
       expect(r.page.images[0].description).toBeUndefined();
-      expect(r.warnings.join('\n')).not.toMatch(/purpose was/);
+      expect(r.page.images[2]).toMatchObject({ purpose: 'inline', width: 12, sectionIndex: 0 });
+      expect(r.warnings.join('\n')).toMatch(/Image 3's purpose was "\s*HERO\s*"/);
     }
   });
 
-  it('defaults purpose to hero then inline when no enum word is present, and keeps the paragraph', () => {
+  it('defaults purpose to inline when no enum word is present, and keeps the paragraph', () => {
     const obj = valid();
     obj.images[0].purpose = 'A wide shot of the product on a bench.';
     obj.images[1].purpose = 'Detail of the living hinge.';
     const r = extractHandback(wrap(obj));
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].purpose).toBe('inline');
       expect(r.page.images[1].purpose).toBe('inline');
       expect(r.page.images[0].description).toBe('A wide shot of the product on a bench.');
       expect(r.page.images[1].description).toBe('Detail of the living hinge.');
-      expect(r.warnings.join('\n')).toMatch(/Used "hero"/);
       expect(r.warnings.join('\n')).toMatch(/Used "inline"/);
     }
   });
@@ -170,7 +173,7 @@ describe('extractHandback', () => {
     const r = extractHandback(wrap(obj));
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.page.images[0].purpose).toBe('hero');
+      expect(r.page.images[0].purpose).toBe('inline');
       expect(r.page.images[0].description).toBe('Already noted.\nhero image of the finished part on a job site');
     }
   });

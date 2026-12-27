@@ -30,8 +30,8 @@ describe('site style', () => {
     expect(css).toContain('--bs-link-hover-color:#0846a2');
     // Link color must not override button text: the Contact Email button is an
     // <a class="btn btn-primary"> inside .pc-content, and .pc-content a beat .btn.
-    // Hero images keep their proportions; card images are cropped square.
-    expect(css).toContain('.pc-hero-figure img{width:100%;height:auto;display:block}');
+    // No hero-figure rule; card images are cropped square.
+    expect(css).not.toContain('.pc-hero-figure');
     expect(css).toContain('.pc-card img{aspect-ratio:1/1;object-fit:cover}');
     expect(css).toContain('.pc-card-ph{aspect-ratio:1/1;');
     expect(css).toContain('.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}');

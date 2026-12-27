@@ -8,7 +8,7 @@ import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type He
 /** A card target names its case study by slug; image and text targets use the block index. */
 export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string };
 
-/** Crop positions for a card photo: CSS object-position value, then its plain label. */
+/** Crop positions for a card image: CSS object-position value, then its plain label. */
 export const CARD_POSITIONS: [string, string][] = [
   ['center', 'Center'],
   ['top', 'Top'],
@@ -25,10 +25,10 @@ export interface PanelModel {
   /** Image id, the text block's heading, or the case study's menu label, for the panel title. */
   name: string;
   text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 5; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
-  image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
+  image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean; isCardImage: boolean; canCardImage: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   /** Hand-edited fields on this block that can be un-edited here. */
-  releases?: { path: string; label: string }[];
+  releases?: { path: string; label: string; restorable?: boolean }[];
 }
 
 export interface PanelActions {
@@ -38,9 +38,11 @@ export interface PanelActions {
   /** The panel opened on a target, or closed (null). */
   onOpen(t: Target | null): void;
   setOutline(index: number, on: boolean): void;
+  makeCardImage(index: number): void;
   /** Returns an error message when the value is not allowed (the panel shows it). */
   setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
   replaceFile(index: number, file: File): Promise<void>;
+  removeFile(index: number): void;
   /** Returns an error message when the block cannot be removed. */
   remove(t: Target): string | undefined;
   /**
@@ -52,9 +54,9 @@ export interface PanelActions {
   setCardField(slug: string, field: 'fit' | 'position' | 'alt', value: string): void;
   /** Un-edit one hand-edited field: release it to the next AI revise. */
   release(t: Target, path: string): void;
-  /** Store a photo made for the card (the case study page keeps its own photo). */
+  /** Store an image made for the card (the case study page keeps its own image). */
   replaceCardFile(slug: string, file: File): Promise<void>;
-  /** Drop the card's own photo; the card goes back to using the hero photo. */
+  /** Drop the card's own image; the card goes back to using the hero image. */
   removeCardFile(slug: string): void;
   /** Put keyboard focus back on the block that was open. */
   restoreFocus(t: Target): void;
@@ -74,9 +76,11 @@ export function createPanel(actions: PanelActions) {
 
   function imageBody(m: NonNullable<PanelModel['image']>): string {
     return `
-      <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the photo' : 'Add your photo'}</span>
-        <label class="file-btn"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace photo' : 'Choose a photo'}"><span aria-hidden="true">${m.hasFile ? 'Replace photo' : 'Choose a photo'}</span></label>
-        <small class="pcp-hint">Pick a picture from your computer. It shows in the preview right away.</small></div>
+      <div class="pcp-choices pcp-actions">
+        <label class="file-btn" title="${m.hasFile ? 'Replace the image file, keep the frame, caption and alt text' : 'Choose an image file for this frame'}"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+        <button type="button" class="ghost small" data-pcp-remove-file data-testid="panel-remove-file" title="Remove the image, keep the frame"${m.hasFile ? '' : ' disabled'}>Remove</button>
+        <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the frame and the image">Delete</button>
+      </div>
       <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
         <input data-pcp-field="caption" data-testid="panel-caption" value="${esc(m.caption)}" placeholder="A short line under the image">
         <small class="pcp-err" data-err-for="caption" role="alert"></small></label>
@@ -85,29 +89,32 @@ export function createPanel(actions: PanelActions) {
         <small class="pcp-hint">Say what is in the picture in one short sentence. People using screen readers hear it, and search engines read it.</small>
         <small class="pcp-err" data-err-for="alt" role="alert"></small></label>
       <label class="check"><input type="checkbox" data-pcp-outline data-testid="panel-outline"${m.outline ? ' checked' : ''}> Thin gray outline</label>
+      <div class="pcp-choices">
+        ${m.canCardImage ? `<button type="button" class="ghost small" data-pcp-card-image data-testid="panel-make-card-image"${m.isCardImage ? ' disabled aria-pressed="true"' : ''}>${m.isCardImage ? 'On home card' : 'Use on home card'}</button>` : ''}
+      </div>
       <label class="pcp-field"><span class="pcp-label">Notes <small>(not shown on the page)</small></span>
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
-      <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this image…</button>`;
+      `;
   }
 
   function cardBody(m: NonNullable<PanelModel['card']>): string {
     const fitOpt = (v: string, label: string) => `<option value="${v}"${m.fit === v ? ' selected' : ''}>${label}</option>`;
     const posOpt = ([v, label]: [string, string]) => `<option value="${v}"${m.position === v ? ' selected' : ''}>${label}</option>`;
     return `
-      <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Replace the card photo' : 'Add a card photo'}</span>
-        <label class="file-btn"><input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace the card photo' : 'Choose a card photo'}"><span aria-hidden="true">${m.hasFile ? 'Replace photo' : 'Choose a photo'}</span></label>
-        <small class="pcp-hint">A photo made for the card, cropped square. The case study page keeps its own photo.</small></div>
+      <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Card image' : 'Add a card image'}</span>
+        <label class="file-btn" title="Replace the card image file"><input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+        <small class="pcp-hint">An image made for the card, cropped square. The case study page keeps its own image.</small></div>
       <label class="pcp-field"><span class="pcp-label">Crop</span>
-        <select data-pcp-card="fit" data-testid="panel-card-fit" aria-label="How the card photo is cropped">${fitOpt('cover', 'Crop to fill the square')}${fitOpt('contain', 'Show the whole image')}</select></label>
+        <select data-pcp-card="fit" data-testid="panel-card-fit" aria-label="How the card image is cropped">${fitOpt('cover', 'Crop to fill the square')}${fitOpt('contain', 'Show the whole image')}</select></label>
       <label class="pcp-field"><span class="pcp-label">Crop position</span>
-        <select data-pcp-card="position" data-testid="panel-card-position" aria-label="Which part of the card photo stays in the square">${CARD_POSITIONS.map(posOpt).join('')}</select>
-        <small class="pcp-hint">Where the square crops from. Top keeps heads in a tall photo; Center is the safe default.</small></label>
-      <label class="pcp-field"><span class="pcp-label">Alt text for the card photo</span>
-        <input data-pcp-card="alt" data-testid="panel-card-alt" value="${esc(m.alt)}" aria-label="Alt text for the card photo">
-        <small class="pcp-hint">Only used when the card has its own photo; otherwise the ${esc(m.heroId)} photo's alt text is used.</small></label>
+        <select data-pcp-card="position" data-testid="panel-card-position" aria-label="Which part of the card image stays in the square">${CARD_POSITIONS.map(posOpt).join('')}</select>
+        <small class="pcp-hint">Where the square crops from. Top keeps heads in a tall image; Center is the safe default.</small></label>
+      <label class="pcp-field"><span class="pcp-label">Alt text for the card image</span>
+        <input data-pcp-card="alt" data-testid="panel-card-alt" value="${esc(m.alt)}" aria-label="Alt text for the card image">
+        <small class="pcp-hint">Only used when the card has its own image; otherwise the ${esc(m.heroId)} image's alt text is used.</small></label>
       ${m.hasFile ? `
-      <button type="button" class="ghost" data-pcp-remove-card data-testid="panel-card-remove">Remove card photo</button>
-      <small class="pcp-hint">The card goes back to using the ${esc(m.heroId)} photo.</small>` : ''}`;
+      <button type="button" class="ghost small" data-pcp-remove-card data-testid="panel-card-remove" title="Remove the card image; the card goes back to the page image">Remove</button>
+      <small class="pcp-hint">The card goes back to using the ${esc(m.heroId)} image.</small>` : ''}`;
   }
 
   const BODY_LABELS: Record<BodyStyle, string> = { none: 'Hide', normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
@@ -133,19 +140,18 @@ export function createPanel(actions: PanelActions) {
           <button type="button" class="ghost" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this block up"${m.canMoveUp ? '' : ' disabled'}>Move up</button>
           <button type="button" class="ghost" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this block down"${m.canMoveDown ? '' : ' disabled'}>Move down</button>
         </div>
-        <small class="pcp-hint">Photos placed under this heading move too. The intro stays put.</small>
+        <small class="pcp-hint">Images placed under this heading move too. The intro stays put.</small>
         <small class="pcp-err" data-err-for="move" role="alert"></small>
       </section>
-      <button type="button" class="danger" data-pcp-remove data-testid="panel-remove">Remove this text block…</button>`;
+      <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this text block">Delete</button>`;
   }
 
   function releaseBody(m: PanelModel): string {
     if (!m.releases?.length) return '';
     return `
-      <section aria-label="Edited by you">
-        <h3 class="pcp-sub">Edited by you</h3>
-        <div class="pcp-choices">${m.releases.map((r) => `<button type="button" class="ghost" data-pcp-release="${esc(r.path)}" data-testid="panel-release-${esc(r.path.replaceAll('.', '-'))}">Un-edit ${esc(r.label)}</button>`).join('')}</div>
-        <small class="pcp-hint">Lets AI revise it again. Original wording returns if it was kept.</small>
+      <section aria-label="Undo edits">
+        <div class="pcp-choices"><button type="button" class="ghost small" data-pcp-release="${esc(m.releases.map((r) => r.path).join(','))}" data-testid="panel-release">Undo Edits</button>
+        <small class="pcp-hint">${m.releases.some((r) => r.restorable) ? 'Revert to AI text' : 'Let AI revise this again'}</small></div>
       </section>`;
   }
 
@@ -191,10 +197,10 @@ export function createPanel(actions: PanelActions) {
     el.className = 'pcm-backdrop';
     el.innerHTML = `
       <div class="pcm" role="alertdialog" aria-modal="true" aria-labelledby="pcm-title" aria-describedby="pcm-text" data-testid="confirm-remove">
-        <div class="dlg-head"><h2 id="pcm-title">Remove this ${what}?</h2></div>
+        <div class="dlg-head"><h2 id="pcm-title">Delete this ${what}?</h2></div>
         <div class="dlg-body"><p id="pcm-text">${m ? `<strong>${esc(m.name)}</strong><br>` : ''}${note} You can't undo this.</p></div>
         <div class="dlg-foot"><button type="button" class="ghost" data-pcm-cancel data-testid="confirm-cancel">Cancel</button>
-          <button type="button" class="danger solid" data-pcm-ok data-testid="confirm-ok">Remove</button></div>
+          <button type="button" class="danger solid" data-pcm-ok data-testid="confirm-ok">Delete</button></div>
       </div>`;
     layer.appendChild(el);
     el.querySelector<HTMLElement>('[data-pcm-cancel]')!.focus();
@@ -247,6 +253,9 @@ export function createPanel(actions: PanelActions) {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
     if (b.hasAttribute('data-pcp-close')) close(true);
+    else if (b.hasAttribute('data-pcp-remove-file')) {
+      if (open?.kind === 'image') { actions.removeFile(open.index); show(open); }
+    }
     else if (b.hasAttribute('data-pcp-remove')) askRemove();
     else if (b.hasAttribute('data-pcp-move')) {
       if (open?.kind !== 'text') return;
@@ -259,11 +268,14 @@ export function createPanel(actions: PanelActions) {
       }
       show({ kind: 'text', index: res });
     }
+    else if (b.hasAttribute('data-pcp-card-image')) {
+      if (open?.kind === 'image') { actions.makeCardImage(open.index); show(open); }
+    }
     else if (b.hasAttribute('data-pcp-release')) {
-      if (open) { actions.release(open, b.dataset.pcpRelease!); show(open); }
+      if (open) { for (const path of b.dataset.pcpRelease!.split(',')) actions.release(open, path); show(open); }
     }
     else if (b.hasAttribute('data-pcp-remove-card')) {
-      // Dropping the card's own photo is not destructive: the card falls back to the hero photo.
+      // Dropping the card's own image is not destructive: the card falls back to the hero image.
       if (open?.kind === 'card') { actions.removeCardFile(open.slug); show(open); }
     }
     else if (b.hasAttribute('data-pcm-cancel')) cancelRemove();

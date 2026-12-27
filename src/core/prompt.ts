@@ -87,10 +87,10 @@ export const OUTPUT_RULES = `Final output rules:
 - Suggest images in the "images" array, based on what the person said
   they have and on what would help the story. If they listed a shot,
   include it. If a useful shot is missing, still add a placeholder and
-  say so in suggestedShot. Do not claim they have a photo they did not
+  say so in suggestedShot. Do not claim they have an image they did not
   list.
-- For each image, "purpose" must be exactly one of these three short
-  strings and nothing else: "hero", "inline", or "gallery". Never put a
+- For each image, "purpose" must be exactly one of these two short
+  strings and nothing else: "inline" or "gallery". Never put a
   sentence or paragraph in "purpose". Put any description of the shot
   in "description" (or in "alt" / "suggestedShot").
 - "pageType" must be exactly one of: "home", "about", "caseStudy",
@@ -124,10 +124,10 @@ sections (array of {id, heading, body, width, headingLevel}; heading
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
-  purpose (REQUIRED: exactly one of "hero", "inline", or "gallery",
+  purpose (REQUIRED: exactly one of "inline" or "gallery",
     just that one word, in lowercase, with no other text.
-    "hero" = large image at the top of the page;
-    "inline" = sits with a section;
+    "inline" = sits with a section; a large image at the top of the
+    page is inline, sectionIndex 0, width 12;
     "gallery" = one of several images shown together.
     Never write a sentence here.),
   description (optional string: any notes or paragraph about the shot),
@@ -146,14 +146,14 @@ each image may carry a "width": a whole number of columns from 1 to 12
 their widths add up to 12 or less (for example 4 then 8, or 6 then 6),
 and stack on phones. Use a two-column layout when it helps scanning:
 text beside an image, or two short sections side by side. Keep long
-reading passages wide. Do not force every page into columns. Hero
-images are always full width.
+reading passages wide. Do not force every page into columns.
 
 Example of one image object (copy this shape):
 {
-  "id": "hero",
+  "id": "main",
   "suggestedShot": "The production part clipped to a tool bag",
-  "purpose": "hero",
+  "purpose": "inline",
+  "width": 12,
   "description": "Wide shot of the finished caddy on a job site",
   "alt": "Caddy clipped to an electrician's tool bag",
   "sectionIndex": 0,
