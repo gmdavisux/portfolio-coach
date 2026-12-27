@@ -2,6 +2,7 @@
 // "Remove this?" confirmation. They live outside the preview iframe (so the style drawer and the
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
+import { icon } from '../core/icons.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type HeadingLevel } from '../core/types.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
@@ -23,7 +24,7 @@ export const CARD_POSITIONS: [string, string][] = [
 export interface PanelModel {
   /** Image id, the text block's heading, or the case study's menu label, for the panel title. */
   name: string;
-  text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 6; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
+  text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 5; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   /** Hand-edited fields on this block that can be un-edited here. */
@@ -116,7 +117,7 @@ export function createPanel(actions: PanelActions) {
       `<label class="check"><input type="radio" name="pcp-${field}" value="${value}" data-pcp-style="${field}" data-testid="panel-${field}-${value}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
     const level = !m.isLede ? `
       <fieldset class="pcp-field"><legend class="pcp-label">Heading level</legend>
-        <div class="pcp-choices">${radio('headingLevel', 'none', 'Hide', m.headingLevel === 'none')}${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l !== 6 && l > m.maxHeadingLevel)).join('')}</div>
+        <div class="pcp-choices">${radio('headingLevel', 'none', 'Hide', m.headingLevel === 'none')}${HEADING_LEVELS.map((l) => radio('headingLevel', String(l), `H${l}`, l === m.headingLevel, l !== 5 && l > m.maxHeadingLevel)).join('')}</div>
         </fieldset>` : '';
     return `
       <section aria-label="Style">
@@ -161,7 +162,7 @@ export function createPanel(actions: PanelActions) {
     wrap.innerHTML = `
       <aside class="pcp" role="dialog" aria-labelledby="pcp-title" tabindex="-1" data-testid="image-panel">
         <div class="pcp-head dlg-head"><h2 id="pcp-title">${esc(title)}</h2>
-          <button type="button" class="ghost small" data-pcp-close aria-label="Close" data-testid="panel-close">×</button></div>
+          <button type="button" class="ghost small" data-pcp-close aria-label="Close" data-testid="panel-close">${icon('x')}</button></div>
         <div class="dlg-body">${body}</div>
       </aside>`;
     layer.prepend(wrap);

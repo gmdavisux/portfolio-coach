@@ -3,6 +3,7 @@ import { pageTypeLabel, presentAsOf, questionsFor, workTypeOf } from './question
 import type { PageDraft, PresentAs, Removal, SiteProject } from './types.ts';
 import { fieldLabel } from './merge.ts';
 import { pagePath } from './paths.ts';
+import { fromSource } from './source.ts';
 
 export const MAX_CLARIFYING_QUESTIONS = 3;
 export const NOT_PROVIDED = 'Not provided.';
@@ -57,7 +58,7 @@ solution. Feature measurable results early, in the opening lines, not
 buried at the end. On a case study, right after the intro section, add
 the key facts (for example Role, Year, Client, and the strongest
 number) as small sections: heading is the label, body is the value,
-width 3, headingLevel 6. Only use numbers that appear in the answers.`;
+width 3, headingLevel 5. Only use numbers that appear in the answers.`;
 }
 
 const CLARIFY = `You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
@@ -118,7 +119,7 @@ includeInNav (boolean),
 sections (array of {id, heading, body, width, headingLevel}; heading
   may be null; id is a short tag like "sec-a1b2c3" that identifies the
   block; keep it. width is optional, see "Layout" below. headingLevel
-  is optional: 2, 3, or 4 for story headings, 6 for a small key-fact
+  is optional: 2, 3, or 4 for story headings, 5 for a small key-fact
   label),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
@@ -134,6 +135,7 @@ images (array, may be empty). Each image is an object with:
   alt (alt text, written as if the image is present),
   sectionIndex (integer, which section it belongs with, starting at 0),
   optional (boolean),
+answers (optional object: answers mined from pasted writing, when asked),
 openQuestions (array of strings; use [] if none),
 assumptions (array of strings; use [] if none).
 
@@ -170,6 +172,7 @@ Name: {{consultantName}}
 
 Answers for this page:
 {{answersBlock}}
+{{sourceBlock}}
 
 Already on the site (context only. For Home, do not list these case
 studies and do not add a work or selected-work section: the site adds
@@ -212,6 +215,29 @@ export function siteIdentity(project: SiteProject): { siteName: string; consulta
 const fill = (tpl: string, vars: Record<string, string>) =>
   tpl.replace(/\{\{(\w+)\}\}/g, (m, k: string) => (k in vars ? vars[k] : m));
 
+function sourceBlock(page: PageDraft, project: SiteProject): string {
+  if (!fromSource(page)) return '';
+  const keep = page.sourceChoice !== 'improve';
+  const ids = questionsFor(page.pageType, presentAsOf(project)).map((q) => q.id).join(', ');
+  return `
+The person pasted their own writing for this page instead of answering
+every question. Their writing:
+---
+${(page.sourceText ?? '').trim()}
+---
+${keep
+    ? `Keep their words. Structure only: title, subtitle, headings, blocks,
+key-fact labels, and image spots. Sentences stay verbatim. Do not
+reword, shorten, or add claims. You may drop navigation or boilerplate
+copied from an old site, and say so in assumptions.`
+    : `Improve their words. You may shorten, reorder, and sharpen, under
+the same rules as above: no invented facts, and anything missing
+becomes an open question, not a guess.`}
+Also fill in the answers their writing supports, as an "answers" object
+in the JSON, using only these keys: ${ids}. Quote or closely paraphrase
+their text. Leave out any answer the writing does not support.`;
+}
+
 export function buildPrompt(page: PageDraft, project: SiteProject): string {
   const { siteName, consultantName } = siteIdentity(project);
   return fill(PROMPT_TEMPLATE, {
@@ -222,6 +248,7 @@ export function buildPrompt(page: PageDraft, project: SiteProject): string {
     consultantName,
     workType: workTypeOf(project),
     answersBlock: answersBlock(page, presentAsOf(project)),
+    sourceBlock: sourceBlock(page, project),
     existingPagesBlock: existingPagesBlock(page, project),
   });
 }

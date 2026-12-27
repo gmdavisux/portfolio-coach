@@ -140,7 +140,7 @@ describe('site style', () => {
     expect(google).toContain('"Source Sans 3"');
     expect(square).toContain('--bs-border-radius:0');
     expect(round).toContain('--bs-border-radius:1rem');
-    expect(square).toContain('--pc-image-outline:#8a8a8a');
+    expect(square).toContain('--pc-image-outline:rgb(240,239,234)');
     expect(square).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
     expect(round).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
 

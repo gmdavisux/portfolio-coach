@@ -10,7 +10,7 @@ export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'c
  */
 export type Width = number;
 
-export const HEADING_LEVELS = [2, 3, 4, 6] as const;
+export const HEADING_LEVELS = [2, 3, 4, 5] as const;
 /** 'none' hides the heading (its words stay, so picking a level brings it back). */
 export type HeadingLevel = (typeof HEADING_LEVELS)[number] | 'none';
 export const BODY_STYLES = ['none', 'normal', 'lead', 'small'] as const;
@@ -175,6 +175,12 @@ export interface PageDraft {
   /** True once the user has opened the AI assumptions and open questions.
    *  Absent means not reviewed yet; a new applied reply clears it. */
   notesReviewed?: boolean;
+  /** How this page started: answering questions, or pasting writing. Missing means questions. */
+  startPath?: 'questions' | 'paste';
+  /** Writing the person pasted to start this page, kept as the source. */
+  sourceText?: string;
+  /** Keep the pasted words verbatim, or let AI improve them. Missing means keep. */
+  sourceChoice?: 'keep' | 'improve';
 }
 
 /** Who the site speaks to: a hiring manager, a prospective client, or both. */

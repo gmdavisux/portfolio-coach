@@ -116,14 +116,14 @@ describe('insertImage', () => {
 });
 
 describe('key facts become text blocks', () => {
-  it('a reply with legacy facts converts them to quarter-width H6 blocks after the intro', () => {
+  it('a reply with legacy facts converts them to quarter-width H5 blocks after the intro', () => {
     const o = raw();
     o.facts = [{ label: 'Role', value: 'Lead designer' }, { label: 'Year', value: '2024' }];
     const r = extractHandback(wrap(o));
     if (!r.ok) throw new Error(r.errors.join());
     expect(r.page.facts).toEqual([]);
-    expect(r.page.sections[1]).toMatchObject({ id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
-    expect(r.page.sections[2]).toMatchObject({ id: 'fact-year', heading: 'Year', body: '2024', width: 3, headingLevel: 6 });
+    expect(r.page.sections[1]).toMatchObject({ id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 5 });
+    expect(r.page.sections[2]).toMatchObject({ id: 'fact-year', heading: 'Year', body: '2024', width: 3, headingLevel: 5 });
     expect(r.page.sections[3].heading).toBe('The problem');
     expect(r.page.images.find((im) => im.id === 'van-research')!.sectionIndex).toBe(4);
   });
@@ -133,7 +133,7 @@ describe('key facts become text blocks', () => {
     p.facts = [{ label: 'Role', value: 'Lead designer' }];
     const migrated = migratePage(p, []);
     expect(migrated.facts).toEqual([]);
-    expect(migrated.sections[1]).toMatchObject({ heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
+    expect(migrated.sections[1]).toMatchObject({ heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 5 });
     const home = filledExample().pages.find((d) => d.pageType === 'home')!.content!;
     home.facts = [{ label: 'Years', value: '30' }];
     expect(migratePage(home, []).facts).toEqual([]);

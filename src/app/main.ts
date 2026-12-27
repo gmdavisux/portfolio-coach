@@ -14,7 +14,9 @@ import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
 import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, setBlockBreak, setBlockWidth, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
+import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
+import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
@@ -231,7 +233,7 @@ function ensureContent(d: PageDraft): PortfolioPageV1 {
 /** Required questions still blank, kind of work first: it gates drafting
  *  like any required answer, since the prompt leads with it. */
 function missingLabels(d: PageDraft): string[] {
-  const labels = missingRequired(d.pageType, d.answers).map((q) => q.label);
+  const labels = fromSource(d) ? [] : missingRequired(d.pageType, d.answers).map((q) => q.label);
   return (project.settings.workType ?? '').trim() ? labels : ['What kind of work you do', ...labels];
 }
 
@@ -264,7 +266,7 @@ function render(): void {
   <header class="topbar">
     <div class="brand">Benchdog Works <span class="version">v0.9</span></div>
     <div class="top-actions">
-      <button data-act="open-advice" class="ghost advice-btn" data-testid="advice-open" aria-haspopup="dialog" aria-expanded="${adviceOpen}" aria-label="Advice for writing" title="Advice for writing">?</button>
+      <button data-act="open-advice" class="ghost advice-btn" data-testid="advice-open" aria-haspopup="dialog" aria-expanded="${adviceOpen}" aria-label="Advice for writing" title="Advice for writing">${icon('circleHelp')}</button>
       <button data-act="example" class="ghost">Load example</button>
       <button data-act="reset" class="ghost">New site</button>
     </div>
@@ -306,7 +308,7 @@ function render(): void {
 // ---------- the "Pages & controls" drawer ----------
 function drawerToggle(): string {
   return `<button type="button" class="drawer-toggle small" data-act="toggle-drawer" data-testid="drawer-toggle" aria-controls="pc-drawer" aria-expanded="${drawerOpen}"
-    aria-label="${drawerOpen ? 'Hide' : 'Show'} controls" title="${drawerOpen ? 'Hide' : 'Show'} controls"><span class="chev" aria-hidden="true">${drawerOpen ? '«' : '»'}</span></button>`;
+    aria-label="${drawerOpen ? 'Hide' : 'Show'} controls" title="${drawerOpen ? 'Hide' : 'Show'} controls"><span class="chev" aria-hidden="true">${icon(drawerOpen ? 'chevronsLeft' : 'chevronsRight')}</span></button>`;
 }
 
 /** Page switcher in the subbar, replacing the old Your site list: a
@@ -314,20 +316,23 @@ function drawerToggle(): string {
  *  and quiet progress text. Unstarted pages live in the dropdown with
  *  a not-started note; status for the current page is implied. */
 function pageMenu(d: PageDraft | undefined): string {
-  const built = project.pages.filter((p) => p.content).length;
-  const total = project.pages.length;
-  const items = project.pages.filter((p) => p.content || p.id === view).map((p) =>
+  // Count only pages in this menu: started pages, plus the current one.
+  // A page type the person never starts (no About, say) is not a debt.
+  const listed = project.pages.filter((p) => p.content || p.id === view);
+  const built = listed.filter((p) => p.content).length;
+  const total = listed.length;
+  const items = listed.map((p) =>
     `<li><button type="button" data-go="${p.id}" class="${p.id === view ? 'current' : ''}" data-testid="nav-${p.pageType}"${p.id === view ? ' aria-current="page"' : ''}><span class="pname">${esc(pageName(p))}</span></button></li>`).join('');
   const uncreated = project.pages.filter((p) => !p.content && p.pageType !== 'caseStudy');
   const addItems = [
     ...uncreated.map((p) => `<li><button type="button" data-go="${p.id}" data-testid="add-${p.pageType}"><span class="pname">${esc(pageName(p))}</span></button></li>`),
     '<li><button type="button" data-act="add-case" data-testid="add-case"><span class="pname">New case study</span></button></li>',
   ].join('');
-  const addSubmenu = `<li class="has-submenu"><button type="button" data-act="add-menu" data-testid="add-menu" aria-haspopup="true" aria-expanded="${addMenuOpen}"><span class="pname">Add New Page</span><span class="chev" aria-hidden="true">›</span></button>${addMenuOpen ? `<ul class="page-menu page-submenu" data-testid="add-menu-list">${addItems}</ul>` : ''}</li>`;
+  const addSubmenu = `<li class="has-submenu"><button type="button" data-act="add-menu" data-testid="add-menu" aria-haspopup="true" aria-expanded="${addMenuOpen}"><span class="pname">Add New Page</span><span class="chev" aria-hidden="true">${icon('chevronRight')}</span></button>${addMenuOpen ? `<ul class="page-menu page-submenu" data-testid="add-menu-list">${addItems}</ul>` : ''}</li>`;
   const name = d ? pageName(d) : 'Pages';
   const btn = drawerOpen
-    ? `<button type="button" class="page-menu-btn small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" title="Switch page"><span class="pname">${esc(name)}</span><span class="chev" aria-hidden="true">▾</span></button>`
-    : `<button type="button" class="page-menu-btn page-menu-square small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" aria-label="Switch page, current: ${esc(name)}" title="Switch page, current: ${esc(name)}"><span class="chev" aria-hidden="true">▾</span></button>`;
+    ? `<button type="button" class="page-menu-btn small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" title="Switch page"><span class="pname">${esc(name)}</span><span class="chev" aria-hidden="true">${icon('chevronDown')}</span></button>`
+    : `<button type="button" class="page-menu-btn page-menu-square small" data-act="page-menu" data-testid="page-menu" aria-haspopup="true" aria-expanded="${pageMenuOpen}" aria-label="Switch page, current: ${esc(name)}" title="Switch page, current: ${esc(name)}"><span class="chev" aria-hidden="true">${icon('chevronDown')}</span></button>`;
   return `<div class="page-menu-wrap">
     ${btn}
     ${pageMenuOpen ? `<ul class="page-menu" data-testid="page-menu-list">${items}${addSubmenu}</ul>` : ''}
@@ -507,7 +512,7 @@ const EDITING_TIPS = `
   <h3 class="advice-sub">Editing on the right</h3>
   <ul class="tools">
     <li><span class="tool-ico" aria-hidden="true">T</span><span><strong>Click any text</strong> on the page and type to edit it in place.</span></li>
-    <li><span class="tool-ico" aria-hidden="true">+</span><span><strong>Use +</strong> between blocks to add a text block or an image.</span></li>
+    <li><span class="tool-ico" aria-hidden="true">${icon('plus')}</span><span><strong>Use +</strong> between blocks to add a text block or an image.</span></li>
     <li><span class="tool-ico" aria-hidden="true">&#8596;</span><span><strong>Drag a block's right edge</strong> to set how many of the 12 columns it spans on desktop. The width slider on hover does the same.</span></li>
     <li><span class="tool-ico" aria-hidden="true">&#8597;</span><span><strong>Drag the grip</strong> on a block's left edge to move it. A focused block also moves with the arrow keys, and Options still has Move up and Move down.</span></li>
   </ul>`;
@@ -518,21 +523,41 @@ const EDITING_TIPS = `
 function adviceModalHtml(): string {
   if (!adviceOpen) return '';
   return `<div class="pcm-backdrop" data-advice-backdrop><div class="pcm" role="dialog" aria-modal="true" aria-label="Advice for writing" data-testid="writing-advice">
-    <div class="dlg-head"><h2>Advice for writing</h2><button type="button" class="ghost" data-act="close-advice" aria-label="Close">×</button></div>
+    <div class="dlg-head"><h2>Advice for writing</h2><button type="button" class="ghost" data-act="close-advice" aria-label="Close">${icon('x')}</button></div>
     <div class="dlg-body">${WRITING_ADVICE}${EDITING_TIPS}</div>
     <div class="dlg-foot"><button type="button" data-act="close-advice" data-testid="advice-done">Done</button></div>
   </div></div>`;
+}
+
+function unlockAnswers(d: PageDraft, focus?: string): void {
+  workTypeAtUnlock.set(d.id, project.settings.workType ?? '');
+  presentAsAtUnlock.set(d.id, project.settings.presentAs);
+  d.answersUnlocked = true;
+  persist();
+  render();
+  app.querySelector<HTMLElement>(focus ?? '[data-form] input, [data-form] textarea')?.focus();
 }
 
 function questionsSection(d: PageDraft, num: number, disabled = false): string {
   const qs = questionsFor(d.pageType, presentAsOf(project));
   const isLocked = locked(d);
   const open = questionsShown(d);
+  const paste = !d.content && d.startPath === 'paste';
   return `
-  <section class="step step-questions">
-    <h2 class="acc-head"><span class="num">${num}</span> Questions <span class="acc-status" data-testid="questions-status">${d.content && !missingLabels(d).length ? 'Completed' : 'To answer'}</span>
+  <section class="step step-questions${isLocked ? ' answers-locked' : '' }">
+    <h2 class="acc-head"><span class="num">${num}</span> ${paste ? 'Your writing' : 'Questions'} <span class="acc-status" data-testid="questions-status">${d.content && !missingLabels(d).length ? 'Completed' : paste ? 'Paste' : 'To answer'}</span>
       <button type="button" class="acc-toggle" data-act="toggle-questions" data-testid="questions-toggle" aria-expanded="${open}" aria-controls="questions-body">${open ? 'Hide' : 'Show'} <span class="chev" aria-hidden="true"></span></button></h2>
     <div class="acc-body" id="questions-body" data-testid="questions-body"${open ? '' : ' hidden'}>
+    ${!d.content ? `<div class="seg start-switch" role="group" aria-label="Start this page">
+      <button type="button" data-act="start-questions" data-testid="start-questions" aria-pressed="${!paste}"${disabled ? ' disabled' : ''}>Answer questions</button>
+      <button type="button" data-act="start-paste" data-testid="start-paste" aria-pressed="${paste}"${disabled ? ' disabled' : ''}>Paste my writing</button>
+    </div>` : ''}
+    ${paste ? `<label class="q"><span class="qtext">Your writing, or copy from your existing site</span>
+      <textarea data-source rows="10" data-testid="source-text" placeholder="Paste it here."${disabled ? ' disabled' : ''}>${esc(d.sourceText ?? '')}</textarea></label>
+    <div class="q"><span class="qtext">What should AI do with it?</span>
+      <label class="check"><input type="radio" name="source-choice" value="keep" data-testid="source-keep" ${d.sourceChoice !== 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Keep my words. Structure only.</label>
+      <label class="check"><input type="radio" name="source-choice" value="improve" data-testid="source-improve" ${d.sourceChoice === 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Improve my words.</label>
+      <span class="qhelp">Answers are filled in from your writing where it supports them.</span></div>` : ''}
     ${d.content ? `<div class="notice lock-note" data-testid="answers-notice">
       <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
       ${isLocked
@@ -550,7 +575,7 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
       <div class="seg" role="group" aria-label="Present as">${PRESENT_AS_OPTIONS.map((o) => `<button type="button" data-act="present-as" data-value="${o.id}" data-testid="present-as-${o.id}" aria-pressed="${presentAsOf(project) === o.id}"${isLocked || disabled ? ' disabled' : ''}>${o.label}</button>`).join('')}</div>
       <span class="qhelp">Who the site speaks to.</span>
     </div>
-    <form class="questions" data-form="${d.id}">
+    ${paste ? '' : `<form class="questions" data-form="${d.id}">
       ${qs.map((q) => `
         <label class="q">
           <span class="qtext">${esc(q.text)}${q.required ? ' <span class="req" aria-label="required">*</span>' : ''}</span>
@@ -559,7 +584,7 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
             : `<input name="${q.id}" value="${esc(d.answers[q.id] ?? '')}"${isLocked || disabled ? ' disabled' : ''} placeholder="${esc(q.placeholder)}">`}
           ${q.help ? `<span class="qhelp">${esc(q.help)}</span>` : ''}
         </label>`).join('')}
-    </form>
+    </form>`}
     </div>
   </section>
   `;
@@ -667,7 +692,7 @@ function passwordModalHtml(): string {
   // Passwords, Chrome, 1Password) can offer to save and fill this password.
   return `<div class="pcm-backdrop"><div class="pcm" role="dialog" aria-modal="true" aria-label="${title}" data-testid="password-modal">
     <form class="password-form" data-password-form method="post" action="">
-    <div class="dlg-head"><h2>${title}</h2><button type="button" class="ghost" data-act="password-cancel" aria-label="Close">×</button></div>
+    <div class="dlg-head"><h2>${title}</h2><button type="button" class="ghost" data-act="password-cancel" aria-label="Close">${icon('x')}</button></div>
     <div class="dlg-body"><label class="visually-hidden">Project file<input type="text" name="username" autocomplete="username" value="Benchdog Works project file" readonly tabindex="-1"></label>${body}${passwordError ? `<div class="errors" data-testid="password-error">${esc(passwordError)}</div>` : ''}</div>
     <div class="dlg-foot"><button type="button" class="ghost" data-act="password-cancel" data-testid="password-cancel">Cancel</button>
     <button type="submit" data-act="password-confirm" data-testid="password-confirm">${setting ? 'Encrypt and continue' : 'Open'}</button></div>
@@ -699,7 +724,7 @@ function confirmModalHtml(): string {
   if (!pendingConfirm) return '';
   const req = pendingConfirm;
   return `<div class="pcm-backdrop" data-confirm-backdrop><div class="pcm" role="dialog" aria-modal="true" aria-label="${esc(req.title)}" data-testid="confirm-modal">
-    <div class="dlg-head"><h2>${esc(req.title)}</h2><button type="button" class="ghost" data-act="confirm-cancel" aria-label="Close">×</button></div>
+    <div class="dlg-head"><h2>${esc(req.title)}</h2><button type="button" class="ghost" data-act="confirm-cancel" aria-label="Close">${icon('x')}</button></div>
     <div class="dlg-body"><p>${esc(req.body)}</p></div>
     <div class="dlg-foot"><button type="button" class="ghost" data-act="confirm-cancel" data-testid="confirm-cancel">Cancel</button>
     <button type="button"${req.danger ? ' class="danger solid"' : ''} data-act="confirm-ok" data-testid="confirm-ok">${esc(req.actionLabel)}</button></div>
@@ -795,7 +820,11 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
 
 function buildPanel(d: PageDraft): string {
   const chosen = effectiveMode();
-  if (chosen === 'manual') return `${draftModeCard()}`;
+  if (chosen === 'manual') return `${draftModeCard()}${questionsSection(d, 1)}${!d.content && d.startPath === 'paste' ? `<section class="step">
+    <h2><span class="num">2</span> Make the page</h2>
+    <p>Your words, split into blocks. No AI.</p>
+    <div class="row"><button type="button" data-act="source-split" data-testid="source-split"${fromSource(d) ? '' : ' disabled'}>Make page from my writing</button></div>
+  </section>` : ''}`;
   const missing = missingLabels(d);
   const res = results[d.id];
   if (chosen === 'api' || chosen === 'local') {
@@ -1200,9 +1229,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
   formatBar.dataset.testid = 'format-bar';
   formatBar.hidden = true;
   formatBar.innerHTML = `
-    <button type="button" data-format="bold" data-testid="format-bold" aria-label="Bold" title="Bold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h7a4 4 0 0 1 0 8H7zM7 12h8a4 4 0 0 1 0 8H7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></button>
-    <button type="button" data-format="italic" data-testid="format-italic" aria-label="Italic" title="Italic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h9M5 20h9M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-    <button type="button" data-format="link" data-testid="format-link" aria-label="Link" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 5.9M14 10a5 5 0 0 0-7.1 0L4.1 12.8a5 5 0 0 0 7.1 7.1L13 18.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button type="button" data-format="bold" data-testid="format-bold" aria-label="Bold" title="Bold">${icon('bold')}</button>
+    <button type="button" data-format="italic" data-testid="format-italic" aria-label="Italic" title="Italic">${icon('italic')}</button>
+    <button type="button" data-format="link" data-testid="format-link" aria-label="Link" title="Link">${icon('link')}</button>
     <button type="button" data-format="color" data-testid="format-color" aria-label="Text color" title="Text color"><span class="pc-format-swatch" data-testid="format-swatch"></span></button>
     <span class="pc-format-link" hidden>
       <input type="text" inputmode="url" data-testid="format-url" placeholder="https:// or mailto:" aria-label="Link address">
@@ -2012,43 +2041,44 @@ function applyEditKey(d: PageDraft, key: string, value: string | boolean): strin
 /** Publish Site: the whole-site download and GitHub publish form, in the drawer. */
 function publishPanel(): string {
   const { warnings } = buildSite(project, imagesBySlug());
-  const ready = project.pages.filter((p) => p.content).length;
+  const listed = project.pages.filter((p) => p.content || p.id === view);
+  const ready = listed.filter((p) => p.content).length;
   const t = publishTargetStore.get();
   const token = tokenStore.get();
   return `
   <div class="publish-view">
   <h1>Publish Site</h1>
-  <p class="lead">${ready} of ${project.pages.length} pages have copy. You can publish now and add the rest later.</p>
+  <p class="lead">${ready} of ${listed.length} pages have copy. Publish now, add the rest later.</p>
   <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
-    ? "Published pages load Bootstrap from jsDelivr and may load fonts from Google. Visitors' browsers may access those services."
-    : "Published pages load Bootstrap from jsDelivr, so visitors' browsers contact that service."}</p>
+    ? "Published pages load Bootstrap from jsDelivr and fonts from Google."
+    : "Published pages load Bootstrap from jsDelivr."}</p>
   <section class="step">
     <h2>Site address</h2>
-    <label class="q"><span class="qtext">Where the site will live, for the sitemap (for example https://yourname.github.io). Filled in for you when you publish.</span>
+    <label class="q"><span class="qtext">Site address, for the sitemap. Filled in when you publish.</span>
     <input data-setting="siteUrl" value="${esc(project.settings.siteUrl)}" placeholder="https://yourname.github.io"></label>
     ${warnings.length ? `<div class="warnings"><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
     <label class="check"><input type="checkbox" data-show-credit data-testid="show-credit" ${project.settings.showCredit === false ? '' : 'checked'}> Show "Built with Benchdog Works" in the footer</label>
-    <p class="qhelp">Optional, always. Turn it off and the footer is yours alone; the credit stays only in the site metadata.</p>
+    <p class="qhelp">Optional, always.</p>
   </section>
   <section class="step">
     <h2>Download the site</h2>
-    <p>A zip of plain HTML files. Upload it anywhere, or drag the files into a GitHub repo.</p>
+    <p>Plain HTML files. Upload anywhere.</p>
     <button data-act="zip" data-testid="zip">Download site (.zip)</button>
     <label class="check"><input type="checkbox" data-export-editable data-testid="export-editable" ${exportEditable ? 'checked' : ''}> Export as editable (password required)</label>
-    <p class="qhelp">When on, this download, and publishing below, include an encrypted copy of your project with the site, so you can reopen and edit it later. It is password protected to keep it private: you will set a password each time. The plain project file is never included.</p>
+    <p class="qhelp">Includes a password-protected copy you can reopen later. The plain project file is never included.</p>
   </section>
   <section class="step">
     <h2>Project file</h2>
-    <p>Your editable project, for backup or moving to another browser. Keep it private: it contains your answers.</p>
+    <p>Backup, or move to another browser. Keep private: it holds your answers.</p>
     <div class="row"><button type="button" class="ghost small" data-act="project-download" data-testid="project-download">Download project file</button></div>
     ${projectFileOpenHtml()}
   </section>
   <section class="step">
     <h2>Publish to GitHub Pages</h2>
     <ol class="howto">
-      <li>Create a free GitHub account, then a <strong>public</strong> repository named <code>yourname.github.io</code> (or any name).</li>
+      <li>Free GitHub account, then a <strong>public</strong> repository named <code>yourname.github.io</code>.</li>
       <li>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>: pick only that repository, and give it <em>Contents: Read and write</em> and <em>Pages: Read and write</em>.</li>
-      <li>Paste it below and press Publish. The app makes one commit with your whole site.</li>
+      <li>Paste it below, press Publish. One commit, whole site.</li>
     </ol>
     <div class="grid2">
       <label class="q"><span class="qtext">GitHub username</span><input data-pub="owner" value="${esc(t.owner)}" placeholder="yourname"></label>
@@ -2058,7 +2088,7 @@ function publishPanel(): string {
     </div>
     <label class="check"><input type="checkbox" data-pub="enablePages" ${t.enablePages ? 'checked' : ''}> Switch on GitHub Pages if it is off</label>
     <label class="check"><input type="checkbox" data-remember ${token ? 'checked' : ''}> Remember the token in this browser</label>
-    <p class="warn-small">The token is sent only to api.github.com. If you tick "remember", it is stored in this browser's local storage, where anyone using this computer (or a malicious browser extension) could read it. Give it access to one repository only, set an expiry, and untick to forget it.</p>
+    <p class="warn-small">Token goes only to api.github.com. Remembered tokens sit in this browser, readable by anyone using it. One repository, with an expiry. Untick to forget.</p>
     <button data-act="publish" data-testid="publish">Publish</button>
     <pre class="log" data-log></pre>
   </section>
@@ -2150,7 +2180,7 @@ function styleDrawer(): string {
     <div class="style-drawer" role="dialog" aria-modal="true" aria-labelledby="style-drawer-title" tabindex="-1" data-testid="style-drawer">
       <div class="style-head">
         <h2 id="style-drawer-title">Site style</h2>
-        <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">×</button>
+        <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">${icon('x')}</button>
       </div>
       <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
       <span class="btn-group" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
@@ -2389,6 +2419,11 @@ app.addEventListener('input', (e) => {
     if (out) out.textContent = err ?? '';
     el.toggleAttribute('aria-invalid', !!err);
     if (!err) { reloadPreviewSoon(); refreshTitles(d); }
+  } else if (el.dataset.source !== undefined && d) {
+    d.sourceText = el.value;
+    if (el.value.trim()) hideEmptyMessage();
+    persist();
+    refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'workType') {
     project.settings.workType = el.value;
     if (el.value.trim()) hideEmptyMessage();
@@ -2423,7 +2458,11 @@ app.addEventListener('change', async (e) => {
     }
     return;
   }
-  if (el.dataset.showCredit !== undefined) {
+  if (el.name === 'source-choice' && d) {
+    d.sourceChoice = el.value === 'improve' ? 'improve' : 'keep';
+    persist();
+    refreshPromptAndNav(d);
+  } else if (el.dataset.showCredit !== undefined) {
     project.settings.showCredit = el.checked;
     persist();
     reloadPreview();
@@ -2698,7 +2737,15 @@ function acceptReply(d: PageDraft, reply: string): boolean {
       results[d.id] = { errors: [], warnings: r.warnings, merged: m.edited.length };
       accept();
     } else {
-      d.content = r.page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+      if (r.answers) for (const [k, v] of Object.entries(r.answers))
+        if (!(d.answers[k] ?? '').trim()) d.answers[k] = v;
+      d.content = r.page; d.conflicts = [];
+      if (fromSource(d) && d.sourceChoice !== 'improve') {
+        d.editedFields = ['title', ...(r.page.subtitle ? ['subtitle'] : []),
+          ...r.page.sections.flatMap((_, i) => [`sections.${i}.heading`, `sections.${i}.body`])];
+        d.manualEdits = true;
+      } else { d.manualEdits = false; d.editedFields = []; }
+      accept();
     }
   }
   persist();
@@ -2773,6 +2820,24 @@ app.addEventListener('click', async (e) => {
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
   closeInsertMenus();
   if (openFontPicker && !(e.target as HTMLElement).closest('[data-font-picker]')) closeFontPicker();
+  // Clicking a locked answer field offers to unlock, right where the
+  // person tried to type. Disabled fields do not fire clicks themselves,
+  // so this listens on the label around them.
+  const lockedField = (e.target as HTMLElement).closest('.step-questions label.q, .step-questions .seg');
+  const cur = current();
+  if (lockedField && cur && locked(cur) && !(e.target as HTMLElement).closest('[data-act="unlock"]')) {
+    const field = lockedField.querySelector<HTMLElement>('input, textarea, button');
+    const focus = field?.dataset.testid
+      ? `[data-testid="${field.dataset.testid}"]`
+      : field?.getAttribute('name') ? `[data-form] [name="${field.getAttribute('name')}"]` : undefined;
+    askConfirm({
+      title: 'Answers are locked',
+      body: 'Unlock to change them. Changed answers need Revise; hand edits stay.',
+      actionLabel: 'Unlock to Edit',
+      onConfirm: () => unlockAnswers(cur, focus),
+    });
+    return;
+  }
   const el = (e.target as HTMLElement).closest('button');
   if (!el) return;
   if (el.dataset.act === 'font-picker') {
@@ -3069,6 +3134,30 @@ app.addEventListener('click', async (e) => {
       app.querySelector<HTMLElement>(`[data-testid=present-as-${v}]`)?.focus();
       break;
     }
+    case 'start-questions':
+    case 'start-paste': {
+      if (!d) return;
+      d.startPath = el.dataset.act === 'start-paste' ? 'paste' : 'questions';
+      questionsOpen.set(d.id, true);
+      persist();
+      renderControls();
+      app.querySelector<HTMLElement>(d.startPath === 'paste' ? '[data-testid=source-text]' : '[data-form] input, [data-form] textarea')?.focus();
+      break;
+    }
+    case 'source-split': {
+      if (!d || !fromSource(d)) return;
+      d.content = pageFromSource(d);
+      d.editedFields = ['title', ...d.content.sections.flatMap((_, i) => [`sections.${i}.heading`, `sections.${i}.body`])];
+      d.manualEdits = true;
+      d.conflicts = [];
+      d.acceptedAnswers = { ...d.answers };
+      d.acceptedPresentAs = presentAsOf(project);
+      d.answersUnlocked = false;
+      questionsOpen.set(d.id, false);
+      persist();
+      render();
+      break;
+    }
     case 'toggle-questions':
       if (!d) return;
       questionsOpen.set(d.id, !questionsShown(d));
@@ -3077,11 +3166,7 @@ app.addEventListener('click', async (e) => {
       break;
     case 'unlock':
       if (!d) return;
-      workTypeAtUnlock.set(d.id, project.settings.workType ?? ''); presentAsAtUnlock.set(d.id, project.settings.presentAs);
-      d.answersUnlocked = true;
-      persist();
-      render();
-      app.querySelector<HTMLElement>('[data-form] input, [data-form] textarea')?.focus();
+      unlockAnswers(d);
       break;
     case 'cancel-edit': {
       if (!d) return;

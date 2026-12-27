@@ -7,6 +7,7 @@ import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
 import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
+import { icon } from './icons.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
@@ -207,11 +208,11 @@ const ed = (ctx: Ctx, attrs: string): string => (ctx.opts.editable ? ` ${attrs}`
  *  so it never shifts the layout and never reaches the built site. */
 function releaseWrap(ctx: Ctx, html: string, draft: PageDraft | undefined, path: string, label: string, inline = false): string {
   if (!ctx.opts.editable || !draft || !(draft.editedFields ?? []).includes(path)) return html;
-  return `<span class="pc-release-anchor${inline ? ' pc-release-inline' : ''}">${html}<button type="button" class="pc-release" data-pc-release="${esc(path)}" data-pc-release-draft="${esc(draft.id)}" aria-label="Un-edit ${esc(label)}: let AI revise this again" title="Un-edit: let AI revise this again" contenteditable="false">\u21ba</button></span>`;
+  return `<span class="pc-release-anchor${inline ? ' pc-release-inline' : ''}">${html}<button type="button" class="pc-release" data-pc-release="${esc(path)}" data-pc-release-draft="${esc(draft.id)}" aria-label="Un-edit ${esc(label)}: let AI revise this again" title="Un-edit: let AI revise this again" contenteditable="false">${icon('rotateCcw')}</button></span>`;
 }
 function siteReleaseWrap(ctx: Ctx, html: string, key: 'ownerName' | 'siteName' | 'workHeading', label: string): string {
   if (!ctx.opts.editable || !ctx.project.settings[key]) return html;
-  return `<span class="pc-release-anchor pc-release-inline">${html}<button type="button" class="pc-release" data-pc-release-site="${key}" aria-label="Un-edit ${esc(label)}: use the name from your answers again" title="Un-edit: use the name from your answers again" contenteditable="false">\u21ba</button></span>`;
+  return `<span class="pc-release-anchor pc-release-inline">${html}<button type="button" class="pc-release" data-pc-release-site="${key}" aria-label="Un-edit ${esc(label)}: use the name from your answers again" title="Un-edit: use the name from your answers again" contenteditable="false">${icon('rotateCcw')}</button></span>`;
 }
 const draftOf = (ctx: Ctx, p: PortfolioPageV1) => ctx.project.pages.find((d) => d.content === p);
 
@@ -223,14 +224,14 @@ const draftOf = (ctx: Ctx, p: PortfolioPageV1) => ctx.project.pages.find((d) => 
 function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
   return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
-    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">⋯</button>` +
+    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">${icon('settings')}</button>` +
     widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>` +
-    `<button type="button" class="pc-drag" data-pc-drag aria-label="Drag to move this block" title="Drag to move. Arrow keys move and resize a focused block." contenteditable="false">⠿</button>` +
+    `<button type="button" class="pc-drag" data-pc-drag aria-label="Drag to move this block" title="Drag to move. Arrow keys move and resize a focused block." contenteditable="false">${icon('grip')}</button>` +
     `<div class="pc-resize" data-pc-resize aria-hidden="true" contenteditable="false"></div>`;
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
-const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 6: ' class="h6 text-uppercase text-body-secondary"' };
+const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 5: ' class="h6 text-uppercase text-body-secondary"' };
 
 /**
  * Preview only: a heading or body field in a wrapper that holds its remove (⨉) button.
@@ -241,7 +242,7 @@ const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"',
 function fieldWrap(ctx: Ctx, fieldHtml: string, field: 'heading' | 'body', sectionIndex: number): string {
   if (!ctx.opts.editable) return fieldHtml;
   const label = field === 'heading' ? 'Remove heading' : 'Remove body text';
-  return `<div class="pc-fieldwrap">${fieldHtml}<button type="button" class="pc-field-remove" data-pc-remove-field="${field}" data-pc-section="${sectionIndex}" aria-label="${label}" contenteditable="false">⨉</button></div>`;
+  return `<div class="pc-fieldwrap">${fieldHtml}<button type="button" class="pc-field-remove" data-pc-remove-field="${field}" data-pc-section="${sectionIndex}" aria-label="${label}" contenteditable="false">${icon('eyeOff')}</button></div>`;
 }
 
 /** True when this text block shows anything in the built site: a heading with words, or body text. */
@@ -261,7 +262,7 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     // empty, so the person can type it after adding it back; the built site only
     // renders a heading with words (its level is null without them).
     const level = levels[i];
-    const headingLevel: 2 | 3 | 4 | 6 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
+    const headingLevel: 2 | 3 | 4 | 5 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
     const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${inline(s.heading ?? '')}</h${headingLevel}>`;
     const headingHtml = !headingRemoved && (ctx.opts.editable || level !== null) ? fieldWrap(ctx, releaseWrap(ctx, headingField, draftOf(ctx, p), `sections.${i}.heading`, 'heading'), 'heading', i) : '';
     const bodyField = `<div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>`;
@@ -294,7 +295,7 @@ function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): str
     ? `<button type="button" role="menuitem" data-pc-break-toggle="${breakBlock.breakBefore ? 'remove' : 'add'}"${at}>${breakBlock.breakBefore ? 'Remove row break' : 'Add row break here'}</button>`
     : '';
   return `    <div class="pc-insert${atEnd ? ' pc-insert-end' : ''}" data-pc-insert="${k}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block here">` +
-    `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block" aria-haspopup="menu" aria-expanded="false">+</button>` +
+    `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>` +
     `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button>${toggle}</div></div>`;
 }
 

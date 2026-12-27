@@ -120,7 +120,11 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 .draft-choice{font-weight:700}
 .draft-short{color:var(--muted);font-size:.9rem;margin-top:.15rem}
 /* Writing advice: behind the ? button in the header bar */
-.advice-btn{width:2rem;height:2rem;padding:0 0 2px;border-radius:50%;font-weight:700;line-height:1}
+.advice-btn{width:2rem;height:2rem;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+.pc-icon{width:1.05rem;height:1.05rem;flex:none}
+.chev .pc-icon{width:1rem;height:1rem;display:block}
+.drawer-toggle .chev .pc-icon{width:1.15rem;height:1.15rem}
+button .pc-icon{vertical-align:-.2em}
 .advice{margin:.5rem 0;padding-left:1.2rem}
 .advice li{margin-bottom:.3rem}
 .advice-sub{font-size:.95rem;margin:.8rem 0 .2rem}
@@ -532,3 +536,9 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .page-submenu{top:-.3rem;left:calc(100% + 2px)}
 .page-count{margin-right:.6rem}
 .subbar-left{padding:0 18px}
+
+/* Locked answers: clicks pass through disabled fields to the label, which offers to unlock. */
+.answers-locked label.q,.answers-locked .seg{cursor:pointer}
+.answers-locked :disabled{pointer-events:none}
+
+.start-switch{margin-bottom:.75rem}

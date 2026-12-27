@@ -24,7 +24,7 @@ export interface ValidateOptions {
 }
 
 export type ExtractResult =
-  | { ok: true; page: PortfolioPageV1; warnings: string[] }
+  | { ok: true; page: PortfolioPageV1; warnings: string[]; answers?: Record<string, string> }
   | { ok: false; errors: string[]; warnings: string[] };
 
 interface Fence { lang: string; body: string; closed: boolean }
@@ -166,7 +166,7 @@ const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
 const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'breakBefore', 'outline', 'caption', 'alt', 'sectionIndex', 'optional', 'handAdded'];
-const OPTIONAL_TOP = ['subtitle'];
+const OPTIONAL_TOP = ['subtitle', 'answers'];
 
 /** An optional "breakBefore": true is kept (it is not in the prompt, but a saved or hand-made reply may carry it). Anything else is dropped; unreadable values get a warning. */
 function keepBreak(o: Record<string, unknown>, name: string, notInRows: boolean, warnings: string[]): void {
@@ -394,7 +394,11 @@ export function validatePage(
   }
 
   if (errors.length) return { ok: false, errors, warnings };
-  return { ok: true, page: normalize(data as unknown as PortfolioPageV1), warnings };
+  const mined: Record<string, string> = {};
+  if (isObj(data.answers))
+    for (const [k, v] of Object.entries(data.answers))
+      if (isStr(v) && v.trim()) mined[k] = v.trim();
+  return { ok: true, page: normalize(data as unknown as PortfolioPageV1), warnings, ...(Object.keys(mined).length ? { answers: mined } : {}) };
 }
 
 /** Keep only schema fields, trimmed, in a stable key order. */

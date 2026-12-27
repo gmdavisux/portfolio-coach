@@ -62,13 +62,13 @@ export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sect
  * level that would skip one (H2 straight to H4) is shown one level shallower. A heading set
  * to 'none' is hidden, so it is null here and does not deepen the chain for the headings after it.
  */
-export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (2 | 3 | 4 | 6 | null)[] {
+export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['sections']): (2 | 3 | 4 | 5 | null)[] {
   let prev = 1;
   return sections.map((s) => {
     if (!s.heading || s.headingLevel === 'none') return null;
-    // H6 is the small key-fact label. It sits outside the H2-H4 chain, so
+    // H5 is the small key-fact label. It sits outside the H2-H4 chain, so
     // it neither clamps nor deepens the headings around it.
-    if (s.headingLevel === 6) return 6;
+    if (s.headingLevel === 5) return 5;
     const level = Math.min(s.headingLevel ?? 2, prev + 1) as 2 | 3 | 4;
     prev = level;
     return level;
@@ -77,7 +77,7 @@ export function headingLevels(sections: Pick<PortfolioPageV1, 'sections'>['secti
 
 /** The deepest level this section's heading may use: one deeper than the heading before it. */
 export function maxHeadingLevel(sections: Pick<PortfolioPageV1, 'sections'>['sections'], index: number): 2 | 3 | 4 {
-  const before = headingLevels(sections.slice(0, index)).filter((l): l is 2 | 3 | 4 => l !== null && l !== 6);
+  const before = headingLevels(sections.slice(0, index)).filter((l): l is 2 | 3 | 4 => l !== null && l !== 5);
   return Math.min(4, (before.at(-1) ?? 1) + 1) as 2 | 3 | 4;
 }
 
@@ -144,6 +144,7 @@ export function parseHeadingLevel(raw: unknown): HeadingLevel | undefined | null
   if (t === 'none') return 'none';
   const m = /^h?\s*([0-9])$/i.exec(t);
   const n = m ? Number(m[1]) : NaN;
+  if (n === 6) return 5; // older replies used H6 for the key-fact label
   return HEADING_LEVELS.find((l) => l === n) ?? null;
 }
 
@@ -214,7 +215,7 @@ export function idleBreaks(blocks: Block[]): Set<Block> {
 }
 
 /**
- * Key facts as ordinary quarter-width text blocks: an H6 label over plain
+ * Key facts as ordinary quarter-width text blocks: an H5 label over plain
  * text. They move, resize, and edit like any other block. Ids come from the
  * label so an AI revise that repeats the facts matches the same blocks.
  */
@@ -228,7 +229,7 @@ export function factSections(
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
     taken.add(id);
     return {
-      id, heading: f.label.trim(), body: f.value.trim(), width: 3, headingLevel: 6 as const,
+      id, heading: f.label.trim(), body: f.value.trim(), width: 3, headingLevel: 5 as const,
       ...(f.handAdded ? { handAdded: true } : {}),
     };
   });

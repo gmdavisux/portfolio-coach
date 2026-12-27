@@ -3,7 +3,7 @@
 // and --bs-dark (the header band) on :root. This file holds no color of its own
 // except the image outline.
 import { WIDTH_BAR_CSS } from './width-bar.ts';
-export const SITE_CSS = `:root{--pc-image-outline:#8a8a8a}
+export const SITE_CSS = `:root{--pc-image-outline:rgb(240,239,234)}
 /* Sticky footer: the page is a full-height column, main takes the spare
    room, and the footer sits at the bottom of the screen on short pages.
    Longer content pushes it below the fold as usual. In the preview the
@@ -65,6 +65,10 @@ const EDIT_PREVIEW_CSS = `
 .pc-format-bar[hidden]{display:none}
 .pc-format-bar button{display:grid;place-items:center;border:0;background:transparent;color:#fff;border-radius:5px;padding:.3rem .45rem;font:inherit;cursor:pointer}
 .pc-format-bar svg{width:18px;height:18px;display:block}
+.pc-icon{width:1rem;height:1rem;display:block}
+.pc-release .pc-icon{width:.85rem;height:.85rem;margin:auto}
+.pc-field-remove .pc-icon{width:.9rem;height:.9rem;margin:auto}
+.pc-insert-btn .pc-icon{margin:auto}
 .pc-format-bar button:hover,.pc-format-bar button:focus-visible{background:rgba(255,255,255,.16);outline:none}
 .pc-format-link,.pc-format-color{position:relative;display:flex;align-items:center;gap:2px}
 .pc-format-link[hidden],.pc-format-color[hidden]{display:none}

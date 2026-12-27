@@ -5,35 +5,39 @@ write it yourself. You edit everything in place, then download the site as a
 zip or publish it to GitHub Pages. No code, no account, no server. Your work
 is saved in your browser.
 
+Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/)
+
 ![Starting Benchdog Works: questions on the left, live preview on the right](docs/screenshots/start.png)
 
 ## How to use it
 
-1. **Pick how to draft text.** The card at the top of Build asks "How do you
-   plan to draft text?" Four ways, site-wide, change anytime:
-   - **Use my own AI chat** (Copypasta mode, default): no setup. The app builds
-     a prompt, you copy it to ChatGPT, Claude, or any AI you choose, then paste
-     the reply back. Your answers go to that AI.
-   - **Draft here with Gemini** (Robot mode): no copying and pasting. Needs a
-     free Gemini API key, and your answers are sent to Google. The key stays in
-     your browser.
-   - **Draft privately on this computer** (Nerd mode): needs Ollama set up.
-     Your answers stay on this computer. Available when you run the app locally.
-   - **Write it myself** (Animal mode): no setup or AI. Switch later anytime.
+1. **Pick how to draft text.** The card at the top of Build offers four ways,
+   site-wide. Change anytime.
+   - **Paste my facts into an AI** (Copypasta mode, default): no setup. The
+     app builds a prompt, you paste it into ChatGPT, Claude, or any AI you
+     choose, then paste the reply back.
+   - **Connect with an API key** (Robot mode): drafting happens in the app.
+     Needs a free Gemini API key. The key stays in your browser.
+   - **Use AI on this computer** (Nerd mode): needs Ollama set up, and the
+     app running locally. Your answers stay on this computer.
+   - **Write it myself** (Animal mode): no AI. Switch later anytime.
 2. **Answer the questions** for each page: Home, About / Services, case
-   studies, Contact. Add case studies with **+ Add a case study**. Say what
-   kind of work you do and how you present (employee, consultant, or either);
-   the questions and the AI's voice follow from that.
-3. **Draft the page.** In Copypasta mode, copy the prompt, run it in your AI,
-   and paste the reply back. The app checks the reply against a strict schema
-   and lists anything missing in plain words. It never guesses. In Robot or
-   Nerd mode the draft happens in place.
-4. **Edit in the preview.** Click any text to edit it. Click an image to
-   replace, caption, describe, outline, or remove it. Hover a block to set its
-   width or add a row break. Your hand edits are tracked and protected: when
-   the AI revises, your words stay yours, and where the AI disagreed you
-   choose. Changed your mind about an edit? Un-edit restores the AI's original
-   wording.
+   studies, Contact. Use the page menu at the top left to switch pages and
+   add new ones. Say what kind of work you do and how you present (employee,
+   consultant, or either); the questions and the AI's voice follow from that.
+   You only build the pages you want. A page you never start is not counted
+   against you.
+3. **Draft the page.** Copy the prompt into your AI and paste the reply back,
+   or let a connected mode draft in place. The app checks every reply against
+   a strict schema and lists anything missing in plain words. It never
+   invents facts. Missing proof becomes a question for you, not a guess.
+4. **Edit in the preview.** Click any text to edit it. Select words to make
+   them bold or italic, add a link, or change their color. Hover a block for
+   its settings, width, drag handle, and insert controls. Click an image to
+   replace, caption, describe, outline, or remove it. Your hand edits are
+   tracked and protected: when the AI revises, your words stay yours, and
+   where the AI disagreed you choose. Changed your mind about an edit?
+   Un-edit restores the AI's original wording.
 5. **Style the site.** **Site style** sets presets, colors, fonts, and
    corners for the whole site, with a contrast check that warns when text
    would be hard to read.
@@ -57,271 +61,66 @@ and a `sitemap.xml` is written for you.
 it filled in with a fictional consultant, Dana Reyes, and her Pocket Loop
 case study.
 
-**Where your work lives:** answers, copy, and images are saved in your
-browser (localStorage + IndexedDB), so they survive a reload but are not
-synced anywhere. Clearing site data loses them, so use Export as editable
-for a backup you control.
+## Privacy
 
----
+Your answers, copy, and images are saved in your browser (localStorage and
+IndexedDB). They survive a reload and are not synced anywhere. The hosted
+app has no analytics and no account.
 
+What leaves your browser depends on the draft mode:
 
-## Reference
+- **Copypasta:** nothing leaves until you paste the prompt into an AI you
+  choose. What that AI does with it is between you and them.
+- **Robot:** your answers and the prompt go to Google Gemini. Your API key
+  stays in this browser and is sent only to Google. On the free tier, Google
+  may use what you send to improve its products.
+- **Nerd:** answers never leave this computer.
+- **Animal:** nothing leaves.
 
-The spec lives in the Notion plan, section "v0: Prompt hand-off version (Dec 4)".
+Publishing sends your finished site to GitHub, using a token you create and
+scope to one repository. The token is sent only to `api.github.com`, and is
+stored in your browser only if you tick Remember. Published pages load
+Bootstrap from a CDN, and fonts from Google if you choose a Google font, so
+visitors' browsers contact those services.
 
-## Layout and editing
+Clearing site data loses your project, so download the project file, or
+export as editable, for a backup you control.
 
-Under the black top bar is one row: on the left the **Pages & controls** button, on the right the
-preview's bar (**Desktop** / **Phone**, **Site style**, **Download or publish**). Below it the
-preview always fills the right side. There are no tabs.
+## More detail
 
-**Pages & controls** is a drawer over the left of the preview. Open, the button reads
-"« Pages & controls"; closed, "Pages & controls »". It has `aria-expanded`, works with Enter and
-Space, and Escape closes it (an open Options panel closes first). The app remembers open or
-closed in this browser. Only a block's **Options** button opens it on its own (to that block's
-settings); clicking text never opens or closes it. The drawer has two parts that scroll on their own:
+[docs/reference.md](docs/reference.md) holds the detailed notes on layout,
+editing, revising, publishing, and how the app is built. Parts of it
+describe earlier versions and may lag the app.
 
-- **Your site** (top, up to a third of the height): the page list and **+ Add a case study**.
-- **Controls for this page**, with a switch between:
-  1. **Build with AI**: an opening question, "What kind of work do you do?", the questions for
-     that page, the prompt, and the paste-the-reply box. Warnings and the AI's assumptions are
-     shown here.
-  2. **Page settings** (once a reply is valid), in fold-out sections: **Menu and web address**
-     (menu label, "Show in the site menu", the web address name; Home's address is fixed),
-     **Search description** (on a case study, "Search and home-card text": it is also the paragraph on its home-page card),
-     **Photos** (every image, including optional ones the preview hides until they have a photo:
-     pick a file, **Remove photo, keep the spot**, the suggested shot, and under "More" the
-     caption, alt text, notes and **Outline**), **Home-page cards** (on Home: each case study's
-     card photo), and **Headings** (each block after the intro; type one into a block that has none).
-     Fields you changed by hand are tagged **Edited by you**.
+## Run it yourself (advanced)
 
-**Download or publish** sits in the preview's bar, so it works with the drawer closed. It shows
-the download and publish page on the right; **← Back** (or the same button) returns to the page.
-
-The **preview** shows the real page, at desktop width (or "Phone").
-   - Click any text (title, headings, body, key facts) to edit it. A body block switches to its
-     Markdown source while you type (`**bold**`, `*italic*`, `- list`, `[link](url)`) and renders
-     again when you click away. Pasting is plain text only, so nothing unsafe gets in.
-   - **Click an image** (or a striped "Image needed" box) to open a small panel: upload or replace
-     the photo, add a **caption**, edit the **alt text**, turn the **outline** on or off, add notes,
-     or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
-     closes it. Changes show in the preview straight away and are the same hand edits you can
-     make in Page settings.
-   - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
-     For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
-     Options also opens the drawer to that block's card in Page settings.
-     Options has a **Break before this** checkbox for text blocks and images too.
-   - A **break** makes that block start a new row. Where one exists, a dashed orange line with
-     **Row break** and a **Remove break** button sits between the rows. It is there only while you edit, and
-     is never in the zip or the published site. Removing a break never asks first; add it again if you change your mind.
-   - The subtitle line under the headline is editable too (an empty one shows a hint).
-
-Edits save as you type, show up in the preview and Page settings, and are used by the zip and by
-GitHub publishing. Picking another file for an image replaces it in place.
-
-**Text style.** Each text block can have a heading level and a body style, set in its Options
-panel in Preview. **Heading level** is H2 (the default), H3 or H4, and
-is only offered when the block has a heading. The page headline is always the one H1, and a heading
-can only go one level deeper than the heading before it, so the first heading is always H2 (a stored
-level that would skip one is shown one level shallower). H3 and H4 use stock Bootstrap heading sizes
-(`h5`/`h6` with `fw-bold`), so they read as sub-headings under the H2. **Body text** is Normal,
-Lead (Bootstrap `.lead`, larger) or Small (Bootstrap `.small`). No custom CSS is added. The intro under
-the headline has its own style and has no picker. These are hand edits like the others: they save, show live,
-survive Revise with AI, stay on the same block when an earlier block is removed, and export with the same markup.
-
-**Removing things.** An image or a text block removed in Preview is gone from the preview, the
-Page settings, the zip and GitHub publish. Removals are saved with the page and count as hand edits:
-if a later "Revise with AI" reply brings a removed block back, it is left out again (text blocks
-are matched by heading or text), and the revise prompt tells the AI what you removed. Removing a
-text block renumbers the blocks after it, and your hand edits move with their blocks. Images that
-sat on the removed text move up to the block before it. The intro under the headline cannot be
-removed, and neither can a page's last text block. There is no undo. Removing an image also
-deletes its uploaded file.
-
-**Image outline.** Every image is drawn with a thin medium-gray border (1px, `#8a8a8a`, the CSS
-variable `--pc-image-outline`). The border sits on the image itself, not on the card or column,
-and it follows the corner setting from Site style (square, soft, or round). The **Outline**
-checkbox (in an image's Options panel, or under "More" in Page settings) turns it off for that one image. It is on by default, including for
-pages saved before this existed and for a new AI reply that leaves the field out. The same
-border is used in the preview, the downloaded zip, and GitHub publish.
-
-**Site style.** **Site style**, in the bar above the preview, slides in from the right. Presets: Classic
-dark band (the original look), Light, Warm, and Bold. You can also set the primary color, page
-background, text color, header band (top bar, home band, and footer), heading font, body font,
-and corners (square, soft, or round). **Reset to default** puts the original look back.
-Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
-contact Google. System fonts and Georgia don't. If the text color is hard to read on the
-page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Close the
-drawer with ×, Escape, or a click outside it.
-
-**Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
-(`col-12 col-lg-N`; always full width on phones). The preview shows a 12-segment
-bar on each block: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
-2/3, 3/4, 5/6, 11/12, or Full), and each segment is a hotspot. Hovering a segment previews
-that fill and shows a tooltip ("1/2 width", or "Full width" for 12); clicking it, or using
-Left, Right, Home and End on the focused bar, sets the width. Blocks flow left
-to right and share a row while their widths add up to 12 or less, so 1/3 + 2/3, 1/2 + 1/2 or
-1/4 + 1/4 + 1/2 sit side by side; the next block that does not fit starts a new row.
-Defaults: full, gallery images a third, hero images always full. Saved pages from before this
-used `"full"`, `"half"` and `"third"`; they are converted to 12, 6 and 4 when loaded. An older
-saved `newRow` flag is dropped: blocks wrap only when they do not fit.
-
-**Breaks.** A break is a hand edit on one text block or image that makes it start a new row, even
-when it would fit beside the block before. It is stored as `"breakBefore": true` on that section or
-image (only when on; removing it deletes the field). The built site uses the same stock Bootstrap
-rows as always (one `row` per row, no extra class, attribute, marker or CSS), so a break only
-changes how blocks are grouped into rows. The intro under the headline and hero images are not part of the
-rows and cannot have one. A break on a block that already starts a row has no effect (the
-Preview marker says so). It is not in the AI prompt, so no fresh prompt is needed.
-
-**Headings.** Each page's h1 is the headline alone. Details such as the client, project type and
-year go in a smaller **subtitle** line under it. The site name appears only in the navbar brand
-and the browser tab (`Headline | Site name`). Only the home page has the large dark header band;
-other pages have a plain heading under the navbar. If a reply (or an older saved page) has a title
-like `Replenishing Suppliers | Coupa Case Study | Testfolio`, the app keeps `Replenishing
-Suppliers` as the headline, moves `Coupa Case Study` to the subtitle and drops the site name.
-
-## Revising with AI without losing your edits
-
-- Once a page's reply is accepted, its **answers lock** (read-only, with a note). **Unlock
-  answers** to change them. If answers differ from the ones the page was written from, a notice
-  says the page may be out of date and offers **Revise with AI**.
-- Step 2 in Build with AI becomes **Revise with AI**: an optional "What should change?" box and
-  a revise prompt to copy. The prompt holds the current page JSON (with your hand edits), the
-  list of fields you edited, the changed answers (was / now), your instructions, a rule to keep
-  hand-edited fields unless your instructions say otherwise, and a request for the full page in
-  the same `portfolio-page` format. The original prompt is still available under a fold.
-- The app records which fields you edit by hand (headline, subtitle, each section's heading,
-  text, width and break, each image's text, width, break and outline, facts, slug, menu label...).
-  When you paste a revised reply it merges **field by field**: fields you did not touch take the
-  AI's new values, and fields you edited keep yours. Where the AI wanted something different for a
-  field you edited, a review list shows both versions with **Keep mine** / **Use AI's**, plus
-  **Keep all mine** and **Use all of the AI's**. Accepting a reply locks the answers again.
-- Images are matched by `id`, so attached photos stay put. If the AI removes a section you had
-  edited, the app says that edit could not be kept.
-- Pages edited by hand in an older version (before field tracking) still ask before replacing.
-
-## Run it locally
-
-Needs [Node.js](https://nodejs.org/) 22 or newer (24 recommended).
+Most people should use the hosted app. Running it locally is for developers,
+and for Nerd mode with Ollama. Needs [Node.js](https://nodejs.org/) 22 or
+newer (24 recommended).
 
 ```sh
 git clone https://github.com/gmdavisux/portfolio-coach.git
 cd portfolio-coach
 npm install
-npm run dev          # open the URL it prints (http://localhost:5173)
+npm run dev
 ```
 
-Click **Load example** in the top bar to see it filled in with a fictional consultant.
-
-Other commands:
+Open the URL it prints. Add `-- --host` to reach it from another device on
+your network. Note that browser storage is per address, so a project saved
+on localhost is not the same project as one saved at the network address.
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Unit tests for the core (prompt, extractor/validator, blocks and widths, edit operations, site style, renderer, zip, publish with a mocked GitHub) |
+| `npm test` | Unit tests |
 | `npm run build` | Type-checks and builds the static app into `dist/` |
 | `npm run preview` | Serves the built `dist/` |
-| `npm run smoke` | Headless-browser test of the built app (needs Chrome; set `CHROME_PATH` if it isn't found). Run `npm run build` first |
-| `npm run example` | Regenerates `examples/pocket-loop/` (answers → prompts → sample replies → site) |
+| `npm run smoke` | Headless-browser test of the built app. Run `npm run build` first |
 
-## Publishing to GitHub Pages (v0)
+The app is plain TypeScript built with Vite. No UI framework and no runtime
+dependencies. Icons are [Lucide](https://lucide.dev/icons), copied in as
+paths. The repository and folder still carry the old name, portfolio-coach;
+renaming them to Benchdog Works is pending.
 
-The simplest thing that works, with no server:
+## License
 
-1. Create a free GitHub account and a **public** repository, ideally named
-   `yourname.github.io` (then the site lives at `https://yourname.github.io/`).
-   Any other name works too (`https://yourname.github.io/reponame/`).
-2. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new):
-   *Only select repositories* → that one repo; permissions **Contents: Read and write** and
-   **Pages: Read and write**; set an expiry.
-3. In the app, go to **Download or publish**, enter your username, the repo and the token,
-   and press **Publish**. The app makes **one commit** with the whole site through GitHub's
-   Git Data API, and switches Pages on if it is off.
-
-**Token safety.** The token goes only to `api.github.com`. It is kept in memory unless you tick
-"Remember the token", in which case it is stored in this browser's `localStorage`, readable by
-anyone using that browser profile or by a malicious extension. Scope it to one repo and give it
-an expiry.
-
-The app writes `benchdog-works.json` into the site repo. It lists the files the app generated,
-so the next publish can remove pages you deleted. The app never deletes files it did not write.
-
-**Later:** replace the pasted token with GitHub's OAuth device flow or a GitHub App, so
-designers sign in with a button. That needs a tiny server or proxy (GitHub's OAuth endpoints
-do not allow browser CORS calls), so it is out of scope for v0.
-
-Prefer not to use a token? **Download site (.zip)** always works: unzip it and upload the
-files to the repo through github.com's "Add file → Upload files".
-
-## How it is built
-
-Plain TypeScript, built with Vite. No UI framework and no runtime dependencies.
-
-```
-src/core/            pure, unit-tested logic (no DOM)
-  questions.ts       the fixed questions per page type (required / optional)
-  prompt.ts          the prompt template and builder
-  extract.ts         finds the ```portfolio-page block, parses and validates schemaVersion 1
-  markdown.ts        the limited Markdown allowed in section bodies (escaped, safe links only)
-  remove.ts          removing an image or text block, and keeping it removed through a revise
-  render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
-  site-css.ts        default theme for generated sites (on top of Bootstrap 5.3 from the CDN)
-  style.ts           Site style presets, contrast check, and the generated stylesheet
-  zip.ts             dependency-free zip writer
-  publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
-  example.ts         EXAMPLE DATA: fictional consultant and the Pocket Loop case study
-src/app/             the browser UI (main.ts, preview-panel.ts, store.ts, app.css)
-tests/               vitest unit tests
-scripts/             build-example.ts, smoke.ts (headless Chrome via playwright-core)
-examples/pocket-loop worked example, including the generated site
-```
-
-Generated sites follow the Bootstrap structure of usersimple.com (fixed dark navbar, dark hero
-band with a key-facts strip, case-study sections), but every page is a real file instead of
-being rendered at run time from `?page=`. That gives each page its own address, title, and
-link preview, and search engines can see it.
-
-Your answers, page copy, and images are saved in your browser (localStorage + IndexedDB), so
-they survive a reload. They are not synced anywhere.
-
-## Hand-back schema notes
-
-`schemaVersion` 1, as in the Notion plan, plus optional fields: `subtitle` on the page; `width`
-(1–12 columns) on each section and image; and `description`, `caption` and
-`outline` on each image; `breakBefore` (boolean) on each section and image; and `headingLevel` (2, 3 or 4) and `bodyStyle` (`"normal"`, `"lead"` or
-`"small"`) on each section. `headingLevel` is ignored on a section with no heading. A
-`headingLevel` or `bodyStyle` that is not one of those is ignored with a plain warning (`"h3"`
-and `"Lead"` are accepted). Like `outline` and `caption`, these are not in the AI prompt. They are in
-the page JSON that Revise with AI sends back, so the AI keeps them. `caption` is a short line shown under the image; leave it out or empty for none. `outline` may be `false` to turn that image's gray border off. If `outline` is
-missing, or is anything other than a clear no, the border stays on.
-`purpose` and `pageType` are matched forgivingly, with a warning explaining any correction.
-`width` accepts numbers, fractions (`"2/3"`), percentages (`"75%"`), the old words and phrases
-like "two thirds"; anything unreadable becomes the default, with a warning. Titles containing
-`|` parts or the site name are cleaned (see Headings). A `newRow` field in an older reply or
-saved page is dropped with no warning (it is not turned into `breakBefore`). `breakBefore` is not in the AI
-prompt; an AI reply or saved page may carry `"breakBefore": true`, which is kept, while `false`
-is the same as leaving it out, an unreadable value is ignored with a warning, and one on the intro or a hero image is ignored. Saved projects and replies from before
-these fields existed still load. The Notion spec has not been updated with these fields.
-
-## Known gaps in v0
-
-- The questions are still the industrial design consulting set. You can name a different kind
-  of work and the prompt will use it, but photographers and builders do not have their own
-  questions yet. Site style is one look for the whole site (not per page),
-  with a short list of fonts and no way to upload your own.
-- The contrast note checks your text color against the page background and the header band
-  (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
-- Source Sans, Source Serif and DM Sans load from Google Fonts when you choose them, so visitors'
-  browsers will contact Google. System fonts and Georgia don't, and work offline.
-- Blocks cannot be reordered or added by hand yet; they can be removed, with no undo. Order comes from the AI's sections.
-- Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
-  a section before one you edited, your edit lands on whichever section now sits at that position
-  (the review list shows both versions, so you can spot it).
-- Text style is limited to the heading level (H2 to H4) and three body styles. There is no per-word styling, and the page headline and the intro under it are not styleable.
-- In-place preview editing covers text, and images (upload, caption, alt text, outline, remove). Removing is also offered for text blocks; their text is edited by clicking it. Blocks still cannot be added back or reordered.
-- No import of an existing site or of `benchdog-works.json` back into the app, so work lives
-  in one browser. Clearing site data loses it (the published repo keeps a copy of the answers
-  in `benchdog-works.json`).
-- Images are used as uploaded (no resizing or compression yet). Keep them under ~1 MB each.
-- The contact "resume / capability sheet" question takes a link, not a file upload.
-- No automatic link check of published pages; the 404 page links home using the site address.
+MIT. See [LICENSE](LICENSE).

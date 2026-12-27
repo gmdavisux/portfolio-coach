@@ -26,6 +26,7 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     if (s.breakBefore !== true) delete s.breakBefore;
   }
   if (hasLede(p)) delete p.sections[0].breakBefore;
+  for (const s of p.sections) if ((s.headingLevel as number) === 6) s.headingLevel = 5;
   // Key facts become quarter-width text blocks after the intro, on case
   // studies only. Facts on other pages are dropped.
   if (p.pageType === 'caseStudy' && p.facts.length) {

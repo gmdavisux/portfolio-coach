@@ -1886,7 +1886,7 @@ try {
   const editableBelowDownload = await page.evaluate(() => {
     const zip = document.querySelector('[data-testid=zip]')!.getBoundingClientRect();
     const box = document.querySelector('[data-testid=export-editable]')!.getBoundingClientRect();
-    return box.top >= zip.bottom && document.body.innerText.includes('password protected to keep it private');
+    return box.top >= zip.bottom && document.body.innerText.includes('password-protected copy you can reopen later');
   });
   assert(editableBelowDownload, 'export as editable sits right below the download button, password wording clear');
   await page.getByTestId('export-editable').check();

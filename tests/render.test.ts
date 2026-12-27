@@ -60,7 +60,7 @@ describe('buildSite', () => {
 
   it('outlines every image in medium gray, and skips one when outline is off', () => {
     const css = text(files, 'assets/site.css');
-    expect(css).toContain('--pc-image-outline:#8a8a8a');
+    expect(css).toContain('--pc-image-outline:rgb(240,239,234)');
     expect(css).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
 
     const tagsOf = (html: string) => [
@@ -346,7 +346,7 @@ describe('insert zones in the editable preview', () => {
       expect(zones[i]).toBe(k);
     });
     // Each zone has one "+" button (a dotted rectangle, like the Add Fact button) that opens a menu.
-    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*><svg class="pc-icon"/);
     expect(preview).toContain('data-pc-add="text">Add text block</button>');
     expect(preview).toContain('data-pc-add="image">Add image</button>');
     // The menu is hidden until its button is clicked (shown only by the open state).
@@ -362,16 +362,16 @@ describe('insert zones in the editable preview', () => {
     expect(built).not.toContain('pc-insert');
   });
 
-  it('a key fact is a quarter-width text block: h6 heading over plain text, same controls', () => {
+  it('a key fact is a quarter-width text block: h5 heading at h6 size over plain text, same controls', () => {
     const p = filledExample();
     const cs = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
-    cs.sections.splice(1, 0, { id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 6 });
+    cs.sections.splice(1, 0, { id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 5 });
     const preview = renderPage(p, cs, {}, { inlineCss: true, editable: true });
-    expect(preview).toMatch(/<h6 class="h6 text-uppercase text-body-secondary"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h6>/);
+    expect(preview).toMatch(/<h5 class="h6 text-uppercase text-body-secondary"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h5>/);
     expect(preview).toContain('pc-block pc-w-3');
     expect(preview).toContain('data-pc-block="text" data-pc-section="1"');
     const built = renderPage(p, cs, {});
-    expect(built).toContain('>Role</h6>');
+    expect(built).toContain('>Role</h5>');
     expect(built).toContain('<p>Lead designer</p>');
     expect(built).not.toContain('pc-facts');
   });
@@ -441,7 +441,7 @@ describe('insert zones add no flow height', () => {
     expect(preview).toContain('pc-insert pc-insert-end');
     // The zone itself is keyboard-focusable; the "+" button and menu inside are real buttons.
     expect(preview).toContain('tabindex="0" role="group" aria-label="Add a block here"');
-    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
+    expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*><svg class="pc-icon"/);
     expect(preview).toContain('data-pc-add="text">Add text block</button>');
     expect(preview).toContain('data-pc-add="image">Add image</button>');
     // The built site has no wrapper, no zone, and keeps the row margin on the row (in site.css).

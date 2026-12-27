@@ -103,12 +103,12 @@ export function setSectionField(page: PortfolioPageV1, index: number, field: 'he
 export function setHeadingLevel(page: PortfolioPageV1, index: number, level: HeadingLevel): EditResult {
   const s = page.sections[index];
   if (!s) return { page, error: 'No such section.' };
-  if (level !== 'none' && !HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3, H4 or H6.' };
+  if (level !== 'none' && !HEADING_LEVELS.includes(level)) return { page, error: 'Heading level must be H2, H3, H4 or H5.' };
   if (isLedeSection(page, index)) return { page, error: 'The intro at the top of the page has no heading.' };
   const p = clone(page);
   if (level === 'none') p.sections[index].headingLevel = 'none';
   else if (level === 2) delete p.sections[index].headingLevel;
-  else if (level === 6) p.sections[index].headingLevel = 6;
+  else if (level === 5) p.sections[index].headingLevel = 5;
   else {
     const max = maxHeadingLevel(page.sections, index);
     if (level > max) return { page, error: `The heading before this one is H${max - 1}, so this can be H${max} at most. Headings go one level deeper at a time.` };
