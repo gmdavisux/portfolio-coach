@@ -1,6 +1,6 @@
 // Site style: one object, one stylesheet. Preview, zip, and GitHub publish all call siteCss().
-// The look is Bootstrap's own primary color, set from one hex. There is no separate accent:
-// the primary drives links, buttons, the kicker, focus rings, and the preview chrome.
+// The primary color is set from one hex. There is no separate accent:
+// the primary drives links, buttons, focus rings, and the preview chrome.
 import { SITE_CSS } from './site-css.ts';
 import { CORNER_RADII, FONT_IDS, type CornerRadius, type CustomFont, type FontId, type FontRef, type SiteStyle } from './types.ts';
 
@@ -134,8 +134,8 @@ export function builderGoogleFontsUrl(customFonts: readonly CustomFont[] = []): 
   return `https://fonts.googleapis.com/css2?${unique.map((g) => `family=${g}`).join('&')}&display=swap`;
 }
 
-/** Today's look: navy header band, blue primary (Bootstrap blue-600, a step
- *  darker than Bootstrap's primary blue), system font, soft corners. */
+/** Today's look: navy header band, blue primary (blue-600, a step darker
+ *  than the old framework primary blue), system font, soft corners. */
 export const DEFAULT_SITE_STYLE: SiteStyle = {
   primary: '#0a58ca',
   background: '#ffffff',
@@ -371,7 +371,7 @@ function mixHex(hex: string, other: string, weight: number): string {
   );
 }
 
-/** Darken by mixing with black, lighten by mixing with white: Bootstrap's shade-color / tint-color. */
+/** Darken by mixing with black, lighten by mixing with white (shade / tint). */
 function shadeHex(hex: string, weight: number): string {
   return mixHex(hex, '#000000', weight);
 }
@@ -379,23 +379,21 @@ function tintHex(hex: string, weight: number): string {
   return mixHex(hex, '#ffffff', weight);
 }
 
-/** "232, 89, 12" for a #rrggbb hex, for Bootstrap's -rgb variables. */
+/** "232, 89, 12" for a #rrggbb hex, for rgba() variables. */
 function rgbChannels(hex: string): string {
   return hexChannels(hex).join(', ');
 }
 
 /**
- * The whole Bootstrap primary family, derived from the one primary hex, plus the
- * header color as --bs-dark. Bootstrap's own components read these: --bs-primary
- * for utilities, --bs-link-color for links, the .btn-primary variables for buttons,
- * --bs-focus-ring-color for focus rings, and the -text-emphasis / -bg-subtle /
- * -border-subtle tints. Setting only --bs-primary leaves the blue button behind,
- * so this sets all of them, with the same shade and tint weights Bootstrap uses
- * (link hover 20%, button hover 15%, button active 20%, emphasis 60% shade,
- * subtle tints 80% and 60%). --pc-on-primary is the readable text color on a
- * primary background, for the preview chrome (pressed width-bar state, row-break
- * buttons). Button text stays white, as it is today, unless white is unreadable
- * on a very light primary, when it switches to near-black.
+ * The whole primary family, derived from the one primary hex, plus the
+ * header color as --pc-band. Benchdog's own CSS reads these: --pc-primary,
+ * --pc-link for links, the --pc-btn-* variables for buttons, --pc-focus-ring
+ * for focus rings, and the emphasis/subtle tints. Shade and tint weights
+ * match the previous framework values (link hover 20%, button hover 15%,
+ * button active 20%, emphasis 60% shade, subtle tints 80% and 60%), so
+ * colors are unchanged. --pc-on-primary is the readable text color on a
+ * primary background, for the preview chrome. Button text stays white
+ * unless white is unreadable on a very light primary.
  */
 function primaryCss(s: SiteStyle): string {
   const p = s.primary;
@@ -406,31 +404,23 @@ function primaryCss(s: SiteStyle): string {
   const btnActive = shadeHex(p, 0.2);
   const btnActiveBorder = shadeHex(p, 0.25);
   const ink = contrastRatio(INK_LIGHT, p) >= 2.5 ? INK_LIGHT : INK_DARK;
-  return `:root{--bs-primary:${p};--bs-primary-rgb:${rgb};`
-    + `--bs-link-color:${p};--bs-link-color-rgb:${rgb};`
-    + `--bs-link-hover-color:${linkHover};--bs-link-hover-color-rgb:${rgbChannels(linkHover)};`
-    + `--bs-dark:${s.header};--bs-dark-rgb:${rgbChannels(s.header)};`
-    + `--bs-focus-ring-color:rgba(${rgb},.25);`
-    + `--bs-primary-text-emphasis:${shadeHex(p, 0.6)};`
-    + `--bs-primary-bg-subtle:${tintHex(p, 0.8)};`
-    + `--bs-primary-border-subtle:${tintHex(p, 0.6)};`
-    + `--pc-on-primary:${ink}}`
-    + `.btn-primary{--bs-btn-color:${ink};--bs-btn-bg:var(--bs-primary);--bs-btn-border-color:var(--bs-primary);`
-    + `--bs-btn-hover-color:${ink};--bs-btn-hover-bg:${btnHover};--bs-btn-hover-border-color:${btnHoverBorder};`
-    + `--bs-btn-focus-shadow-rgb:${rgb};`
-    + `--bs-btn-active-color:${ink};--bs-btn-active-bg:${btnActive};--bs-btn-active-border-color:${btnActiveBorder};`
-    + `--bs-btn-disabled-color:${ink};--bs-btn-disabled-bg:var(--bs-primary);--bs-btn-disabled-border-color:var(--bs-primary)}`;
+  return `:root{--pc-primary:${p};--pc-primary-rgb:${rgb};`
+    + `--pc-link:${p};--pc-link-hover:${linkHover};`
+    + `--pc-band:${s.header};`
+    + `--pc-focus-ring:rgba(${rgb},.25);`
+    + `--pc-primary-emphasis:${shadeHex(p, 0.6)};`
+    + `--pc-primary-subtle:${tintHex(p, 0.8)};`
+    + `--pc-primary-border-subtle:${tintHex(p, 0.6)};`
+    + `--pc-on-primary:${ink};--pc-paper:${s.background};--pc-ink:${s.text};`
+    + `--pc-btn-color:${ink};--pc-btn-bg:${p};--pc-btn-border:${p};`
+    + `--pc-btn-hover-bg:${btnHover};--pc-btn-hover-border:${btnHoverBorder};`
+    + `--pc-btn-active-bg:${btnActive};--pc-btn-active-border:${btnActiveBorder}}`;
 }
 
 function generateSiteCss(s: SiteStyle): string {
   let css = SITE_CSS;
-  const text = sameHex(s.text, '#222222') ? '#222' : s.text;
-  css = css.replace('color:#222', `color:${text}`);
   if (fontStack(s.bodyFont, s.customFonts) !== SYSTEM_STACK) {
     css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
-  }
-  if (!sameHex(s.background, '#ffffff')) {
-    css = css.replace('body{margin:0;', `body{background:${s.background};margin:0;`);
   }
   const extra: string[] = [];
   // Muted text (subtitle, intro, small labels) is the text color blended
@@ -441,21 +431,21 @@ function generateSiteCss(s: SiteStyle): string {
   if (!headerIsDefault || !textIsDefault) {
     const ink = headerInk(s.header, s.text);
     extra.push(`:root{--pc-on-header:${ink}}`);
-    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .text-white{color:var(--pc-on-header)!important}');
+    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline{color:var(--pc-on-header)!important}');
     extra.push(`.pc-hero .pc-subtitle,.pc-hero .pc-lede{color:${mixHex(ink, s.header, 0.3)}!important}`);
-    extra.push('.navbar-dark .navbar-brand,.navbar-dark .navbar-nav .nav-link{color:var(--pc-on-header)!important}');
+    extra.push('.pc-brand,.pc-nav-list .pc-nav-link{color:var(--pc-on-header)!important}');
     extra.push('.site-footer{color:var(--pc-on-header)}');
     if (inkIsDark(ink)) {
-      extra.push('.navbar-dark .navbar-toggler{border-color:var(--pc-on-header)}');
-      extra.push('.navbar-dark .navbar-toggler-icon{filter:invert(1)}');
+      extra.push('.pc-nav-toggler{border-color:var(--pc-on-header)}');
+      extra.push('.pc-nav-toggler-icon{filter:invert(1)}');
     }
   }
   if (s.headingFont !== 'system' || s.headingFont !== s.bodyFont) {
-    extra.push(`h1,h2,h3,.navbar-brand,.pc-headline{font-family:${fontStack(s.headingFont, s.customFonts)}}`);
+    extra.push(`h1,h2,h3,.pc-brand,.pc-headline{font-family:${fontStack(s.headingFont, s.customFonts)}}`);
   }
   if (s.radius !== 'soft') {
     const r = s.radius === 'square' ? '0' : '1rem';
-    extra.push(`:root{--bs-border-radius:${r};--bs-border-radius-sm:${r};--bs-border-radius-lg:${r};--bs-border-radius-xl:${r};--bs-border-radius-xxl:${r}}`);
+    extra.push(`:root{--pc-radius:${r}}`);
     extra.push(`.pc-placeholder{border-radius:${r}}`);
   }
   if (!meetsAa(s.text, '#ffffff')) extra.push('.pc-card{color:#222;background:#fff}');
@@ -464,9 +454,9 @@ function generateSiteCss(s: SiteStyle): string {
 }
 
 /**
- * Stylesheet layered over Bootstrap. The primary family is always emitted, even
- * for the default look, so the button, links, and focus ring always match the
- * primary instead of falling back to Bootstrap's blue.
+ * The generated site's whole stylesheet. The primary family is always
+ * emitted, even for the default look, so buttons, links, and focus rings
+ * always match the primary.
  */
 export function siteCss(style?: unknown): string {
   return generateSiteCss(resolveStyle(style));

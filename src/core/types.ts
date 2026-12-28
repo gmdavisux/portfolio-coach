@@ -7,7 +7,7 @@ export type PageType = 'home' | 'about' | 'caseStudy' | 'contact';
 export const PAGE_TYPES: readonly PageType[] = ['home', 'about', 'caseStudy', 'contact'];
 
 /**
- * Block width at desktop size, in Bootstrap grid columns: 1 to 12 (12 = full row, 6 = half,
+ * Block width at desktop size, in grid columns: 1 to 12 (12 = full row, 6 = half,
  * 4 = third, 8 = two thirds, 3 = quarter...). Always full width on phones.
  * Saved data from before this change may still hold "full" / "half" / "third"; see toCols().
  */
@@ -35,7 +35,7 @@ export interface Section {
   width?: Width;
   /** Optional. Missing means 2 (H2). 'none' hides the heading; its words stay, so picking a level brings it back. */
   headingLevel?: HeadingLevel;
-  /** Optional. Missing means "normal". "lead" is Bootstrap's larger lead text, "small" its small text. 'none' hides the body text; its words stay. */
+  /** Optional. Missing means "normal". "lead" is larger lead text, "small" is small text. 'none' hides the body text; its words stay. */
   bodyStyle?: BodyStyle;
   /** Optional. True starts a new row at this block even when it would fit beside the one before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;
@@ -269,7 +269,7 @@ export type CornerRadius = (typeof CORNER_RADII)[number];
  * to the old orange default by migration, so they render unchanged.
  */
 export interface SiteStyle {
-  /** Brand color for links, buttons, and labels. This is Bootstrap's primary color. */
+  /** Brand color for links, buttons, and labels: the primary color. */
   primary: string;
   /** Page background behind the copy. */
   background: string;

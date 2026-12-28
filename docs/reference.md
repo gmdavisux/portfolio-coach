@@ -60,9 +60,9 @@ GitHub publishing. Picking another file for an image replaces it in place.
 panel in Preview. **Heading level** is H2 (the default), H3 or H4, and
 is only offered when the block has a heading. The page headline is always the one H1, and a heading
 can only go one level deeper than the heading before it, so the first heading is always H2 (a stored
-level that would skip one is shown one level shallower). H3 and H4 use stock Bootstrap heading sizes
-(`h5`/`h6` with `fw-bold`), so they read as sub-headings under the H2. **Body text** is Normal,
-Lead (Bootstrap `.lead`, larger) or Small (Bootstrap `.small`). No custom CSS is added. The intro under
+level that would skip one is shown one level shallower). H3 and H4 use smaller heading sizes
+(`pc-h5`/`pc-h6`), so they read as sub-headings under the H2. **Body text** is Normal,
+Lead (larger) or Small. No custom CSS is added. The intro under
 the headline has its own style and has no picker. These are hand edits like the others: they save, show live,
 survive Revise with AI, stay on the same block when an earlier block is removed, and export with the same markup.
 
@@ -91,8 +91,8 @@ contact Google. System fonts and Georgia don't. If the text color is hard to rea
 page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Close the
 drawer with ×, Escape, or a click outside it.
 
-**Widths and rows.** Width is a number of Bootstrap grid columns, 1 to 12, at desktop size
-(`col-12 col-lg-N`; always full width on phones). The preview shows a 12-segment
+**Widths and rows.** Width is a number of grid columns, 1 to 12, at desktop size
+(`pc-w-N` in a 12-column CSS grid; always full width on phones). The preview shows a 12-segment
 bar on each block: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
 2/3, 3/4, 5/6, 11/12, or Full), and each segment is a hotspot. Hovering a segment previews
 that fill and shows a tooltip ("1/2 width", or "Full width" for 12); clicking it, or using
@@ -105,8 +105,8 @@ saved `newRow` flag is dropped: blocks wrap only when they do not fit.
 
 **Breaks.** A break is a hand edit on one text block or image that makes it start a new row, even
 when it would fit beside the block before. It is stored as `"breakBefore": true` on that section or
-image (only when on; removing it deletes the field). The built site uses the same stock Bootstrap
-rows as always (one `row` per row, no extra class, attribute, marker or CSS), so a break only
+image (only when on; removing it deletes the field). The built site uses the same grid
+rows as always (one `pc-row` per row, no extra class, attribute, marker or CSS), so a break only
 changes how blocks are grouped into rows. The intro under the headline and hero images are not part of the
 rows and cannot have one. A break on a block that already starts a row has no effect (the
 Preview marker says so). It is not in the AI prompt, so no fresh prompt is needed.
@@ -202,7 +202,7 @@ src/core/            pure, unit-tested logic (no DOM)
   markdown.ts        the limited Markdown allowed in section bodies (escaped, safe links only)
   remove.ts          removing an image or text block, and keeping it removed through a revise
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
-  site-css.ts        default theme for generated sites (on top of Bootstrap 5.3 from the CDN)
+  site-css.ts        Benchdog's own stylesheet for generated sites (Classic design, no framework)
   style.ts           Site style presets, contrast check, and the generated stylesheet
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
@@ -213,7 +213,7 @@ scripts/             build-example.ts, smoke.ts (headless Chrome via playwright-
 examples/pocket-loop worked example, including the generated site
 ```
 
-Generated sites follow the Bootstrap structure of usersimple.com (fixed dark navbar, dark hero
+Generated sites follow the structure of usersimple.com (fixed dark navbar, dark hero
 band with a key-facts strip, case-study sections), but every page is a real file instead of
 being rendered at run time from `?page=`. That gives each page its own address, title, and
 link preview, and search engines can see it.

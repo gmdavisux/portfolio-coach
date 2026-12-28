@@ -1,65 +1,123 @@
-// Theme for generated sites. Kept small; Bootstrap 5.3 does the heavy lifting.
-// The colors come from style.ts, which sets --bs-primary (the site's primary color)
-// and --bs-dark (the header band) on :root. This file holds no color of its own
-// except the image outline.
+// Theme for generated sites: Benchdog's own CSS, no framework. Classic look,
+// extracted from the previous framework-based rendering with the same measures:
+// wide 1140px, text 960px, 1.5rem gutters, 2rem row gap. Colors come from
+// style.ts as --pc-* variables on :root.
 import { WIDTH_BAR_CSS } from './width-bar.ts';
-export const SITE_CSS = `:root{--pc-image-outline:rgb(240,239,234)}
-/* Sticky footer: the page is a full-height column, main takes the spare
-   room, and the footer sits at the bottom of the screen on short pages.
-   Longer content pushes it below the fold as usual. In the preview the
-   iframe is the viewport, so the footer pins to the preview bottom. */
-body{margin:0;box-sizing:border-box;padding-top:56px;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#222;line-height:1.65}
+export const SITE_CSS = `:root{--pc-image-outline:rgb(240,239,234);--pc-radius:.375rem;--pc-border:#dee2e6}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;padding-top:56px;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:1rem;font-weight:400;color:var(--pc-ink);line-height:1.65;background:var(--pc-paper);-webkit-text-size-adjust:100%}
 main{flex:1 0 auto}
-.header{background:var(--bs-dark)}
-.navbar-brand{font-weight:600;letter-spacing:.02em}
-/* Brand: owner name, then studio name in a quieter shade of the header ink.
-   Long names wrap inside the brand instead of pushing the menu toggle off
-   the bar; each name may wrap anywhere rather than overflow. */
-.pc-brand{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.45rem;min-width:0;max-width:calc(100% - 3.5rem)}
+h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}
+p{margin-top:0;margin-bottom:1rem}
+ul{margin-top:0;margin-bottom:1rem;padding-left:2rem}
+a{color:var(--pc-link);text-decoration:underline}
+a:hover{color:var(--pc-link-hover)}
+strong{font-weight:bolder}
+img{vertical-align:middle}
+button{font-family:inherit;font-size:inherit;line-height:inherit}
+::selection{background:rgba(var(--pc-primary-rgb),.25)}
+:focus-visible{outline:2px solid var(--pc-focus-ring);outline-offset:2px}
+.pc-container,.pc-container-fluid{width:100%;padding-right:.75rem;padding-left:.75rem;margin-right:auto;margin-left:auto}
+@media (min-width:576px){.pc-container{max-width:540px}}
+@media (min-width:768px){.pc-container{max-width:720px}}
+@media (min-width:992px){.pc-container{max-width:960px}}
+@media (min-width:1200px){.pc-container{max-width:1140px}}
+.pc-content{max-width:960px;margin:0 auto}
+.pc-pager{max-width:960px;margin:3rem auto;display:flex;justify-content:space-between;gap:1rem}
+.header{background:var(--pc-band)}
+.pc-fixed-top{position:fixed;top:0;right:0;left:0;z-index:1030}
+.pc-navbar{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:.5rem 0}
+.pc-navbar-inner{display:flex;flex-wrap:inherit;align-items:center;justify-content:space-between}
+.pc-brand{font-weight:600;letter-spacing:.02em;font-size:1.25rem;color:#fff;text-decoration:none;padding:.3125rem 0;margin-right:1rem;white-space:nowrap}
+.pc-brand:hover,.pc-brand:focus{color:#fff}
+.pc-brand{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.45rem;min-width:0;max-width:calc(100% - 3.5rem);white-space:normal}
 .pc-brand-owner,.pc-brand-studio{overflow-wrap:anywhere}
 .pc-brand-studio{color:inherit;opacity:.68;font-size:.86em;font-weight:500;letter-spacing:0}
-.pc-hero{background:var(--bs-dark)!important}
+.pc-nav-toggler{padding:.25rem .75rem;font-size:1.25rem;line-height:1;color:rgba(255,255,255,.55);background:transparent;border:1px solid rgba(255,255,255,.1);border-radius:.375rem;cursor:pointer}
+.pc-nav-toggler-icon{display:inline-block;width:1.5em;height:1.5em;vertical-align:middle;background-image:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba(255,255,255,0.55)' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");background-repeat:no-repeat;background-position:center;background-size:100%}
+.pc-nav-collapse{flex-basis:100%;flex-grow:1;align-items:center;display:none}
+.pc-nav-collapse.pc-open{display:block}
+.pc-nav-list{display:flex;flex-direction:column;padding-left:0;margin-bottom:0;list-style:none}
+.pc-nav-link{display:block;padding:.5rem 0;color:rgba(255,255,255,.55);text-decoration:none}
+.pc-nav-link:hover,.pc-nav-link:focus{color:rgba(255,255,255,.75)}
+.pc-nav-link.active{color:#fff}
+@media (min-width:768px){.pc-nav-toggler{display:none}.pc-nav-collapse{display:flex!important;flex-basis:auto}.pc-nav-list{flex-direction:row;margin-left:auto}.pc-nav-link{padding-right:.5rem;padding-left:.5rem}}
+.pc-dropdown{position:relative}
+.pc-dropdown-toggle::after{display:inline-block;margin-left:.255em;vertical-align:.255em;content:"";border-top:.3em solid;border-right:.3em solid transparent;border-bottom:0;border-left:.3em solid transparent}
+.pc-dropdown-menu{position:absolute;top:100%;left:0;z-index:1000;display:none;min-width:10rem;padding:.5rem 0;margin:0;font-size:1rem;color:#212529;text-align:left;list-style:none;background:#fff;border:1px solid rgba(0,0,0,.15);border-radius:.375rem;box-shadow:0 .5rem 1rem rgba(0,0,0,.15)}
+.pc-dropdown-menu.pc-open{display:block}
+.pc-dropdown-item{display:block;width:100%;padding:.25rem 1rem;font-weight:400;color:#212529;text-decoration:none;white-space:nowrap;background:transparent;border:0}
+.pc-dropdown-item:hover,.pc-dropdown-item:focus{color:#1e2125;background:#e9ecef}
+.pc-dropdown-item.active{color:#fff;background:var(--pc-primary)}
+.pc-hero{background:var(--pc-band);color:#fff;padding:3rem 0}
+.pc-hero-row{padding:1rem 0}
+@media (min-width:992px){.pc-hero-text{width:calc(75% - 6px)}}
 .pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
-.pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
+.pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1;font-weight:700;margin-bottom:.5rem}
+.pc-display-home{font-size:clamp(1.425rem,1.425rem + 2.1vw,3rem)}
+.pc-display-page{font-size:clamp(1.375rem,1.375rem + 1.5vw,2.5rem)}
+.pc-lede{font-size:1.25rem;margin-bottom:.5rem}
 .pc-lede p{margin-bottom:.5rem}
 .pc-muted{color:#6f6f6f}
 .pc-head{padding-top:2.5rem}
-.pc-subtitle{font-size:1.15rem;font-weight:500}
-/* Two measures: wide 1140px for header, hero, work, and footer; text 960px
-   for content and pager. Bootstrap containers grow wider at 1400px and up,
-   so cap the wide ones back to the 1140px step. Content and pager containers
-   keep their own narrower cap. */
-@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}
-.pc-content{max-width:960px;margin:0 auto}
-.pc-row{margin:2rem 0}
-.pc-row+.pc-row{margin-top:2rem}
+.pc-subtitle{font-size:1.15rem;font-weight:500;margin-bottom:1rem}
+.pc-page-pad{padding-top:3rem;padding-bottom:3rem}
+.pc-h5{font-size:1.25rem;font-weight:700}
+.pc-h6{font-size:1rem;font-weight:700}
+.pc-uppercase{text-transform:uppercase}
+.pc-lead{font-size:1.25rem;font-weight:300}
+.pc-small{font-size:.875em}
+.pc-mb-1{margin-bottom:.25rem}
+.pc-list-unstyled{padding-left:0;list-style:none}
+/* Grid rows. The 0.75rem side padding plus 1.5rem column gap reproduces the
+   old flex-column content boxes exactly: a span-N block's content width is
+   unchanged at every width, so Classic measures do not drift. */
+.pc-row{display:grid;grid-template-columns:repeat(12,1fr);column-gap:1.5rem;padding:1.5rem .75rem 0;margin:2rem 0}
+.pc-col{grid-column:span 12;min-width:0}
+@media (min-width:992px){.pc-w-1{grid-column:span 1}.pc-w-2{grid-column:span 2}.pc-w-3{grid-column:span 3}.pc-w-4{grid-column:span 4}.pc-w-5{grid-column:span 5}.pc-w-6{grid-column:span 6}.pc-w-7{grid-column:span 7}.pc-w-8{grid-column:span 8}.pc-w-9{grid-column:span 9}.pc-w-10{grid-column:span 10}.pc-w-11{grid-column:span 11}.pc-w-12{grid-column:span 12}}
 .pc-section{margin:3rem auto}
 .pc-block .pc-figure{margin:0}
 .pc-text h2{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:1rem}
 .pc-section h2{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:1rem}
-.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}
-.pc-body a:not(.btn):hover,.pc-content a:not(.btn):hover{color:var(--bs-link-hover-color)}
+.pc-body a:not(.pc-btn),.pc-content a:not(.pc-btn){color:var(--pc-link)}
+.pc-body a:not(.pc-btn):hover,.pc-content a:not(.pc-btn):hover{color:var(--pc-link-hover)}
 .pc-figure{margin:1.5rem 0}
+.pc-img{max-width:100%;height:auto;border-radius:var(--pc-radius)}
 .pc-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:.5rem;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
-.pc-placeholder-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--bs-primary)}
-.pc-card{color:inherit;transition:transform .15s ease,box-shadow .15s ease}
+.pc-placeholder-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--pc-primary)}
+.pc-cards{display:grid;grid-template-columns:1fr;gap:1.5rem;margin:0 -.75rem;padding:0 .75rem}
+@media (min-width:768px){.pc-cards{grid-template-columns:repeat(2,1fr)}}
+@media (min-width:992px){.pc-cards{grid-template-columns:repeat(3,1fr)}}
+@supports (grid-template-columns:1fr){.pc-section{container-type:inline-size}@container (min-width:660px){.pc-cards{grid-template-columns:repeat(2,1fr)}}@container (min-width:900px){.pc-cards{grid-template-columns:repeat(3,1fr)}}}
+.pc-card{display:flex;flex-direction:column;height:100%;color:inherit;text-decoration:none;background:#fff;border:1px solid rgba(0,0,0,.175);border-radius:var(--pc-radius);overflow:hidden;transition:transform .15s ease,box-shadow .15s ease}
 .pc-card:hover{transform:translateY(-3px);box-shadow:0 .5rem 1.25rem rgba(0,0,0,.12)}
-.pc-card img{aspect-ratio:1/1;object-fit:cover}
+.pc-card-img{width:100%;aspect-ratio:1/1;object-fit:cover}
 .pc-card-ph{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:#e9ecef;color:#6c757d;font-weight:600}
+.pc-card-body{flex:1 1 auto;padding:1rem}
+.pc-card-title{font-size:1.25rem;margin-bottom:.5rem}
+.pc-card-text{margin-bottom:1rem}
 .pc-caption{margin-top:.5rem;font-size:.9rem;opacity:.75}
 .pc-img-outline{border:1px solid var(--pc-image-outline)}
-.pc-crop{position:relative;display:block;overflow:hidden}
+.pc-crop{position:relative;display:block;overflow:hidden;border-radius:var(--pc-radius)}
 .pc-crop img{position:absolute;height:auto;max-width:none}
-.pc-pager{max-width:960px;margin:3rem auto}
-.site-footer{margin-top:auto;background:var(--bs-dark);color:#adb5bd}
+.pc-btn{display:inline-block;padding:.375rem .75rem;font-size:1rem;font-weight:400;line-height:1.5;color:#212529;text-align:center;text-decoration:none;vertical-align:middle;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:var(--pc-radius);transition:color .15s ease,background-color .15s ease,border-color .15s ease,box-shadow .15s ease}
+.pc-btn-lg{padding:.5rem 1rem;font-size:1.25rem;border-radius:.5rem}
+.pc-btn-primary{color:var(--pc-btn-color);background:var(--pc-btn-bg);border-color:var(--pc-btn-border)}
+.pc-btn-primary:hover{color:var(--pc-btn-color);background:var(--pc-btn-hover-bg);border-color:var(--pc-btn-hover-border)}
+.pc-btn-primary:active{color:var(--pc-btn-color);background:var(--pc-btn-active-bg);border-color:var(--pc-btn-active-border)}
+.pc-btn-outline{color:#6c757d;border-color:#6c757d}
+.pc-btn-outline:hover{color:#fff;background:#6c757d;border-color:#6c757d}
+.pc-btn:focus-visible{outline:0;box-shadow:0 0 0 .25rem rgba(var(--pc-primary-rgb),.25)}
+.site-footer{margin-top:auto;background:var(--pc-band);color:#adb5bd;padding:1.5rem 0}
+.pc-footer-inner{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;font-size:.875em}
 @media print{.header,.site-footer,.pc-pager{display:none}body{display:block;min-height:0;padding-top:0}}
 `;
 
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}
-[data-pc-field]:hover{outline:2px dashed rgba(var(--bs-primary-rgb),.45);outline-offset:3px}
-[data-pc-field]:focus{outline:2px solid var(--bs-primary);outline-offset:3px}
+[data-pc-field]:hover{outline:2px dashed rgba(var(--pc-primary-rgb),.45);outline-offset:3px}
+[data-pc-field]:focus{outline:2px solid var(--pc-primary);outline-offset:3px}
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
 .pc-format-bar{position:fixed;z-index:70;display:flex;align-items:center;gap:2px;background:#212529;color:#fff;border-radius:8px;padding:3px;box-shadow:0 8px 24px rgba(0,0,0,.28);font:14px system-ui}
 .pc-format-bar[hidden]{display:none}
@@ -79,11 +137,11 @@ const EDIT_PREVIEW_CSS = `
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
 [data-pc-figure]{cursor:pointer;border-radius:6px}
 [data-pc-figure]{position:relative}
-[data-pc-figure]:hover{outline:2px dotted rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
-.pc-crop-btn{position:absolute;top:.5rem;right:.5rem;z-index:5;display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;padding:0;border:1px solid var(--bs-border-color);border-radius:.375rem;background:var(--bs-body-bg);color:var(--bs-body-color);opacity:0;pointer-events:none;cursor:pointer}
+[data-pc-figure]:hover{outline:2px dotted rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
+.pc-crop-btn{position:absolute;top:.5rem;right:.5rem;z-index:5;display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;padding:0;border:1px solid var(--pc-border);border-radius:.375rem;background:var(--pc-paper);color:var(--pc-ink);opacity:0;pointer-events:none;cursor:pointer}
 .pc-crop-btn .pc-icon{width:1rem;height:1rem}
 [data-pc-figure]:hover .pc-crop-btn,[data-pc-figure]:focus-within .pc-crop-btn{opacity:1;pointer-events:auto}
-.pc-crop-btn:hover,.pc-crop-btn:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:none}
+.pc-crop-btn:hover,.pc-crop-btn:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:none}
 .pc-cropper{position:absolute;inset:0;z-index:20;background:#000}
 .pc-cropper img{width:100%;height:100%;display:block;object-fit:fill;opacity:.45}
 .pc-crop-rect{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move;touch-action:none}
@@ -92,12 +150,12 @@ const EDIT_PREVIEW_CSS = `
 .pc-crop-bar{position:absolute;left:50%;bottom:.5rem;transform:translateX(-50%);z-index:21;display:flex;gap:.4rem}
 .pc-crop-bar button{padding:.3rem .8rem;border:1px solid #333;border-radius:.375rem;background:#fff;color:#111;font:inherit;font-size:.85rem;cursor:pointer}
 .pc-crop-bar button.pc-crop-done{background:#c2410c;border-color:#c2410c;color:#fff}
-[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--bs-primary-rgb),.55);outline-offset:3px}
-.pc-block:hover>.pc-text{outline:2px dotted rgba(var(--bs-primary-rgb),.45);outline-offset:6px;border-radius:4px}
+[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
+.pc-block:hover>.pc-text{outline:2px dotted rgba(var(--pc-primary-rgb),.45);outline-offset:6px;border-radius:4px}
 .pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
 .pc-block.pc-panel-target [data-pc-figure],[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
 .pc-block{position:relative}
-.pc-block:focus{outline:2px solid rgba(var(--bs-primary-rgb),.2);outline-offset:6px}
+.pc-block:focus{outline:2px solid rgba(var(--pc-primary-rgb),.2);outline-offset:6px}
 /* Block controls sit above the block, never in the flow: a horizontal strip with the
    Options and break icon buttons and the width slider, left-aligned to the block. It is
    absolutely positioned, so it adds no height to the page. While hidden, the strip
@@ -111,24 +169,24 @@ const EDIT_PREVIEW_CSS = `
 .pc-block:hover,.pc-block:focus-within{z-index:7}
 .pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1;pointer-events:auto}
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}
-.pc-wctl button:focus-visible{outline:2px solid var(--bs-primary)}
-.pc-wctl button[aria-pressed=true]{background:var(--bs-primary);color:var(--pc-on-primary)}
+.pc-wctl button:focus-visible{outline:2px solid var(--pc-primary)}
+.pc-wctl button[aria-pressed=true]{background:var(--pc-primary);color:var(--pc-on-primary)}
 /* Drag handle on the block's left edge and a resize grip on its right edge.
    Both are edit chrome: hidden at rest, shown while the block is hovered or
    holds focus, and faintly visible on touch screens where there is no hover.
    Pointer events do the dragging, so mouse, touch and pen share one path. */
 .pc-drag{position:absolute;left:-14px;top:0;z-index:7;width:22px;height:34px;padding:0;border:1px solid #ced4da;border-radius:6px;background:#fff;color:#868e96;font:15px/1 system-ui;cursor:grab;opacity:0;pointer-events:none;touch-action:none}
 .pc-block:hover>.pc-drag,.pc-block:focus-within>.pc-drag{opacity:1;pointer-events:auto}
-.pc-drag:hover,.pc-drag:focus-visible{color:var(--bs-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:1px}
+.pc-drag:hover,.pc-drag:focus-visible{color:var(--pc-primary);border-color:var(--pc-primary);outline:2px solid var(--pc-primary);outline-offset:1px}
 .pc-drag:active{cursor:grabbing}
 .pc-resize{position:absolute;right:-7px;top:0;bottom:0;z-index:7;width:14px;cursor:ew-resize;opacity:0;touch-action:none}
-.pc-resize::after{content:"";position:absolute;right:6px;top:0;bottom:0;border-right:3px solid var(--bs-primary);border-radius:2px}
+.pc-resize::after{content:"";position:absolute;right:6px;top:0;bottom:0;border-right:3px solid var(--pc-primary);border-radius:2px}
 .pc-block:hover>.pc-resize,.pc-block:focus-within>.pc-resize{opacity:.55}
 .pc-resize:hover{opacity:1}
 @media (hover:none){.pc-drag{opacity:.85;pointer-events:auto}.pc-resize{width:22px;right:-11px;opacity:.35}}
 .pc-dragging{opacity:.35}
-.pc-ghost{position:fixed;z-index:60;pointer-events:none;opacity:.85;background:#fff;border:2px solid var(--bs-primary);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden}
-.pc-drop-line{position:fixed;z-index:59;pointer-events:none;background:var(--bs-primary);border-radius:2px;box-shadow:0 0 0 1px #fff}
+.pc-ghost{position:fixed;z-index:60;pointer-events:none;opacity:.85;background:#fff;border:2px solid var(--pc-primary);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden}
+.pc-drop-line{position:fixed;z-index:59;pointer-events:none;background:var(--pc-primary);border-radius:2px;box-shadow:0 0 0 1px #fff}
 .pc-width-readout{position:fixed;z-index:61;pointer-events:none;background:#212529;color:#fff;border-radius:6px;padding:.2rem .55rem;font:600 13px system-ui;transform:translate(-50%,-140%)}
 body.pc-drag-active{cursor:grabbing;user-select:none}
 body.pc-resize-active{cursor:ew-resize;user-select:none}
@@ -139,11 +197,11 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    dotted line across the gap and a small icon button to remove the break. The hit
    area is the full gap band, shared with the insert zone. */
 .pc-break{position:absolute;left:0;right:0;top:-2rem;height:2rem;opacity:0;pointer-events:none;z-index:8}
-.pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--bs-primary)}
+.pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--pc-primary)}
 .pc-rowwrap:hover .pc-break,.pc-rowwrap:focus-within .pc-break{opacity:1}
-.pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
+.pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--pc-primary);background:#fff;color:var(--pc-primary-emphasis);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
 .pc-rowwrap:hover .pc-break button,.pc-rowwrap:focus-within .pc-break button{pointer-events:auto}
-.pc-break button:hover,.pc-break button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-break button:hover,.pc-break button:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:2px solid var(--pc-primary);outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
@@ -161,7 +219,7 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-fieldwrap{position:relative}
 .pc-field-remove{position:absolute;top:0;right:0;z-index:5;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:4px;padding:0 .35rem;font:14px/1.4 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-fieldwrap:hover .pc-field-remove,.pc-fieldwrap:focus-within .pc-field-remove{opacity:1;pointer-events:auto}
-.pc-field-remove:hover,.pc-field-remove:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-field-remove:hover,.pc-field-remove:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);border-color:var(--pc-primary);outline:2px solid var(--pc-primary);outline-offset:2px}
 /* A block with both its heading and its body removed: still a block in the preview,
    with a note, so the person can click it and add one back. Never in the built site. */
 .pc-empty-block{padding:1rem;border:2px dashed #ced4da;border-radius:6px;color:#868e96;font:14px system-ui;text-align:center}
@@ -175,24 +233,24 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-rowwrap .pc-row{margin:0}
 .pc-insert{position:absolute;left:0;right:0;top:-2rem;height:2rem;border-radius:6px}
 .pc-insert-end{top:auto;bottom:-2rem}
-.pc-insert:hover,.pc-insert:focus-within{outline:2px dotted var(--bs-primary);outline-offset:3px}
+.pc-insert:hover,.pc-insert:focus-within{outline:2px dotted var(--pc-primary);outline-offset:3px}
 .pc-insert-empty{position:relative;min-height:5rem}
 .pc-insert-empty .pc-insert{top:0;bottom:0;height:auto;outline:2px dotted #ced4da;outline-offset:3px}
-.pc-insert-empty .pc-insert:hover,.pc-insert-empty .pc-insert:focus-within{outline:2px dotted var(--bs-primary);outline-offset:3px}
+.pc-insert-empty .pc-insert:hover,.pc-insert-empty .pc-insert:focus-within{outline:2px dotted var(--pc-primary);outline-offset:3px}
 .pc-insert-btn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-insert:hover .pc-insert-btn,.pc-insert:focus-within .pc-insert-btn,.pc-insert-open .pc-insert-btn{opacity:1;pointer-events:auto}
-.pc-insert-btn:hover,.pc-insert-btn:focus-visible{border-color:var(--bs-primary);color:var(--bs-primary-text-emphasis);outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-insert-btn:hover,.pc-insert-btn:focus-visible{border-color:var(--pc-primary);color:var(--pc-primary-emphasis);outline:2px solid var(--pc-primary);outline-offset:2px}
 .pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;background:#fff;border:1px solid #ced4da;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);padding:2px;z-index:10}
 .pc-insert-open .pc-insert-menu{display:block}
 .pc-insert-menu button{display:block;width:100%;border:0;background:transparent;color:#343a40;padding:.4rem .6rem;border-radius:4px;font:13px system-ui;text-align:left;cursor:pointer}
-.pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);outline:none}
+.pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:none}
 /* Un-edit button over a hand-edited field: absolute overlay, hover/focus only,
    so revealing it shifts nothing. The anchor wraps only edited fields. */
 .pc-release-anchor{position:relative;display:block}
 .pc-release-inline{display:inline-block}
 .pc-release{position:absolute;top:-.55rem;right:-.55rem;z-index:6;width:1.45rem;height:1.45rem;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:999px;padding:0 0 2px;font:15px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-release-anchor:hover .pc-release,.pc-release-anchor:focus-within .pc-release{opacity:1;pointer-events:auto}
-.pc-release:hover,.pc-release:focus-visible{background:var(--bs-primary);color:var(--pc-on-primary);border-color:var(--bs-primary);outline:2px solid var(--bs-primary);outline-offset:2px;opacity:1;pointer-events:auto}
+.pc-release:hover,.pc-release:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);border-color:var(--pc-primary);outline:2px solid var(--pc-primary);outline-offset:2px;opacity:1;pointer-events:auto}
 .pc-fieldwrap .pc-release{right:1.9rem;top:-.2rem}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

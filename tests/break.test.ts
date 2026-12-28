@@ -36,13 +36,13 @@ describe('break: layout and markup', () => {
     expect(rows(c)).toContainEqual(['isketches']);
     expect(rows(c)).toContainEqual(['icad-render']);
   });
-  it('exports plain stock Bootstrap rows with no marker, class, attribute or CSS for the break', () => {
+  it('exports plain grid rows with no marker, class, attribute or CSS for the break', () => {
     const c = add(base(), { kind: 'text', sectionIndex: 2 });
     const out = exported(c);
     expect(out).not.toMatch(/break|data-pc-|contenteditable|pc-break/i);
-    expect(out.match(/<div class="row g-4 pc-row">/g)).toHaveLength(9); // 8 rows before, one more now
-    expect(exported(base()).match(/<div class="row g-4 pc-row">/g)).toHaveLength(8);
-    expect(out).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?The problem[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?Approach/);
+    expect(out.match(/<div class="pc-row">/g)).toHaveLength(9); // 8 rows before, one more now
+    expect(exported(base()).match(/<div class="pc-row">/g)).toHaveLength(8);
+    expect(out).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?The problem[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?Approach/);
     const css = buildSite(project).files.find((f) => f.path === 'assets/site.css')!.content as string;
     expect(css).not.toMatch(/break/i);
   });
@@ -53,7 +53,7 @@ describe('break: layout and markup', () => {
     for (const im of cs.content.images) im.optional = false; // placeholders show in Preview only
     const zipHtml = buildSite(p).files.find((f) => f.path === 'work/pocket-loop/index.html')!.content as string;
     const prev = renderPage(p, cs.content, {}, { editable: true });
-    const shape = (h: string) => [...h.matchAll(/<div class="row g-4 pc-row">|class="(col-12 col-lg-\d+ pc-block pc-w-\d+)"/g)].map((m) => m[1] ?? 'ROW');
+    const shape = (h: string) => [...h.matchAll(/<div class="pc-row">|class="(pc-col pc-w-\d+ pc-block)"/g)].map((m) => m[1] ?? 'ROW');
     expect(shape(zipHtml)).toEqual(shape(prev));
     expect(shape(zipHtml).filter((x) => x === 'ROW')).toHaveLength(9);
     expect(zipHtml).not.toMatch(/pc-break|data-pc-/);
@@ -95,7 +95,7 @@ describe('break: layout and markup', () => {
   it('ignores a break on a block hidden because it is an optional image with no file', () => {
     const c = add(base(), { kind: 'image', imageIndex: 3 }); // cad-render is optional and has no file
     expect(rows(c)).toContainEqual(['icad-render']);
-    expect(exported(c).match(/<div class="row g-4 pc-row">/g)).toHaveLength(8); // hidden, so no extra row
+    expect(exported(c).match(/<div class="pc-row">/g)).toHaveLength(8); // hidden, so no extra row
   });
 });
 

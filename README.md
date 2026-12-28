@@ -79,9 +79,9 @@ What leaves your browser depends on the draft mode:
 
 Publishing sends your finished site to GitHub, using a token you create and
 scope to one repository. The token is sent only to `api.github.com`, and is
-stored in your browser only if you tick Remember. Published pages load
-Bootstrap from a CDN, and fonts from Google if you choose a Google font, so
-visitors' browsers contact those services.
+stored in your browser only if you tick Remember. Published pages are
+self-contained; they load fonts from Google only if you choose a Google font,
+so visitors' browsers contact Google only then.
 
 Clearing site data loses your project, so download the project file, or
 export as editable, for a backup you control.

@@ -144,7 +144,7 @@ describe('site-word overrides', () => {
     delete homeOf(p).content;
     p.settings.siteName = 'Reyes Studio';
     const built = text(buildSite(p).files, 'index.html');
-    expect(built).toContain('<h1 class="display-5 fw-bold">Reyes Studio</h1>');
+    expect(built).toContain('<h1 class="pc-display-home">Reyes Studio</h1>');
     expect(built).not.toContain('data-pc-');
   });
 });

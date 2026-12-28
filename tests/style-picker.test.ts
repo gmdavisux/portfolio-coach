@@ -20,16 +20,16 @@ const preview = (p: PortfolioPageV1) => renderPage(project, p, {}, { inlineCss: 
 // Section 1 "The problem" is the first heading block; sections 2 to 5 follow it.
 
 describe('heading level and body style', () => {
-  it('renders stock Bootstrap markup, and the page headline stays the only H1', () => {
+  it('renders Benchdog markup, and the page headline stays the only H1', () => {
     let c = setHeadingLevel(setBodyStyle(base(), 1, 'lead').page, 2, 3).page;
     c = setBodyStyle(setHeadingLevel(c, 3, 3).page, 4, 'small').page;
     c = setHeadingLevel(c, 4, 4).page; // allowed: the block before it is H3
     const out = exported(c);
     expect(out).toContain('<h2>The problem</h2>');
-    expect(out).toContain('<h3 class="h5 fw-bold">Approach</h3>');
-    expect(out).toContain('<h4 class="h6 fw-bold">Made to be molded</h4>');
-    expect(out).toContain('<div class="pc-body lead">');
-    expect(out).toContain('<div class="pc-body small">');
+    expect(out).toContain('<h3 class="pc-h5">Approach</h3>');
+    expect(out).toContain('<h4 class="pc-h6">Made to be molded</h4>');
+    expect(out).toContain('<div class="pc-body pc-lead">');
+    expect(out).toContain('<div class="pc-body pc-small">');
     expect(out).toContain('<div class="pc-body">');
     expect(out.match(/<h1[ >]/g)).toHaveLength(1);
   });
@@ -37,10 +37,10 @@ describe('heading level and body style', () => {
   it('has the same markup in the preview plus editing hooks only, and nothing editable in the export', () => {
     const c = setBodyStyle(setHeadingLevel(base(), 2, 3).page, 2, 'lead').page;
     const strip = (h: string) => h.replace(/ (data-pc-[a-z-]+="[^"]*"|data-placeholder="[^"]*"|tabindex="0")/g, '');
-    expect(preview(c)).toContain('<h3 class="h5 fw-bold" data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading">Approach</h3>');
-    expect(preview(c)).toContain('<div class="pc-body lead" data-pc-field="body" data-pc-section="2" data-placeholder="Write your text here">');
+    expect(preview(c)).toContain('<h3 class="pc-h5" data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading">Approach</h3>');
+    expect(preview(c)).toContain('<div class="pc-body pc-lead" data-pc-field="body" data-pc-section="2" data-placeholder="Write your text here">');
     expect(exported(c)).not.toMatch(/data-pc-|contenteditable/);
-    expect(strip(preview(c))).toContain('<h3 class="h5 fw-bold">Approach</h3>');
+    expect(strip(preview(c))).toContain('<h3 class="pc-h5">Approach</h3>');
   });
 
   it('adds no site CSS: the defaults keep their old markup', () => {
@@ -59,7 +59,7 @@ describe('heading level and body style', () => {
     stored.sections[1].headingLevel = 4;
     stored.sections[2].headingLevel = 4;
     expect(headingLevels(stored.sections)).toEqual([null, 2, 3, 2, 2, 2]);
-    expect(exported(stored)).toContain('<h3 class="h5 fw-bold">Approach</h3>');
+    expect(exported(stored)).toContain('<h3 class="pc-h5">Approach</h3>');
     expect(exported(stored)).not.toContain('<h4');
   });
 
@@ -166,7 +166,7 @@ describe('style as a hand edit', () => {
     expect(m.page.sections[3].bodyStyle).toBe('lead');
     expect(m.page.metaDescription).toBe('AI description.');
     expect(m.conflicts.map((x) => x.path).sort()).toEqual(['sections.2.headingLevel', 'sections.4.bodyStyle']);
-    expect(exported(m.page)).toContain('<h3 class="h5 fw-bold">Approach</h3>');
+    expect(exported(m.page)).toContain('<h3 class="pc-h5">Approach</h3>');
   });
 
   it('puts a hand-set default back over an AI style (set to H2 or Normal on purpose)', () => {
@@ -191,7 +191,7 @@ describe('style as a hand edit', () => {
     const m = mergeRevision(res.page, ai, mapped);
     expect(m.page.sections[2].headingLevel).toBe(3);
     expect(m.page.sections[3].bodyStyle).toBe('small');
-    expect(exported(m.page)).toContain('<h3 class="h5 fw-bold">Approach</h3>');
+    expect(exported(m.page)).toContain('<h3 class="pc-h5">Approach</h3>');
     expect(exported(m.page)).not.toContain('Prototyping');
   });
 

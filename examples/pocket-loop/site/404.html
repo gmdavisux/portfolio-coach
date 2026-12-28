@@ -8,18 +8,17 @@
   <meta property="og:title" content="Page not found | Reyes Product Studio">
   <meta property="og:description" content="Page not found">
   <meta property="og:type" content="website">
-  <meta name="generator" content="Portfolio Coach v0">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <meta name="generator" content="Benchdog Works v0.9">
   <link href="https://example.github.io/assets/site.css" rel="stylesheet">
 </head>
 <body>
-  <header class="container-fluid fixed-top header">
-    <nav class="navbar navbar-dark navbar-expand-md">
-      <div class="container">
-        <a class="navbar-brand" href="./">Dana Reyes</a>
-        <button class="navbar-toggler collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
-        <div class="collapse navbar-collapse" id="siteNav">
-          <ul class="navbar-nav ms-auto">
+  <header class="pc-container-fluid pc-fixed-top header">
+    <nav class="pc-navbar">
+      <div class="pc-container pc-navbar-inner">
+        <a class="pc-brand" href="./"><span class="pc-brand-owner">Dana Reyes</span><span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span>Reyes Product Studio</span></span></a>
+        <button class="pc-nav-toggler" type="button" data-nav-toggle aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="pc-nav-toggler-icon"></span></button>
+        <div class="pc-nav-collapse" id="siteNav">
+          <ul class="pc-nav-list">
             
           </ul>
         </div>
@@ -27,16 +26,16 @@
     </nav>
   </header>
   <main id="content">
-    <div class="container py-5 pc-content"><h1>Page not found</h1><p>That page does not exist. <a href="https://example.github.io/">Go to the home page</a>.</p></div>
+    <div class="pc-container pc-page-pad pc-content"><h1>Page not found</h1><p>That page does not exist. <a href="https://example.github.io/">Go to the home page</a>.</p></div>
 
   </main>
-  <footer class="site-footer py-4 mt-5">
-    <div class="container d-flex flex-wrap justify-content-between gap-2 small">
-      <span>&copy; Dana Reyes</span>
-      <span>Built with Portfolio Coach</span>
+  <footer class="site-footer">
+    <div class="pc-container pc-footer-inner">
+      <span>&copy; 2026 Dana Reyes</span>
+      <span>Built with Benchdog Works</span>
     </div>
   </footer>
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+  <script>(function(){var t=document.querySelector('[data-nav-toggle]'),n=document.getElementById('siteNav');if(t&&n)t.addEventListener('click',function(){var open=n.classList.toggle('pc-open');t.setAttribute('aria-expanded',open?'true':'false');});document.querySelectorAll('[data-nav-dropdown]').forEach(function(btn){var menu=btn.parentElement.querySelector('.pc-dropdown-menu');if(!menu)return;function close(focus){menu.classList.remove('pc-open');btn.setAttribute('aria-expanded','false');if(focus)btn.focus();}btn.addEventListener('click',function(e){e.preventDefault();var open=menu.classList.toggle('pc-open');btn.setAttribute('aria-expanded',open?'true':'false');});document.addEventListener('click',function(e){if(!btn.parentElement.contains(e.target))close(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menu.classList.contains('pc-open'))close(true);});menu.addEventListener('click',function(e){if(e.target.closest('a'))close(false);});});})();</script>
   <script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>
 </body>
 </html>

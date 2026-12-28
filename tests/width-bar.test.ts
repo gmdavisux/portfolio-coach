@@ -16,7 +16,7 @@ describe('width bar colors', () => {
   it('paints the segments gray, not primary orange, so it does not read as a gauge', () => {
     expect(WIDTH_BAR_CSS).toContain('background:#adb5bd;');
     expect(WIDTH_BAR_CSS).toContain('.pc-wseg.is-on::before{inset:0 1px;width:auto;transform:none;border-radius:2px;background:#495057}');
-    expect(WIDTH_BAR_CSS).not.toContain('background:var(--bs-primary)');
+    expect(WIDTH_BAR_CSS).not.toContain('background:var(--pc-primary)');
   });
 });
 

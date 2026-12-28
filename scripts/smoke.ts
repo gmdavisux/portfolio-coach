@@ -496,20 +496,14 @@ try {
   assert(await previewImages.count() > 1, 'preview has more than one image');
   assert(await previewImages.count() === await previewOutlined.count(), 'every preview image is outlined by default');
   const heroImg = frame.locator('img.pc-img-outline').first();
-  // Corner radius comes from Bootstrap's .rounded via CDN; where the CDN
-  // stylesheet did not apply, skip the radius assert below.
-  const cdnApplied = await page.waitForFunction(() => {
-    const frame = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
-    const img = frame?.contentDocument?.querySelector('img.pc-img-outline');
-    return !!img && getComputedStyle(img).borderTopLeftRadius !== '0px';
-  }, undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+  // Corner radius comes from Benchdog's own CSS; assert it directly.
   const heroBorder = await heroImg.evaluate((el) => {
     const s = getComputedStyle(el);
     return { width: s.borderTopWidth, color: s.borderTopColor, radius: s.borderTopLeftRadius };
   });
   assert(heroBorder.width === '1px' && heroBorder.color !== 'rgba(0, 0, 0, 0)', `default outline is a visible 1px line (${heroBorder.width} ${heroBorder.color})`);
-  if (cdnApplied) assert(heroBorder.radius !== '0px', `outline follows the image corner radius (${heroBorder.radius})`);
-  assert((await frame.locator('.col-lg-6[data-pc-section="1"], .col-lg-6[data-pc-section="2"]').count()) === 2, 'example starts with a 2-column row');
+  assert(heroBorder.radius !== '0px', `outline follows the image corner radius (${heroBorder.radius})`);
+  assert((await frame.locator('.pc-w-6[data-pc-section="1"], .pc-w-6[data-pc-section="2"]').count()) === 2, 'example starts with a 2-column row');
   assert((await frame.locator('[data-pc-newrow], .pc-newrow').count()) === 0, 'Preview has no New row button or forced-break mark');
   assert((await frame.getByRole('button', { name: 'New row' }).count()) === 0, 'Preview has no button named New row');
   step('preview renders the page with image and placeholders');
@@ -557,7 +551,7 @@ try {
     return ctl ? getComputedStyle(ctl).opacity === '1' : false;
   });
   await setWidth(previewWidth4, 4);
-  await frame.locator('.col-lg-4[data-pc-section="4"]').waitFor();
+  await frame.locator('.pc-w-4[data-pc-section="4"]').waitFor();
   assert((await frame.locator('[data-pc-field="heading"][data-pc-section="1"]').innerText()) === 'Why it mattered', 'edit survived the layout reload');
   assert((await widthValue(frame.locator('[data-pc-block="text"][data-pc-section="4"] [data-pc-width]'))) === '4', 'Preview bar shows 1/3 after the click');
   step('width set to 1/3 from the preview bar');
@@ -566,7 +560,7 @@ try {
   // ...and "Outcome" (section 5) to 2/3; the edits are saved and Page settings shows them
   await frame.locator('[data-pc-block="text"][data-pc-section="5"]').hover();
   await setWidth(frame.locator('[data-pc-block="text"][data-pc-section="5"] [data-pc-width]'), 8);
-  await frame.locator('.col-lg-8[data-pc-section="5"]').waitFor();
+  await frame.locator('.pc-w-8[data-pc-section="5"]').waitFor();
   const prototyping = frame.locator('[data-pc-field="body"][data-pc-section="3"]');
   await prototyping.click();
   await page.waitForFunction(() => {
@@ -695,24 +689,24 @@ try {
   step('the home-card photo and crop are set from the card panel');
   // The card's title and text edit in place, like any other text in the preview.
   // The title is changed and put back, so later steps still see the edited title.
-  const cardTitle = frame.locator('.pc-card .card-title').first();
+  const cardTitle = frame.locator('.pc-card .pc-card-title').first();
   await cardTitle.click();
   // The preview rewires its editable fields on load; wait until the title is editable.
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
-    const el = f?.contentDocument?.querySelector('.pc-card .card-title') as HTMLElement | null;
+    const el = f?.contentDocument?.querySelector('.pc-card .pc-card-title') as HTMLElement | null;
     return !!el && el.isContentEditable;
   });
   await cardTitle.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop 2');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string; content?: unknown }) => d.pageType === 'caseStudy' && d.content).content.title === 'Pocket Loop 2');
   // The title change reloads the preview, so re-resolve the card title before editing again.
-  const cardTitle2 = frame.locator('.pc-card .card-title').first();
+  const cardTitle2 = frame.locator('.pc-card .pc-card-title').first();
   await cardTitle2.click();
   await cardTitle2.press('ControlOrMeta+a');
   await cardTitle.pressSequentially('Pocket Loop: edited in place');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string; content?: unknown }) => d.pageType === 'caseStudy' && d.content).content.title === 'Pocket Loop: edited in place');
-  const cardText = frame.locator('.pc-card .card-text').first();
+  const cardText = frame.locator('.pc-card .pc-card-text').first();
   const metaBefore = (await saved()).metaDescription;
   await cardText.click();
   await cardText.press('ControlOrMeta+a');
@@ -754,7 +748,7 @@ try {
   await editPreviewField(frame.locator('[data-pc-field="site-name"]'), 'Reyes Studio');
   await editPreviewField(frame.locator('[data-pc-field="work-heading"]'), 'Selected work');
   await frame.locator('[data-pc-work-menu]').click();
-  const navLabel = frame.locator('.dropdown-menu [data-pc-field="nav-label"]').first();
+  const navLabel = frame.locator('.pc-dropdown-menu [data-pc-field="nav-label"]').first();
   await navLabel.click();
   await navLabel.press('ControlOrMeta+a');
   await navLabel.pressSequentially('Pocket Loop case');
@@ -794,14 +788,14 @@ try {
   const waitPrimary = (hex: string) => page.waitForFunction((h) => {
     const f = document.querySelector('[data-testid=preview]') as HTMLIFrameElement | null;
     const b = f?.contentDocument?.body;
-    return !!b && getComputedStyle(b).getPropertyValue('--bs-primary').trim() === h;
+    return !!b && getComputedStyle(b).getPropertyValue('--pc-primary').trim() === h;
   }, hex);
   const previewStyle = () => page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument;
     return {
       css: doc?.querySelector('style')?.textContent ?? '',
       bg: doc?.body ? getComputedStyle(doc.body).backgroundColor : '',
-      primary: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--bs-primary').trim() : '',
+      primary: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--pc-primary').trim() : '',
     };
   });
   await page.getByTestId('site-style').click();
@@ -864,7 +858,7 @@ try {
   step('drawer: hex field beside the swatch applies, normalizes, and reverts');
   await page.getByTestId('style-reset').click();
   look = await previewStyle();
-  assert(look.css.includes('--bs-primary:#0a58ca') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
+  assert(look.css.includes('--pc-primary:#0a58ca') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'chosen primary is applied again for the download');
@@ -915,7 +909,7 @@ try {
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
   assert(await page.locator('[data-testid=stage] iframe.preview').isVisible(), 'the stage still shows the preview while publishing');
   const cdnNote = await page.getByTestId('publish-cdn-note').textContent() ?? '';
-  assert(cdnNote.includes('Bootstrap from jsDelivr'), 'publish panel carries the calm CDN note');
+  assert(cdnNote.includes('self-contained'), 'publish panel carries the calm self-contained note');
   await page.locator('[data-setting=siteUrl]').fill('https://dana-example.github.io');
   assert(await page.getByTestId('show-credit').isChecked(), 'footer credit starts on');
   await page.getByTestId('show-credit').uncheck();
@@ -937,25 +931,25 @@ try {
   assert(built.includes('Edited in the <strong>Edit</strong> tab.'), 'built page has the Edit-tab text');
   assert(built.includes('<title>Pocket Loop: edited in place | Reyes Studio</title>'), 'built page has the edited title and site-name override');
   assert(built.includes('alt="Pocket Loop on a bag, edited alt"'), 'built page has the edited alt text');
-  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
+  assert(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
   assert(!/pc-newrow|data-pc-newrow|New row/.test(built), 'built page has no new-row markup');
-  assert(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
-  assert(/<h1 class="display-6 fw-bold mb-2 pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
+  assert(/<div class="pc-row">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="pc-col pc-w-8 pc-block">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
+  assert(/<h1 class="pc-display-page pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl|tabindex/.test(built), 'built page has no editing markup');
   const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
   assert(builtCss.includes('#0b6e4f'), 'downloaded zip CSS contains the chosen primary');
-  assert(builtCss.includes('--bs-primary:#0b6e4f'), 'downloaded zip writes the primary into the shared stylesheet');
+  assert(builtCss.includes('--pc-primary:#0b6e4f'), 'downloaded zip writes the primary into the shared stylesheet');
   assert(/--pc-image-outline:[^;}]+/.test(builtCss), 'downloaded zip CSS defines the image outline color');
   assert(builtCss.includes('.pc-img-outline{border:1px solid var(--pc-image-outline)}'), 'downloaded zip CSS has the image outline rule');
-  assert(builtCss.includes('@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}'), 'downloaded zip CSS caps the wide measure at 1140px');
+  assert(builtCss.includes('@media (min-width:1200px){.pc-container{max-width:1140px}}'), 'downloaded zip CSS caps the wide measure at 1140px');
   assert(builtCss.includes('.pc-content{max-width:960px;margin:0 auto}'), 'downloaded zip CSS caps content at the 960px text measure');
-  assert(builtCss.includes('.pc-pager{max-width:960px;margin:3rem auto}'), 'downloaded zip CSS aligns the pager with the text measure');
-  assert(built.includes('class="img-fluid rounded pc-img-outline"'), 'zip HTML outlines the hero image');
+  assert(builtCss.includes('.pc-pager{max-width:960px;margin:3rem auto;display:flex'), 'downloaded zip CSS aligns the pager with the text measure');
+  assert(built.includes('class="pc-img pc-img-outline"'), 'zip HTML outlines the hero image');
   assert(built.includes('pc-placeholder pc-img-outline'), 'zip HTML still outlines the other images');
   assert(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/.test(built), 'zip HTML leaves the outline off the image that was turned off');
   const builtHome = readFileSync(join(ART, 'site/index.html'), 'utf8');
-  assert(builtHome.includes('card-img-top pc-img-outline'), 'zip home grid outlines its image');
+  assert(builtHome.includes('pc-card-img pc-img-outline'), 'zip home grid outlines its image');
   assert(builtHome.includes('<span class="pc-brand-owner">Dana R.</span>') && /&copy; \d{4} Dana R./.test(builtHome), 'zip home brand and footer carry the owner override');
   assert(builtHome.includes('<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> <span>Reyes Studio</span></span>') && !builtHome.includes('pc-site-name'), 'zip home brand carries the studio name beside the owner, no eyebrow line');
   assert(builtHome.includes('<h2>Selected work</h2>') && builtHome.includes('>Selected work</a>'), 'zip home work heading and menu follow the override');
@@ -978,26 +972,20 @@ try {
   await site.goto('file://' + join(ART, 'site/index.html'));
   await site.getByRole('heading', { level: 1 }).waitFor();
   // Two measures at a wide viewport: header, hero, work, and footer stop at
-  // 1140px; content stops at 960px. Needs the Bootstrap CDN, so where the CDN
-  // stylesheet did not apply, log the widths instead of asserting them.
+  // 1140px; content stops at 960px. Own CSS, no CDN, so assert always.
   const measures = async () => site.evaluate(() => {
     const w = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().width ?? null;
-    const bs = getComputedStyle(document.querySelector('.header .container')!).getPropertyValue('--bs-gutter-x');
-    return { bs, header: w('.header .container'), hero: w('.pc-hero .container'), work: w('#work'), footer: w('.site-footer .container'), content: w('.pc-content'), pager: w('.pc-pager') };
+    return { header: w('.header .pc-container'), hero: w('.pc-hero .pc-container'), work: w('#work'), footer: w('.site-footer .pc-container'), content: w('.pc-content'), pager: w('.pc-pager') };
   });
   await site.setViewportSize({ width: 1600, height: 900 });
   const homeWide = await measures();
-  if (homeWide.bs) {
-    for (const [name, width] of [['header', homeWide.header], ['hero', homeWide.hero], ['work', homeWide.work], ['footer', homeWide.footer]] as const) {
-      assert(width !== null && Math.abs(width - 1140) < 1, `wide viewport: ${name} stops at the 1140px wide measure (${width})`);
-    }
-    assert(homeWide.content !== null && Math.abs(homeWide.content - 960) < 1, `wide viewport: home content stops at the 960px text measure (${homeWide.content})`);
-  } else {
-    console.log('wide-measure geometry not asserted: Bootstrap CDN not applied', JSON.stringify(homeWide));
+  for (const [name, width] of [['header', homeWide.header], ['hero', homeWide.hero], ['work', homeWide.work], ['footer', homeWide.footer]] as const) {
+    assert(width !== null && Math.abs(width - 1140) < 1, `wide viewport: ${name} stops at the 1140px wide measure (${width})`);
   }
+  assert(homeWide.content !== null && Math.abs(homeWide.content - 960) < 1, `wide viewport: home content stops at the 960px text measure (${homeWide.content})`);
   await site.setViewportSize({ width: 1280, height: 900 });
   await site.screenshot({ path: join(ART, '4-site-home.png'), fullPage: true });
-  await site.locator('a.card[href^="work/pocket-loop/"]').click();
+  await site.locator('a.pc-card[href^="work/pocket-loop/"]').click();
   await site.waitForURL(/work\/pocket-loop\/(index\.html)?$/);
   assert((await site.title()).startsWith('Pocket Loop: edited in place'), 'case study has its own (edited) title');
   // Long page: content pushes the footer below the fold instead of pinning it.
@@ -1010,21 +998,15 @@ try {
   await site.setViewportSize({ width: 1280, height: 900 });
   const splitRow = site.locator('.pc-row').filter({ has: site.getByRole('heading', { name: 'Made to be molded' }) });
   const [a, b] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
-  if (homeWide.bs) {
-    assert(a && b && Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 1, 'the 1/3 and 2/3 blocks sit side by side on desktop');
-    assert(Math.abs(b.width / a.width - 2) < 0.25, `the 2/3 block is about twice as wide as the 1/3 block (${a.width} vs ${b.width})`);
-  } else console.log('split-row geometry not asserted: Bootstrap CDN not applied');
+  assert(a && b && Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 1, 'the 1/3 and 2/3 blocks sit side by side on desktop');
+  assert(Math.abs(b.width / a.width - 2) < 0.25, `the 2/3 block is about twice as wide as the 1/3 block (${a.width} vs ${b.width})`);
   await site.screenshot({ path: join(ART, '5-site-case-study.png'), fullPage: true });
   await site.setViewportSize({ width: 1600, height: 900 });
   const caseWide = await measures();
-  if (caseWide.bs) {
-    assert(caseWide.header !== null && Math.abs(caseWide.header - 1140) < 1, `wide viewport: case study header stops at 1140px (${caseWide.header})`);
-    assert(caseWide.content !== null && Math.abs(caseWide.content - 960) < 1, `wide viewport: case study content stops at 960px (${caseWide.content})`);
-    if (caseWide.pager !== null) {
-      assert(Math.abs(caseWide.pager - 960) < 1, `wide viewport: pager aligns with the 960px text measure (${caseWide.pager})`);
-    }
-  } else {
-    console.log('case-study wide-measure geometry not asserted: Bootstrap CDN not applied', JSON.stringify(caseWide));
+  assert(caseWide.header !== null && Math.abs(caseWide.header - 1140) < 1, `wide viewport: case study header stops at 1140px (${caseWide.header})`);
+  assert(caseWide.content !== null && Math.abs(caseWide.content - 960) < 1, `wide viewport: case study content stops at 960px (${caseWide.content})`);
+  if (caseWide.pager !== null) {
+    assert(Math.abs(caseWide.pager - 960) < 1, `wide viewport: pager aligns with the 960px text measure (${caseWide.pager})`);
   }
   await site.setViewportSize({ width: 390, height: 800 });
   const [m1, m2] = await Promise.all([splitRow.locator('.pc-block').nth(0).boundingBox(), splitRow.locator('.pc-block').nth(1).boundingBox()]);
@@ -1323,9 +1305,9 @@ try {
   assert((await panelBox.innerText()).includes('Style'), 'a text block panel has a Style section');
   await page.screenshot({ path: join(ART, 'style-picker-panel.png'), fullPage: false });
   await page.getByTestId('panel-headingLevel-3').check();
-  await textBlock(2).locator('h3.h5.fw-bold[data-pc-field="heading"]').waitFor();
+  await textBlock(2).locator('h3.pc-h5[data-pc-field="heading"]').waitFor();
   await page.getByTestId('panel-bodyStyle-lead').check();
-  await textBlock(2).locator('.pc-body.lead').waitFor();
+  await textBlock(2).locator('.pc-body.pc-lead').waitFor();
   assert((await textBlock(2).locator('h2').count()) === 0, 'the H2 became an H3 in Preview');
   assert((await frame.locator('h1').count()) === 1, 'the page headline is still the only H1');
   await panelBox.waitFor();
@@ -1340,15 +1322,15 @@ try {
   await panelBox.waitFor();
   assert(await page.getByTestId('panel-headingLevel-4').isEnabled(), 'H4 is allowed right after an H3');
   await page.getByTestId('panel-bodyStyle-small').check(); // and Small on the next block
-  await textBlock(3).locator('.pc-body.small').waitFor();
+  await textBlock(3).locator('.pc-body.pc-small').waitFor();
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   assert((await frame.locator('[data-pc-block="text"][data-pc-section="0"] [data-pc-open]').count()) === 0 || !(await page.getByTestId('panel-headingLevel-2').count()), 'the intro has no style picker');
   await page.reload();
   await goPage('caseStudy');
-  await textBlock(2).locator('h3.h5.fw-bold').waitFor();
-  await textBlock(2).locator('.pc-body.lead').waitFor();
-  await textBlock(3).locator('.pc-body.small').waitFor();
+  await textBlock(2).locator('h3.pc-h5').waitFor();
+  await textBlock(2).locator('.pc-body.pc-lead').waitFor();
+  await textBlock(3).locator('.pc-body.pc-small').waitFor();
   step('Style picker: H3, Lead and Small set in Preview are saved and survive a reload');
 
   // Remove a heading and a body text: Hide in the panel hides the heading but
@@ -1381,7 +1363,7 @@ try {
   await panelBox.waitFor();
   assert(await page.getByTestId('panel-headingLevel-none').isChecked(), 'the panel shows Hide while the heading is removed');
   await page.getByTestId('panel-headingLevel-3').check();
-  await textBlock(2).locator('h3.h5.fw-bold[data-pc-field="heading"]').waitFor();
+  await textBlock(2).locator('h3.pc-h5[data-pc-field="heading"]').waitFor();
   assert((await textBlock(2).locator('[data-pc-field="heading"]').innerText()) === headingText2, 'picking a level brings the heading back with its words');
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
@@ -1394,7 +1376,7 @@ try {
   assert(cs.sections[3].bodyStyle === 'none', 'the removed body is saved as Hide');
   await page.reload();
   await goPage('caseStudy');
-  await textBlock(2).locator('h3.h5.fw-bold').waitFor();
+  await textBlock(2).locator('h3.pc-h5').waitFor();
   assert((await textBlock(3).locator('.pc-body').count()) === 0, 'the removed body stays removed after a reload');
   assert((await textBlock(3).locator('h2, h3, h4').count()) === 1, 'the block keeps its heading while its body is removed');
   await textBlock(3).hover();
@@ -1402,7 +1384,7 @@ try {
   await panelBox.waitFor();
   assert(await page.getByTestId('panel-bodyStyle-none').isChecked(), 'the panel shows Hide while the body is removed');
   await page.getByTestId('panel-bodyStyle-small').check();
-  await textBlock(3).locator('.pc-body.small').waitFor();
+  await textBlock(3).locator('.pc-body.pc-small').waitFor();
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   step('Remove heading and body: Hide takes them off the page but keeps the words; both come back');
@@ -1444,7 +1426,7 @@ try {
   await dlb.saveAs(zipB);
   execFileSync('unzip', ['-q', '-o', zipB, '-d', join(ART, 'break')]);
   const broken = readFileSync(join(ART, 'break/site/work/pocket-loop/index.html'), 'utf8');
-  assert((broken.match(/<div class="row g-4 pc-row">/g) ?? []).length > 0, 'the built page has rows');
+  assert((broken.match(/<div class="pc-row">/g) ?? []).length > 0, 'the built page has rows');
   assert(!/pc-break|data-pc-|contenteditable|Remove break/.test(broken), 'the built page has no break marker or editing markup');
   step('Break: the zip page has none of the editing markup');
   await buildMode();
@@ -1516,9 +1498,9 @@ try {
   await dl2.saveAs(zip2);
   execFileSync('unzip', ['-q', '-o', zip2, '-d', join(ART, 'style')]);
   const styled = readFileSync(join(ART, 'style/site/work/pocket-loop/index.html'), 'utf8');
-  assert(/<h3 class="h5 fw-bold">Prototyping<\/h3>/.test(styled), 'built page has the H3');
-  assert(/<h3 class="h5 fw-bold">Prototyping<\/h3>\s*<div class="pc-body lead">/.test(styled), 'built page has the Lead body under it');
-  assert(/<div class="pc-body small">/.test(styled), 'built page has the Small body set in Preview');
+  assert(/<h3 class="pc-h5">Prototyping<\/h3>/.test(styled), 'built page has the H3');
+  assert(/<h3 class="pc-h5">Prototyping<\/h3>\s*<div class="pc-body pc-lead">/.test(styled), 'built page has the Lead body under it');
+  assert(/<div class="pc-body pc-small">/.test(styled), 'built page has the Small body set in Preview');
   assert((styled.match(/<h1[ >]/g) ?? []).length === 1 && !/data-pc-|contenteditable/.test(styled), 'built page keeps one H1 and no editing markup');
   step('the built zip page matches the Preview: H3 with a Lead body');
 

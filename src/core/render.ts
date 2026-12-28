@@ -1,5 +1,5 @@
 // Deterministic static-site renderer. Same project + images in => same files out.
-// HTML structure follows the Bootstrap 5 layout of usersimple.com (Gary's portfolio),
+// HTML structure follows the layout of usersimple.com (Gary's portfolio),
 // but every page is a real file (/work/<slug>/index.html) with its own title.
 import { escapeHtml as esc, inline, markdownToHtml, stripInline } from './markdown.ts';
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
@@ -12,10 +12,10 @@ import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
 import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
-export const BOOTSTRAP_CSS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
-export const BOOTSTRAP_CSS_SRI = 'sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH';
-export const BOOTSTRAP_JS = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js';
-export const BOOTSTRAP_JS_SRI = 'sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz';
+/** Nav behavior for generated sites: mobile collapse plus the Work dropdown.
+ *  Small vanilla script, no framework. Without it the Work link still jumps
+ *  to the work section and nav links remain in the page. */
+const NAV_SCRIPT = `<script>(function(){var t=document.querySelector('[data-nav-toggle]'),n=document.getElementById('siteNav');if(t&&n)t.addEventListener('click',function(){var open=n.classList.toggle('pc-open');t.setAttribute('aria-expanded',open?'true':'false');});document.querySelectorAll('[data-nav-dropdown]').forEach(function(btn){var menu=btn.parentElement.querySelector('.pc-dropdown-menu');if(!menu)return;function close(focus){menu.classList.remove('pc-open');btn.setAttribute('aria-expanded','false');if(focus)btn.focus();}btn.addEventListener('click',function(e){e.preventDefault();var open=menu.classList.toggle('pc-open');btn.setAttribute('aria-expanded',open?'true':'false');});document.addEventListener('click',function(e){if(!btn.parentElement.contains(e.target))close(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menu.classList.contains('pc-open'))close(true);});menu.addEventListener('click',function(e){if(e.target.closest('a'))close(false);});});})();</script>`;
 /** Lets the site be browsed straight from an unzipped folder: folder links get index.html added. */
 const FILE_LINK_SHIM = `<script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>`;
 export const MANIFEST_PATH = 'benchdog-works.json';
@@ -86,8 +86,8 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
       ? `<button type="button" class="pc-crop-btn" data-pc-crop="${index}" aria-label="Crop this image" title="Crop" contenteditable="false">${icon('crop')}</button>` : '';
     const c = slot.crop;
     const img = c
-      ? `<span class="pc-crop rounded${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
-      : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="img-fluid rounded${line}">`;
+      ? `<span class="pc-crop${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
+      : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="pc-img${line}">`;
     return `<figure class="pc-figure ${cls}"${edit}>${img}${cropBtn}${caption}</figure>`;
   }
   if (slot.optional && !ctx.opts.editable) return '';
@@ -114,7 +114,7 @@ function brandHtml(ctx: Ctx, prefix: string): string {
   const studio = hasOwner && differs
     ? `<span class="pc-brand-studio"><span aria-hidden="true">&middot;</span> ${siteReleaseWrap(ctx, `<span${ed(ctx, 'data-pc-field="site-name" data-placeholder="Studio or site name"')}>${esc(ctx.siteName)}</span>`, 'siteName', 'studio or site name')}</span>`
     : '';
-  return `<a class="navbar-brand pc-brand" href="${prefix || './'}">${primary}${studio}</a>`;
+  return `<a class="pc-brand" href="${prefix || './'}">${primary}${studio}</a>`;
 }
 
 function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): string {
@@ -127,22 +127,22 @@ function navHtml(ctx: Ctx, current: PortfolioPageV1 | null, prefix: string): str
   for (const p of ctx.pages) {
     if (p.pageType === 'caseStudy' || !p.includeInNav) continue;
     if (p.pageType === 'contact' && work.length) items.push(workMenu());
-    items.push(`<li class="nav-item">${link(p, 'nav-link')}</li>`);
+    items.push(`<li class="pc-nav-item">${link(p, 'pc-nav-link')}</li>`);
   }
   if (work.length && !ctx.pages.some((p) => p.pageType === 'contact' && p.includeInNav)) items.push(workMenu());
   function workMenu(): string {
     const inWork = current?.pageType === 'caseStudy';
-    return `<li class="nav-item dropdown">` +
-      siteReleaseWrap(ctx, `<a class="nav-link dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-bs-toggle="dropdown" aria-expanded="false"${ed(ctx, 'data-pc-work-menu')}>${esc(ctx.workHeading)}</a>`, 'workHeading', 'work heading') +
-      `<ul class="dropdown-menu">${work.map((p) => `<li>${link(p, 'dropdown-item')}</li>`).join('')}</ul></li>`;
+    return `<li class="pc-nav-item pc-dropdown">` +
+      siteReleaseWrap(ctx, `<a class="pc-nav-link pc-dropdown-toggle${inWork ? ' active' : ''}" href="${prefix}#work" role="button" data-nav-dropdown aria-haspopup="true" aria-expanded="false"${ed(ctx, 'data-pc-work-menu')}>${esc(ctx.workHeading)}</a>`, 'workHeading', 'work heading') +
+      `<ul class="pc-dropdown-menu">${work.map((p) => `<li>${link(p, 'pc-dropdown-item')}</li>`).join('')}</ul></li>`;
   }
-  return `<header class="container-fluid fixed-top header">
-    <nav class="navbar navbar-dark navbar-expand-md">
-      <div class="container">
+  return `<header class="pc-container-fluid pc-fixed-top header">
+    <nav class="pc-navbar">
+      <div class="pc-container pc-navbar-inner">
         ${brandHtml(ctx, prefix)}
-        <button class="navbar-toggler collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#siteNav" aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
-        <div class="collapse navbar-collapse" id="siteNav">
-          <ul class="navbar-nav ms-auto">
+        <button class="pc-nav-toggler" type="button" data-nav-toggle aria-controls="siteNav" aria-expanded="false" aria-label="Toggle navigation"><span class="pc-nav-toggler-icon"></span></button>
+        <div class="pc-nav-collapse" id="siteNav">
+          <ul class="pc-nav-list">
             ${items.join('\n            ')}
           </ul>
         </div>
@@ -170,7 +170,6 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:type" content="website">${canonical}
   <meta name="generator" content="Benchdog Works v0.9">
-  <link href="${BOOTSTRAP_CSS}" rel="stylesheet" integrity="${BOOTSTRAP_CSS_SRI}" crossorigin="anonymous">
   ${css}
 </head>
 <body>
@@ -178,13 +177,13 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <main id="content">
 ${main}
   </main>
-  <footer class="site-footer py-4">
-    <div class="container d-flex flex-wrap justify-content-between gap-2 small">
+  <footer class="site-footer">
+    <div class="pc-container pc-footer-inner">
       <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
       ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
     </div>
   </footer>
-  <script src="${BOOTSTRAP_JS}" integrity="${BOOTSTRAP_JS_SRI}" crossorigin="anonymous"></script>
+  ${NAV_SCRIPT}
   ${FILE_LINK_SHIM}
 </body>
 </html>
@@ -236,8 +235,8 @@ function widthControls(ctx: Ctx, b: Block): string {
     `<div class="pc-resize" data-pc-resize aria-hidden="true" contenteditable="false"></div>`;
 }
 
-/** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
-const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 5: ' class="h6 text-uppercase pc-muted"' };
+/** H2 keeps the site's section style; H3 and H4 use smaller heading sizes so they read as sub-headings. */
+const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="pc-h5"', 4: ' class="pc-h6"', 5: ' class="pc-h6 pc-uppercase pc-muted"' };
 
 /**
  * Preview only: a heading or body field in a wrapper that holds its remove (⨉) button.
@@ -257,13 +256,13 @@ function textVisible(s: Section): boolean {
 }
 
 function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
-  const cls = `${widthClass(b.width)} pc-block pc-w-${b.width}`;
+  const cls = `${widthClass(b.width)} pc-block`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const i = b.sectionIndex;
     const headingRemoved = s.headingLevel === 'none';
     const bodyRemoved = s.bodyStyle === 'none';
-    const bodyCls = s.bodyStyle === 'lead' || s.bodyStyle === 'small' ? ` ${s.bodyStyle}` : '';
+    const bodyCls = s.bodyStyle === 'lead' || s.bodyStyle === 'small' ? ` pc-${s.bodyStyle}` : '';
     // A heading that is not removed renders in the preview even when its words are
     // empty, so the person can type it after adding it back; the built site only
     // renders a heading with words (its level is null without them).
@@ -306,8 +305,8 @@ function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): str
 }
 
 /**
- * Text and image blocks in order, packed into Bootstrap rows (12 columns). Full = col-lg-12,
- * half = col-lg-6, third = col-lg-4; every column is col-12 on phones.
+ * Text and image blocks in order, packed into grid rows (12 columns). Full = span 12,
+ * half = span 6, third = span 4; every block spans all 12 on phones.
  * In the editable preview, each row sits in a wrapper that carries the row's margin, and an
  * insert zone sits inside that wrapper over the gap above the row (the last wrapper also
  * holds the zone for after the last row), carrying the section index a new block would go
@@ -325,7 +324,7 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const rows = packRows(blocks);
   const rowHtml = (row: Block[]) => {
     const inner = row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n');
-    return `    <div class="row g-4 pc-row">\n${inner}\n    </div>`;
+    return `    <div class="pc-row">\n${inner}\n    </div>`;
   };
   if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
   if (!rows.length) return `    <div class="pc-insert-empty">${insertZone(ctx, 0)}</div>`;
@@ -367,7 +366,7 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     contact: 'Add a short line about how to reach you',
   }[p.pageType];
   const subField = subtitle || ctx.opts.editable
-    ? `<p class="pc-subtitle ${muted} mb-3"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
+    ? `<p class="pc-subtitle ${muted}"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
     : '';
   const sub = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
   // The studio or site name lives in the header brand beside the owner
@@ -375,26 +374,26 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   // itself is the site name, the headline is that editable field; otherwise
   // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
-  const headlineField = `<h1 class="${dark ? 'display-5' : 'display-6'} fw-bold mb-2 pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
+  const headlineField = `<h1 class="${dark ? 'pc-display-home' : 'pc-display-page'} pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
   const headlineHtml = headlineIsSiteName
     ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
     : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
-  const ledeHtml = lede ? releaseWrap(ctx, `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
+  const ledeHtml = lede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
   const inner = `
             ${headlineHtml}
             ${sub}
             ${ledeHtml}`;
   const top = dark
-    ? `    <div class="container-fluid bg-dark text-white py-5 pc-hero">
-      <div class="container">
-        <div class="row py-3">
-          <div class="col-lg-9">
+    ? `    <div class="pc-container-fluid pc-hero">
+      <div class="pc-container">
+        <div class="pc-hero-row">
+          <div class="pc-hero-text">
             ${inner}
           </div>
         </div>
       </div>
     </div>`
-    : `    <div class="container pc-content pc-head">
+    : `    <div class="pc-container pc-content pc-head">
             ${inner}
     </div>`;
   return top;
@@ -436,14 +435,14 @@ function workCards(ctx: Ctx, prefix: string): string {
     const photo = cardPhoto(ctx, p, prefix);
     const line = outlineClass(hero);
     const media = photo
-      ? `<img src="${esc(photo.src)}" class="card-img-top${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
-      : `<div class="card-img-top pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
-    return `<div class="col-md-6 col-lg-4"><a class="card h-100 pc-card text-decoration-none" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
-          <div class="card-body">${releaseWrap(ctx, `<h3 class="h5 card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a></div>`;
+      ? `<img src="${esc(photo.src)}" class="pc-card-img${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
+      : `<div class="pc-card-img pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
+    return `<a class="pc-card" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
+          <div class="pc-card-body">${releaseWrap(ctx, `<h3 class="pc-card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a>`;
   }).join('\n        ');
-  return `    <section class="container pc-section" id="work">
+  return `    <section class="pc-container pc-section" id="work">
       ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
-      <div class="row g-4">
+      <div class="pc-cards">
         ${cards}
       </div>
     </section>`;
@@ -454,19 +453,19 @@ function contactDetails(draft: PageDraft | undefined): string {
   const a = draft.answers;
   const rows: string[] = [];
   const email = a.email?.trim();
-  if (email) rows.push(`<p><a class="btn btn-primary btn-lg" href="mailto:${esc(email)}">Email ${esc(email)}</a></p>`);
-  if (a.location?.trim()) rows.push(`<p class="mb-1"><strong>Location:</strong> ${esc(a.location.trim())}</p>`);
+  if (email) rows.push(`<p><a class="pc-btn pc-btn-primary pc-btn-lg" href="mailto:${esc(email)}">Email ${esc(email)}</a></p>`);
+  if (a.location?.trim()) rows.push(`<p class="pc-mb-1"><strong>Location:</strong> ${esc(a.location.trim())}</p>`);
   const urls = (a.links ?? '').split(/[\s,]+/).filter((u) => /^https?:\/\//i.test(u));
-  if (urls.length) rows.push(`<ul class="list-unstyled">${urls.map((u) => `<li><a href="${esc(u)}" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`).join('')}</ul>`);
+  if (urls.length) rows.push(`<ul class="pc-list-unstyled">${urls.map((u) => `<li><a href="${esc(u)}" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a></li>`).join('')}</ul>`);
   const resume = a.resume?.trim();
-  if (resume && /^https?:\/\//i.test(resume)) rows.push(`<p><a class="btn btn-outline-secondary" href="${esc(resume)}" rel="noopener">Download capability sheet</a></p>`);
+  if (resume && /^https?:\/\//i.test(resume)) rows.push(`<p><a class="pc-btn pc-btn-outline" href="${esc(resume)}" rel="noopener">Download capability sheet</a></p>`);
   return rows.length ? `    <section class="pc-section pc-contact">${rows.join('\n')}</section>` : '';
 }
 
 export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
   const ctx = ctxFor(project, images, opts);
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
-  let main = pageHead(ctx, page, prefix) + `\n    <div class="container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
+  let main = pageHead(ctx, page, prefix) + `\n    <div class="pc-container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';
@@ -480,15 +479,15 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
   if (i < 0 || work.length < 2) return '';
   const prev = work[(i - 1 + work.length) % work.length];
   const next = work[(i + 1) % work.length];
-  return `    <nav class="container d-flex justify-content-between pc-pager" aria-label="More work">
-      <a class="btn btn-outline-secondary" href="${prefix}${pageDir(prev)}">&larr; ${esc(prev.navLabel)}</a>
-      <a class="btn btn-outline-secondary" href="${prefix}${pageDir(next)}">${esc(next.navLabel)} &rarr;</a>
+  return `    <nav class="pc-container pc-pager" aria-label="More work">
+      <a class="pc-btn pc-btn-outline" href="${prefix}${pageDir(prev)}">&larr; ${esc(prev.navLabel)}</a>
+      <a class="pc-btn pc-btn-outline" href="${prefix}${pageDir(next)}">${esc(next.navLabel)} &rarr;</a>
     </nav>\n`;
 }
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const main = `    <div class="container-fluid bg-dark text-white py-5 pc-hero"><div class="container">${siteReleaseWrap(ctx, `<h1 class="display-5 fw-bold"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>\n${workCards(ctx, '')}\n`;
+  const main = `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>\n${workCards(ctx, '')}\n`;
   return layout(ctx, null, ctx.siteName, ctx.siteName, main);
 }
 
@@ -496,7 +495,7 @@ function notFound(ctx: Ctx): string {
   // GitHub Pages serves 404.html at any depth, so links must be absolute-from-root.
   // We cannot know the repo sub-path here, so link to the site URL when we have it.
   const home = ctx.project.settings.siteUrl ? ctx.project.settings.siteUrl.replace(/\/+$/, '') + '/' : '/';
-  const main = `    <div class="container py-5 pc-content"><h1>Page not found</h1><p>That page does not exist. <a href="${esc(home)}">Go to the home page</a>.</p></div>\n`;
+  const main = `    <div class="pc-container pc-page-pad pc-content"><h1>Page not found</h1><p>That page does not exist. <a href="${esc(home)}">Go to the home page</a>.</p></div>\n`;
   const html = layout({ ...ctx, pages: [] }, null, `Page not found | ${ctx.siteName}`, 'Page not found', main);
   return html.replace(/href="assets\/site.css"/, `href="${esc(home)}assets/site.css"`);
 }

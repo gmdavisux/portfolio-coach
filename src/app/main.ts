@@ -161,7 +161,7 @@ let pendingExport: 'zip' | 'publish' | null = null;
 let pendingEncrypted: Uint8Array | null = null;
 let passwordError = '';
 
-const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so Bootstrap's desktop columns apply
+const DESKTOP_W = 1100; // the preview iframe is this wide on "Desktop", so the desktop grid columns apply
 const PHONE_W = 390;
 const MIN_PREVIEW_H = 420;
 
@@ -1499,11 +1499,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
       doc.addEventListener('pointerup', up);
     });
   };
-  // A menu label inside the Work dropdown is edited in place. Bootstrap
-  // would close the dropdown on that click, so stop it here and put the
+  // A menu label inside the Work dropdown is edited in place. The nav
+  // script would close the dropdown on that click, so stop it here and put the
   // cursor in the label instead. The dropdown toggle still opens the menu.
   doc.addEventListener('click', (e) => {
-    const label = (e.target as Element).closest<HTMLElement>('.dropdown-menu [data-pc-field="nav-label"]');
+    const label = (e.target as Element).closest<HTMLElement>('.pc-dropdown-menu [data-pc-field="nav-label"]');
     if (!label) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1679,7 +1679,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       readout.className = 'pc-width-readout';
       readout.dataset.testid = 'width-readout';
       const showCols = (n: number) => {
-        blk.className = blk.className.replace(/col-lg-\d+/, `col-lg-${n}`).replace(/pc-w-\d+/, `pc-w-${n}`);
+        blk.className = blk.className.replace(/pc-w-\d+/, `pc-w-${n}`);
         readout.textContent = `${n} of 12`;
         readout.style.left = `${blk.getBoundingClientRect().right}px`;
         readout.style.top = `${blk.getBoundingClientRect().top}px`;
@@ -2203,8 +2203,8 @@ function publishPanel(): string {
   <h1>Publish Site</h1>
   <p class="lead">${ready} of ${listed.length} pages have copy. Publish now, add the rest later.</p>
   <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
-    ? "Published pages load Bootstrap from jsDelivr and fonts from Google."
-    : "Published pages load Bootstrap from jsDelivr."}</p>
+    ? "Published pages are self-contained except fonts from Google."
+    : "Published pages are self-contained; no external files load."}</p>
   <section class="step">
     <h2>Site address</h2>
     <label class="q"><span class="qtext">Site address, for the sitemap. Filled in when you publish.</span>

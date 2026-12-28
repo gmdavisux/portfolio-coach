@@ -1,4 +1,4 @@
-// The page's ordered list of blocks, and how blocks flow into Bootstrap rows.
+// The page's ordered list of blocks, and how blocks flow into grid rows.
 //
 // The saved data has no separate block list. The order is derived: each section's text
 // block comes first, followed by the images attached to that section (in the order the
@@ -28,7 +28,7 @@ export function widthPhrase(cols: number): string {
 }
 
 /** Stacks full width on phones; uses the column span from the lg breakpoint (desktop) up. */
-export const widthClass = (cols: number): string => `col-12 col-lg-${cols}`;
+export const widthClass = (cols: number): string => `pc-col pc-w-${cols}`;
 
 export type Block =
   | { kind: 'text'; sectionIndex: number; width: number; breakBefore: boolean }

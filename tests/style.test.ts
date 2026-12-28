@@ -24,29 +24,29 @@ describe('site style', () => {
 
   it('defaults use the blue primary everywhere', () => {
     const css = siteCss();
-    expect(css).toContain('--bs-primary:#0a58ca');
-    expect(css).toContain('--bs-primary-rgb:10, 88, 202');
-    expect(css).toContain('--bs-link-color:#0a58ca');
-    expect(css).toContain('--bs-link-hover-color:#0846a2');
+    expect(css).toContain('--pc-primary:#0a58ca');
+    expect(css).toContain('--pc-primary-rgb:10, 88, 202');
+    expect(css).toContain('--pc-link:#0a58ca');
+    expect(css).toContain('--pc-link-hover:#0846a2');
     // Link color must not override button text: the Contact Email button is an
-    // <a class="btn btn-primary"> inside .pc-content, and .pc-content a beat .btn.
+    // <a class="pc-btn pc-btn-primary"> inside .pc-content, and .pc-content a beat .pc-btn.
     // No hero-figure rule; card images are cropped square.
     expect(css).not.toContain('.pc-hero-figure');
-    expect(css).toContain('.pc-card img{aspect-ratio:1/1;object-fit:cover}');
+    expect(css).toContain('.pc-card-img{width:100%;aspect-ratio:1/1;object-fit:cover}');
     expect(css).toContain('.pc-card-ph{aspect-ratio:1/1;');
-    expect(css).toContain('.pc-body a:not(.btn),.pc-content a:not(.btn){color:var(--bs-link-color)}');
-    expect(css).toContain('.pc-body a:not(.btn):hover,.pc-content a:not(.btn):hover{color:var(--bs-link-hover-color)}');
-    expect(css).toContain('--bs-btn-bg:var(--bs-primary)');
-    expect(css).toContain('--bs-btn-hover-bg:#094bac');
-    expect(css).toContain('--bs-btn-active-bg:#0846a2');
-    expect(css).toContain('--bs-focus-ring-color:rgba(10, 88, 202,.25)');
-    expect(css).toContain('--bs-primary-text-emphasis:#042351');
-    expect(css).toContain('--bs-primary-bg-subtle:#cedef4');
-    expect(css).toContain('--bs-primary-border-subtle:#9dbcea');
-    expect(css).toContain('--bs-dark:#001e57');
+    expect(css).toContain('.pc-body a:not(.pc-btn),.pc-content a:not(.pc-btn){color:var(--pc-link)}');
+    expect(css).toContain('.pc-body a:not(.pc-btn):hover,.pc-content a:not(.pc-btn):hover{color:var(--pc-link-hover)}');
+    expect(css).toContain('--pc-btn-bg:#0a58ca');
+    expect(css).toContain('--pc-btn-hover-bg:#094bac');
+    expect(css).toContain('--pc-btn-active-bg:#0846a2');
+    expect(css).toContain('--pc-focus-ring:rgba(10, 88, 202,.25)');
+    expect(css).toContain('--pc-primary-emphasis:#042351');
+    expect(css).toContain('--pc-primary-subtle:#cedef4');
+    expect(css).toContain('--pc-primary-border-subtle:#9dbcea');
+    expect(css).toContain('--pc-band:#001e57');
     expect(css).not.toContain('--pc-accent');
     expect(css).not.toContain('--pc-dark');
-    expect(css).not.toContain('#0d6efd'); // blue-600, not Bootstrap's primary blue
+    expect(css).not.toContain('#0d6efd'); // blue-600, not the old framework primary blue
     expect(css).not.toContain('#e8590c');
     expect(siteCss(null)).toBe(css);
     expect(siteCss(DEFAULT_SITE_STYLE)).toBe(css);
@@ -70,13 +70,14 @@ describe('site style', () => {
 
   it('layout uses two deliberate measures: wide 1140, text 960', () => {
     const css = siteCss();
-    // Wide measure: header, hero, work, and footer containers stop at 1140px
-    // instead of growing wider at 1400px and up. Content and pager containers
+    // Wide measure: header, hero, work, and footer containers stop at 1140px.
+    // Content and pager containers
     // are excluded so their text measure is not overridden.
-    expect(css).toContain('@media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}');
+    expect(css).toContain('@media (min-width:1200px){.pc-container{max-width:1140px}}');
+    expect(css).not.toContain('max-width:1320px');
     // Text measure: content and pager share 960px so their edges align.
     expect(css).toContain('.pc-content{max-width:960px;margin:0 auto}');
-    expect(css).toContain('.pc-pager{max-width:960px;margin:3rem auto}');
+    expect(css).toContain('.pc-pager{max-width:960px;margin:3rem auto;display:flex');
     expect(css).not.toContain('860px');
     expect(css).not.toContain('1320px');
   });
@@ -86,10 +87,10 @@ describe('site style', () => {
     expect(css).toContain('display:flex;flex-direction:column;min-height:100vh;min-height:100dvh');
     expect(css).toContain('main{flex:1 0 auto}');
     expect(css).toContain('.site-footer{margin-top:auto;');
-    // No Bootstrap mt-5 on the footer: its !important margin would defeat
-    // the auto margin that pins the footer.
-    expect(renderPage(project, home)).toContain('<footer class="site-footer py-4">');
-    expect(renderPage(project, home)).not.toContain('site-footer py-4 mt-5');
+    // No utility margin on the footer: it would defeat the auto margin
+    // that pins the footer.
+    expect(renderPage(project, home)).toContain('<footer class="site-footer">');
+    expect(renderPage(project, home)).not.toContain('mt-5');
   });
 
   it('canonicalHex accepts typed hex with or without the leading #', () => {
@@ -124,22 +125,22 @@ describe('site style', () => {
     for (const out of [primary, background, textColor, header, heading, body, google, square, round]) {
       expect(out).not.toBe(SITE_CSS);
     }
-    expect(primary).toContain('--bs-primary:#123456');
-    expect(primary).toContain('--bs-primary-rgb:18, 52, 86');
-    expect(primary).toContain('--bs-link-color:#123456');
-    expect(primary).toContain('--bs-btn-bg:var(--bs-primary)');
+    expect(primary).toContain('--pc-primary:#123456');
+    expect(primary).toContain('--pc-primary-rgb:18, 52, 86');
+    expect(primary).toContain('--pc-link:#123456');
+    expect(primary).toContain('--pc-btn-bg:#123456');
     expect(primary).not.toContain('#0d6efd');
-    expect(background).toContain('background:#f4f1ea');
-    expect(textColor).toContain('color:#102030');
-    expect(header).toContain('--bs-dark:#203040');
+    expect(background).toContain('--pc-paper:#f4f1ea');
+    expect(textColor).toContain('--pc-ink:#102030');
+    expect(header).toContain('--pc-band:#203040');
     expect(heading).toContain('Georgia,"Times New Roman",serif');
     expect(body).toContain('font-family:Georgia,"Times New Roman",serif');
     expect(body).not.toContain('fonts.googleapis.com');
     expect(google).toContain('fonts.googleapis.com');
     expect(google).toContain('Source+Sans+3');
     expect(google).toContain('"Source Sans 3"');
-    expect(square).toContain('--bs-border-radius:0');
-    expect(round).toContain('--bs-border-radius:1rem');
+    expect(square).toContain('--pc-radius:0');
+    expect(round).toContain('--pc-radius:1rem');
     expect(square).toContain('--pc-image-outline:rgb(240,239,234)');
     expect(square).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
     expect(round).toContain('.pc-img-outline{border:1px solid var(--pc-image-outline)}');
@@ -196,7 +197,7 @@ describe('site style', () => {
       expect(loaded.style?.primary).toBe('#0b6e4f');
       expect(loaded.style?.radius).toBe('round');
       expect(siteCss(loaded.style)).toContain('#0b6e4f');
-      expect(siteCss(loaded.style)).toContain('--bs-border-radius:1rem');
+      expect(siteCss(loaded.style)).toContain('--pc-radius:1rem');
 
       const partial = filledExample();
       partial.style = { primary: '#abcdef' } as SiteStyle;
@@ -218,7 +219,7 @@ describe('site style', () => {
     const migrated = migrateProject(old);
     expect(migrated.style?.primary).toBe('#0b6e4f');
     expect(migrated.style).not.toHaveProperty('accent');
-    expect(siteCss(migrated.style)).toContain('--bs-primary:#0b6e4f');
+    expect(siteCss(migrated.style)).toContain('--pc-primary:#0b6e4f');
     expect(siteCss(migrated.style)).not.toContain('--pc-accent');
   });
 });
@@ -229,7 +230,7 @@ describe('the blue default reaches new projects only', () => {
     delete old.style;
     const migrated = migrateProject(old);
     expect(migrated.style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
-    expect(siteCss(migrated.style)).toContain('--bs-primary:#e8590c');
+    expect(siteCss(migrated.style)).toContain('--pc-primary:#e8590c');
     // Safe to run again: the pinned look stays.
     expect(migrateProject(migrated).style).toEqual(LEGACY_DEFAULT_SITE_STYLE);
   });

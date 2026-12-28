@@ -86,7 +86,7 @@ describe('removing a heading or a body text', () => {
     cleared.sections[2].headingLevel = 3;
     const prev = preview(cleared);
     expect(prev).toContain('data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading"');
-    expect(prev).toContain('<h3 class="h5 fw-bold" data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading"></h3>');
+    expect(prev).toContain('<h3 class="pc-h5" data-pc-field="heading" data-pc-section="2" data-placeholder="Add a heading"></h3>');
     // The built site renders no empty heading.
     expect(exported(cleared)).not.toContain('data-pc-field="heading" data-pc-section="2"');
     expect(exported(cleared)).not.toMatch(/<h3[^>]*><\/h3>/);

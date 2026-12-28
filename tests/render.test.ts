@@ -85,18 +85,18 @@ describe('buildSite', () => {
     const outlined = buildSite(p, { 'pocket-loop/hero': img }).files;
     const csHtml = text(outlined, 'work/pocket-loop/index.html');
     const home = text(outlined, 'index.html');
-    expect(csHtml).toContain('class="img-fluid rounded pc-img-outline"');
+    expect(csHtml).toContain('class="pc-img pc-img-outline"');
     expect(csHtml).toMatch(/<div class="pc-placeholder" role="img"[^>]*><span class="pc-placeholder-tag">Image needed<\/span><span>A research photo of how an electrician packs a van/);
     expect(csHtml).toContain('pc-placeholder pc-img-outline');
-    expect(home).toContain('class="card-img-top pc-img-outline"');
+    expect(home).toContain('class="pc-card-img pc-img-outline"');
 
     cs.images.find((im) => im.id === 'hero')!.outline = false;
     const homeOff = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'index.html');
-    expect(homeOff).toContain('class="card-img-top"');
+    expect(homeOff).toContain('class="pc-card-img"');
     expect(homeOff).not.toContain('pc-img-outline');
     const heroOff = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'work/pocket-loop/index.html');
-    expect(heroOff).toContain('class="img-fluid rounded"');
-    expect(heroOff).not.toContain('class="img-fluid rounded pc-img-outline"');
+    expect(heroOff).toContain('class="pc-img"');
+    expect(heroOff).not.toContain('class="pc-img pc-img-outline"');
   });
 
   it('uses attached images instead of placeholders', () => {
@@ -107,13 +107,24 @@ describe('buildSite', () => {
     expect(out.find((f) => f.path === 'images/pocket-loop/hero.jpg')?.content).toEqual(img.data);
   });
 
+  it('built output carries no framework CDN or classes', () => {
+    const files = buildSite(filledExample()).files;
+    for (const f of files) {
+      if (typeof f.content !== 'string') continue;
+      expect(f.content).not.toMatch(/bootstrap|data-bs-|--bs-|jsdelivr/i);
+    }
+    const home = text(files, 'index.html');
+    expect(home).toContain('data-nav-dropdown');
+    expect(home).toContain('data-nav-toggle');
+  });
+
   it('renders a hand crop as a clipped wrapper in the built site', () => {
     const p = filledExample();
     const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
     cs.images[0].crop = { x: 0.25, y: 0, w: 0.5, h: 1, ratio: 1.5 };
     const img = { ext: 'jpg', data: new Uint8Array([1]) };
     const html = text(buildSite(p, { 'pocket-loop/hero': img }).files, 'work/pocket-loop/index.html');
-    expect(html).toContain('class="pc-crop rounded pc-img-outline" style="aspect-ratio:0.7500"');
+    expect(html).toContain('class="pc-crop pc-img-outline" style="aspect-ratio:0.7500"');
     expect(html).toContain('width:200.00%;left:-50.00%;top:0.00%');
     expect(html).not.toContain('data-pc-crop');
   });
@@ -232,16 +243,16 @@ describe('buildSite', () => {
 describe('width layout in the built site', () => {
   const cs = (p = filledExample()) => buildSite(p).files.find((f) => f.path === 'work/pocket-loop/index.html')!.content as string;
 
-  it('puts two half-width sections in one row of col-lg-6 columns (stacking on mobile)', () => {
+  it('puts two half-width sections in one row of span-6 columns (stacking on mobile)', () => {
     const html = cs();
-    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="col-12 col-lg-6 pc-block pc-w-6">[\s\S]*?<h2>Approach<\/h2>/);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>Approach<\/h2>/);
     // the two halves share exactly one row; the next block (full) starts another
-    const row = [...html.matchAll(/<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/g)][1][1]; // first row is the top image
-    expect(row.match(/col-lg-6/g)).toHaveLength(2);
+    const row = [...html.matchAll(/<div class="pc-row">([\s\S]*?)\n    <\/div>/g)][1][1]; // first row is the top image
+    expect(row.match(/pc-w-6/g)).toHaveLength(2);
   });
 
-  const rowsOf = (html: string) => [...html.matchAll(/<div class="row g-4 pc-row">([\s\S]*?)\n    <\/div>/g)]
-    .map((m) => [...m[1].matchAll(/class="col-12 col-lg-(\d+) pc-block/g)].map((x) => Number(x[1])));
+  const rowsOf = (html: string) => [...html.matchAll(/<div class="pc-row">([\s\S]*?)\n    <\/div>/g)]
+    .map((m) => [...m[1].matchAll(/class="pc-col pc-w-(\d+) pc-block/g)].map((x) => Number(x[1])));
 
   it('puts a 1/3 block and a 2/3 block side by side', () => {
     const p = filledExample();
@@ -249,7 +260,7 @@ describe('width layout in the built site', () => {
     c.sections[1].width = 4;
     c.sections[2].width = 8;
     const html = cs(p);
-    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4 pc-block pc-w-4">[\s\S]*?The problem[\s\S]*?<div class="col-12 col-lg-8 pc-block pc-w-8">[\s\S]*?Approach/);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?The problem[\s\S]*?<div class="pc-col pc-w-8 pc-block">[\s\S]*?Approach/);
     expect(rowsOf(html)[1]).toEqual([4, 8]);
   });
 
@@ -269,17 +280,17 @@ describe('width layout in the built site', () => {
     c.sections[4].width = 4;
     c.sections[5].width = 4;
     const html = cs(p);
-    expect(html.match(/col-12 col-lg-4 pc-block pc-w-4/g)!.length).toBeGreaterThanOrEqual(3);
-    expect(html).toMatch(/<div class="row g-4 pc-row">\s*<div class="col-12 col-lg-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?col-lg-4[\s\S]*?Outcome/);
+    expect(html.match(/pc-col pc-w-4 pc-block/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?pc-w-4[\s\S]*?Outcome/);
   });
 
-  it('wraps full blocks as col-12 col-lg-12 and uses the width set on the top image', () => {
+  it('wraps full blocks as span 12 and uses the width set on the top image', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     c.images[0].width = 4; // the top image is an ordinary block now
     const html = cs(p);
-    expect(html).toContain('class="col-12 col-lg-12 pc-block pc-w-12"');
-    expect(html).toContain('class="col-12 col-lg-4 pc-block pc-w-4"');
+    expect(html).toContain('class="pc-col pc-w-12 pc-block"');
+    expect(html).toContain('class="pc-col pc-w-4 pc-block"');
     expect(html).not.toContain('pc-hero-figure');
   });
 
@@ -291,7 +302,7 @@ describe('width layout in the built site', () => {
     }
     const html = cs(p);
     expect(html).not.toContain('pc-w-6');
-    expect(html).toContain('col-12 col-lg-4 pc-block pc-w-4'); // the sketches gallery image
+    expect(html).toContain('pc-col pc-w-4 pc-block'); // the sketches gallery image
   });
 
   it('renders saved content with the old width words as columns', () => {
@@ -300,9 +311,9 @@ describe('width layout in the built site', () => {
     (c.sections[4] as { width?: unknown }).width = 'third';
     (c.sections[5] as { width?: unknown }).width = 'half';
     const html = cs(p);
-    expect(html).toContain('col-12 col-lg-4 pc-block pc-w-4');
-    expect(html).toMatch(/col-lg-4 pc-block pc-w-4">\s*<div class="pc-text">\s*<h2>Made to be molded/);
-    expect(html).toMatch(/col-lg-6 pc-block pc-w-6">\s*<div class="pc-text">\s*<h2>Outcome/);
+    expect(html).toContain('pc-col pc-w-4 pc-block');
+    expect(html).toMatch(/pc-col pc-w-4 pc-block">\s*<div class="pc-text">\s*<h2>Made to be molded/);
+    expect(html).toMatch(/pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Outcome/);
     expect(html).toContain('<h2>The problem</h2>');
   });
 
@@ -378,8 +389,8 @@ describe('insert zones in the editable preview', () => {
     const cs = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     cs.sections.splice(1, 0, { id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 5 });
     const preview = renderPage(p, cs, {}, { inlineCss: true, editable: true });
-    expect(preview).toMatch(/<h5 class="h6 text-uppercase pc-muted"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h5>/);
-    expect(preview).toContain('pc-block pc-w-3');
+    expect(preview).toMatch(/<h5 class="pc-h6 pc-uppercase pc-muted"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h5>/);
+    expect(preview).toContain('pc-w-3 pc-block');
     expect(preview).toContain('data-pc-block="text" data-pc-section="1"');
     const built = renderPage(p, cs, {});
     expect(built).toContain('>Role</h5>');
@@ -460,7 +471,8 @@ describe('insert zones add no flow height', () => {
     const built = text(files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('pc-rowwrap');
     expect(built).not.toContain('pc-insert');
-    expect(text(files, 'assets/site.css')).toContain('.pc-row{margin:2rem 0}');
+    expect(text(files, 'assets/site.css')).toContain('.pc-row{display:grid');
+    expect(text(files, 'assets/site.css')).toContain('column-gap:1.5rem;padding:1.5rem .75rem 0;margin:2rem 0}');
   });
 
   it('a page with no blocks shows its single zone in an empty area, not in a row', () => {
@@ -539,7 +551,7 @@ describe('headings and the page header', () => {
     for (const path of PAGES.slice(1)) {
       const html = page(files, path);
       expect(html).not.toContain('pc-hero"');
-      expect(html).not.toContain('bg-dark text-white');
+      expect(html).not.toContain('pc-hero');
       expect(html).toContain('pc-head');
       expect(html).toContain('navbar'); // the normal navbar is still there
     }
@@ -564,7 +576,7 @@ describe('headings and the page header', () => {
   it('keeps the site name only in the browser tab title and the navbar brand', () => {
     for (const path of PAGES.slice(1)) {
       const html = page(site(), path);
-      const withoutHead = html.replace(/<title>[^<]*<\/title>/, '').replace(/<a class="navbar-brand[\s\S]*?<\/a>/, '');
+      const withoutHead = html.replace(/<title>[^<]*<\/title>/, '').replace(/<a class="pc-brand[\s\S]*?<\/a>/, '');
       expect(withoutHead).not.toMatch(/<h[1-6][^>]*>[^<]*Reyes Product Studio/);
       expect(html).toMatch(/<title>[^<|]+ \| Reyes Product Studio<\/title>/);
     }
@@ -588,6 +600,6 @@ describe('headings and the page header', () => {
   it('lists case studies on home by headline only', () => {
     const p = filledExample();
     p.pages.find((d) => d.pageType === 'caseStudy')!.content!.title = 'Pocket Loop | Helion | Reyes Product Studio';
-    expect(page(site(p), 'index.html')).toContain('<h3 class="h5 card-title">Pocket Loop</h3>');
+    expect(page(site(p), 'index.html')).toContain('<h3 class="pc-card-title">Pocket Loop</h3>');
   });
 });

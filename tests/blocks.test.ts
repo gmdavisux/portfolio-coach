@@ -142,9 +142,9 @@ describe('blocks and rows', () => {
     expect(widths(packRows([b(5), b(5), b(5)]))).toEqual([[5, 5], [5]]);
     expect(packRows([])).toEqual([]);
   });
-  it('maps columns to Bootstrap classes that stack on mobile', () => {
-    expect(widthClass(4)).toBe('col-12 col-lg-4');
-    expect(widthClass(12)).toBe('col-12 col-lg-12');
+  it('maps columns to grid classes that stack on mobile', () => {
+    expect(widthClass(4)).toBe('pc-col pc-w-4');
+    expect(widthClass(12)).toBe('pc-col pc-w-12');
   });
 });
 

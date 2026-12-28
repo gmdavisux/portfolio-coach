@@ -8,7 +8,7 @@ export { widthLabel, widthPhrase };
 export const WIDTH_BAR_CSS = `
 .pc-wbar{position:relative;display:inline-flex;align-items:center;gap:.4rem;box-sizing:border-box;height:1.6rem;padding:0 .35rem 0 .45rem;border:1px solid #ced4da;border-radius:6px;background:#f8f9fa;font:12px/1 system-ui,sans-serif;color:#343a40;user-select:none;-webkit-user-select:none;touch-action:manipulation;vertical-align:middle}
 .pc-wbar:focus{outline:none}
-.pc-wbar:focus-visible{outline:2px solid var(--bs-primary);outline-offset:2px}
+.pc-wbar:focus-visible{outline:2px solid var(--pc-primary);outline-offset:2px}
 .pc-wbar-label{min-width:2.2em;font-weight:600;text-align:right}
 .pc-wbar-track{display:flex;align-items:stretch;height:1rem}
 .pc-wseg{position:relative;flex:0 0 16px;width:16px;min-width:16px;height:100%;cursor:pointer}
