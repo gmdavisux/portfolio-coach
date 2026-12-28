@@ -3174,12 +3174,19 @@ app.addEventListener('click', async (e) => {
       void imageDb.clear().catch(() => {});
       break;
     case 'add-case': {
-      const nd = newDraft('caseStudy');
-      const lastCase = project.pages.map((p) => p.pageType).lastIndexOf('caseStudy');
-      project.pages.splice(lastCase + 1, 0, nd);
-      persist();
+      // Unstarted case studies are omitted from both menus (no duplicate
+      // labels), so New case study is their only way in: land on the
+      // existing unstarted draft instead of creating another beside it.
+      let nd = project.pages.find((p) => p.pageType === 'caseStudy' && !pageStarted(p));
+      if (!nd) {
+        nd = newDraft('caseStudy');
+        const lastCase = project.pages.map((p) => p.pageType).lastIndexOf('caseStudy');
+        project.pages.splice(lastCase + 1, 0, nd);
+        persist();
+      }
       view = nd.id;
       mode = 'build';
+      pageMenuOpen = false;
       addMenuOpen = false;
       render();
       break;

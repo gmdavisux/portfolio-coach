@@ -72,7 +72,7 @@ try {
     if (await listed.isVisible().catch(() => false)) { await listed.click(); return; }
     await page.getByTestId('add-menu').click({ force: true });
     // An unstarted case study is not listed and has no add-<type> item;
-    // New case study is the only way in (it creates a fresh draft).
+    // New case study is the only way in (it lands on that draft).
     if (t === 'caseStudy') { await page.getByTestId('add-case').click({ force: true }); if (await page.getByTestId('page-menu-list').isVisible().catch(() => false)) await page.getByTestId('page-menu').click({ force: true }); return; }
     await page.getByTestId(`add-${t}`).click({ force: true });
   }
@@ -221,6 +221,10 @@ try {
 
   // Case study: answers -> prompt
   await goPage('caseStudy');
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return p.pages.length === 4 && p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 1;
+  }), 'New case study lands on the starter draft instead of creating a duplicate');
   assert(await page.getByText('Answer the questions above first.').isVisible(), 'prompt is gated on required answers');
   assert((await page.getByTestId('questions-status').innerText()).toUpperCase() === 'TO ANSWER', 'questions start as TO ANSWER');
   assert(await page.getByTestId('questions-toggle').getAttribute('aria-expanded') === 'true', 'questions start expanded');
@@ -324,7 +328,7 @@ try {
   assert((await page.locator('.stage-title').innerText()).includes('Pocket Loop'), 'the header bar shows the page name');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar reads the page name');
   await publishMode();
-  assert((await page.locator('.ctl-name').innerText()) === '5 pages', 'Publish Site heading shows the page count');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
@@ -333,7 +337,7 @@ try {
   await goPage('home');
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
-  assert((await page.locator('.ctl-name').innerText()) === '5 pages', 'the page count is not clobbered by switching pages');
+  assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
   assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await goPage('caseStudy');
@@ -1670,13 +1674,18 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=drawer]')!.textContent!.includes('Acme Redesign'));
   assert((await page.locator('.stage-title').innerText()).includes('Home'), 'removing the case study lands back on the first page');
   await addCase();
+  await addCase();
+  assert(await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 2;
+  }), 'New case study again lands on the unstarted draft, no duplicate created');
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'an unbuilt case study can be removed from Page settings');
   await page.getByTestId('remove-case').click();
   await page.getByTestId('confirm-ok').click();
   await page.waitForFunction(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
-    return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 2;
+    return p.pages.filter((x: { pageType: string }) => x.pageType === 'caseStudy').length === 1;
   });
   step('Remove this case study works from Page settings, built or not');
 
@@ -1736,7 +1745,7 @@ try {
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
     const doc = f?.contentDocument;
-    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
   });
   assert(await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
@@ -1750,7 +1759,7 @@ try {
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
     const doc = f?.contentDocument;
-    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
   });
   step('New site removes the old case studies from the work list, even after reload');
 
