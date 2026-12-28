@@ -5,6 +5,7 @@
 // Content and structure live on the pages and travel everywhere; nothing
 // here touches them.
 import { DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
+import { sanitizeElements } from './inspector.ts';
 import {
   PRESET_IDS, type DesignStash, type DesignTokens, type PresetId, type SiteProject,
   type SiteStyle, type SlotChoices,
@@ -93,9 +94,7 @@ function resolveStash(id: PresetId, input: unknown): DesignStash | null {
       ? Math.floor(input.presetVersion) : preset.version,
     tokens,
     slots: { ...preset.slots },
-    elements: isRecord(input.elements)
-      ? Object.fromEntries(Object.entries(input.elements).filter(([, v]) => isRecord(v))) as DesignStash['elements']
-      : {},
+    elements: sanitizeElements(input.elements),
   };
 }
 

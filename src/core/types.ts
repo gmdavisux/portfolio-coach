@@ -298,6 +298,31 @@ export interface SlotChoices {
   caseStudy: 'reading-column';
 }
 
+/** Per-element style fiddles inside one design. Absolute values, keyed by
+ *  stable block id in the stash. Only properties the person changed are
+ *  stored; missing means the design's own value. */
+export interface ElementOverride {
+  fontSize?: number; // px, base text size (headings scale from it)
+  tracking?: number; // em
+  leading?: number; // unitless line-height
+  align?: 'left' | 'center' | 'right';
+  color?: string; // hex
+  spaceBefore?: number; // px
+  spaceAfter?: number; // px
+  background?: string; // hex, section/card background
+  paddingTop?: number; // px
+  paddingBottom?: number; // px
+  bleed?: boolean; // full-width background on wide screens
+  radius?: number; // px, image/card/section corners
+  borderWidth?: number; // px, image border (0 = none)
+  borderColor?: string; // hex
+  treatment?: 'plain' | 'framed' | 'field';
+  captionSize?: number; // px
+  captionItalic?: boolean;
+  captionAlign?: 'left' | 'center' | 'right';
+}
+export type ElementOverrideKey = keyof ElementOverride;
+
 /** One design's stash: everything that belongs to the design, not the content. */
 export interface DesignStash {
   presetId: PresetId;
@@ -305,9 +330,9 @@ export interface DesignStash {
   presetVersion: number;
   tokens: DesignTokens;
   slots: SlotChoices;
-  /** Per-element overrides by stable block id. Structure only in Slice 2;
-   *  the inspector (Slice 3) fills these in. */
-  elements: Record<string, Record<string, unknown>>;
+  /** Per-element overrides by stable block id (see inspector.ts). They
+   *  reset on switching designs and restore on switching back. */
+  elements: Record<string, ElementOverride>;
 }
 
 export interface SiteProject {

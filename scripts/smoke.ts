@@ -957,6 +957,58 @@ try {
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after switching designs');
   step('design switching: Editorial own look, Done commits, Cancel discards, switch back restores stash');
 
+
+  // Inspector: selecting a text block replaces the left panel; size and
+  // color apply live and persist in Classic's stash; Editorial does not
+  // see them; switching back restores them; Reset all clears them.
+  await goPage('caseStudy');
+  const inspBlock = frame.locator('[data-pc-block="text"][data-pc-section="1"]');
+  await inspBlock.hover();
+  await inspBlock.locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
+  await page.getByTestId('image-panel').waitFor();
+  assert(await page.locator('[data-testid=drawer] [data-testid=image-panel]').isVisible(), 'inspector replaces the left panel');
+  assert(await page.getByTestId('insp-fontSize').isVisible(), 'inspector shows text size');
+  await page.getByTestId('insp-fontSize').fill('22');
+  await page.getByTestId('insp-color').fill('#7c2d12');
+  await frame.locator('[data-pc-section="1"] .pc-body[style*="font-size:22px"]').waitFor();
+  const savedElements = (design: string) => page.evaluate((d) => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return Object.values(p.designs?.[d]?.elements ?? {}) as { fontSize?: number; color?: string }[];
+  }, design);
+  assert((await savedElements('classic')).some((o) => o.fontSize === 22 && o.color === '#7c2d12'), 'inspector edits persist in Classic stash');
+  await page.screenshot({ path: join(ART, 'inspector-text.png') });
+  await page.getByTestId('panel-back').click();
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  assert(await page.getByTestId('mode-build').isVisible(), 'Back restores the left panel');
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-editorial').click();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('body.pc-design-editorial').waitFor();
+  assert((await frame.locator('[data-pc-section="1"] .pc-body[style*="font-size:22px"]').count()) === 0, 'Classic fiddle is gone in Editorial');
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('[data-pc-section="1"] .pc-body[style*="font-size:22px"]').waitFor();
+  await inspBlock.hover();
+  await inspBlock.locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
+  await page.getByTestId('image-panel').waitFor();
+  assert((await page.getByTestId('insp-fontSize').inputValue()) === '22', 'switching back restores the fiddle in the inspector');
+  await page.getByTestId('insp-reset-all').click();
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return !(Object.values(p.designs?.classic?.elements ?? {}) as { fontSize?: number }[]).some((o) => o.fontSize === 22);
+  });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  await goPage('home');
+  step('inspector: live size+color in left panel, stash per design, Back restores, Reset all clears');
+
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('site-style').click();
   await page.waitForFunction(() => {
@@ -1518,9 +1570,8 @@ try {
   await marker.waitFor({ state: 'detached' });
   step('Break: saved, and it survives a reload');
 
-  // Options on a headed block opens only the panel (its heading edits on the page, its style
-  // and removal live in the panel); a plain text click does not open the drawer. On a block
-  // with no heading, Options opens the drawer at that block's heading field.
+  // Options opens the inspector in the left panel, headed block or not;
+  // Escape and Back restore the panel (and the drawer) as they were.
   await page.getByTestId('drawer-toggle').click();
   await page.getByTestId('drawer').waitFor({ state: 'hidden' });
   await textBlock(2).locator('[data-pc-field="heading"]').click();
@@ -1531,9 +1582,10 @@ try {
   // block to the toolbar can cross the insert zone and hide the toolbar before the click lands.
   await textBlock(2).locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
   await panelBox.waitFor();
-  assert(!(await drawerOpen()), 'Options on a headed block opens the panel but not the drawer');
+  assert(await page.locator('[data-testid=drawer] [data-testid=image-panel]').isVisible(), 'Options opens the inspector in the left panel');
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
+  assert(!(await drawerOpen()), 'Escape restores the closed drawer');
   const optHeading = textBlock(2).locator('[data-pc-field="heading"]');
   const optHeadingText = await optHeading.innerText();
   await optHeading.click();
@@ -1541,23 +1593,19 @@ try {
   await optHeading.press('Backspace');
   await optHeading.blur();
   await textBlock(2).hover();
-  // As above: click Options in the DOM, not by moving the mouse through the row gap.
   await textBlock(2).locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
   await panelBox.waitFor();
-  await page.getByTestId('drawer').waitFor();
-  assert(await page.getByTestId('mode-settings').getAttribute('aria-pressed') === 'true', 'Options switches the drawer to Page settings');
-  const card = page.locator('[data-heading-card="2"]');
-  assert(await card.evaluate((el) => el.classList.contains('is-target')), 'the block\'s heading card is marked');
-  const cb = (await card.boundingBox())!;
-  const scroller = (await page.getByTestId('controls').boundingBox())!;
-  assert(cb.y >= scroller.y - 1 && cb.y < scroller.y + scroller.height, 'the block\'s card is scrolled into view');
-  await page.screenshot({ path: join(ART, 'options-opens-drawer.png') });
-  await page.keyboard.press('Escape');
+  assert(await page.getByTestId('insp-fontSize').isVisible(), 'heading-less block inspector shows type controls');
+  await page.screenshot({ path: join(ART, 'options-opens-inspector.png') });
+  await page.getByTestId('panel-back').click();
   await panelBox.waitFor({ state: 'detached' });
-  assert(await drawerOpen(), 'the first Escape closes only the Options panel');
+  assert(!(await drawerOpen()), 'Back restores the closed drawer');
+  // Put the heading back through Page settings.
+  await page.getByTestId('drawer-toggle').click();
+  await settings();
   await page.getByTestId('edit-section-2-heading').fill(optHeadingText);
   await frame.locator('[data-pc-field="heading"][data-pc-section="2"]', { hasText: optHeadingText }).waitFor();
-  step('Options opens the drawer at a heading-less block\'s settings; a headed block opens only the panel');
+  step('Options opens the inspector in the left panel; Escape and Back restore what was there');
 
   await publishMode();
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);

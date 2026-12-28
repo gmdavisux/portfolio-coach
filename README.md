@@ -43,7 +43,11 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    **Fonts & colors**. It sets colors,
    fonts, and corners for the whole site, with a contrast check that warns
    when text would be hard to read. Each design keeps its own fonts, colors,
-   and tweaks; your text and layout stay put when you switch.
+   and tweaks; your text and layout stay put when you switch. Selecting a
+   block opens its inspector in the left panel: fiddle with that one
+   element's size, spacing, color, or corners. Fiddles belong to the
+   design you made them in, apply at once, and reset per property or all
+   at once; the AI never touches them.
 
    ![Site style panel: presets, colors, fonts, corners](docs/screenshots/site-style.png)
 

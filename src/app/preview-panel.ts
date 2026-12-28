@@ -3,10 +3,10 @@
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
 import { icon } from '../core/icons.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type HeadingLevel } from '../core/types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel } from '../core/types.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
-export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string };
+export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string } | { kind: 'head'; field: 'headline' | 'subtitle' | 'lede' };
 
 /** Crop positions for a card image: CSS object-position value, then its plain label. */
 export const CARD_POSITIONS: [string, string][] = [
@@ -29,6 +29,15 @@ export interface PanelModel {
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   /** Hand-edited fields on this block that can be un-edited here. */
   releases?: { path: string; label: string; restorable?: boolean }[];
+  /** Per-element style fiddles for the active design (Slice 3 inspector). */
+  inspector?: {
+    kind: 'text' | 'image' | 'card' | 'head';
+    override: ElementOverride;
+    /** Design values shown as placeholders / starting points. */
+    defaults: { fontSize: number; color: string; background: string; radius: number; captionSize: number; captionItalic: boolean };
+    contrastWarning: string | null;
+    designLabel: string;
+  };
 }
 
 export interface PanelActions {
@@ -60,6 +69,13 @@ export interface PanelActions {
   removeCardFile(slug: string): void;
   /** Put keyboard focus back on the block that was open. */
   restoreFocus(t: Target): void;
+  /** Where the inspector lives: the left panel, replacing its controls.
+   *  Returning null falls back to a floating panel. */
+  mount(): HTMLElement | null;
+  /** Set one inspector property (undefined resets it). Live + persisted. */
+  setOverride(t: Target, key: ElementOverrideKey, value: unknown): string | undefined;
+  /** Reset one property, or every fiddle on the element when key is omitted. */
+  resetOverride(t: Target, key?: ElementOverrideKey): void;
 }
 
 const FOCUSABLE = 'button, input, textarea, select, [href]';
@@ -67,7 +83,6 @@ const FOCUSABLE = 'button, input, textarea, select, [href]';
 export function createPanel(actions: PanelActions) {
   const layer = document.createElement('div');
   layer.id = 'pc-layer';
-  document.body.appendChild(layer);
   let open: Target | null = null;
   let confirming: Target | null = null;
 
@@ -153,6 +168,98 @@ export function createPanel(actions: PanelActions) {
       <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this text block">Delete</button>`;
   }
 
+
+  // ---------- Slice 3 inspector: per-element fiddles, grouped ----------
+  type NumSpec = { key: ElementOverrideKey; label: string; unit: string; step: number; def: number };
+  function numRow(o: ElementOverride, spec: NumSpec): string {
+    const v = o[spec.key] as number | undefined;
+    const fiddled = v !== undefined;
+    return `<div class="insp-row${fiddled ? ' insp-fiddled' : ''}" data-insp-row="${spec.key}">
+      <label class="insp-label" for="insp-${spec.key}">${spec.label}<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></label>
+      <span class="insp-num">
+        <button type="button" class="ghost small" data-insp-step="${spec.key}" data-delta="${-spec.step}" aria-label="Decrease ${spec.label}">−</button>
+        <input id="insp-${spec.key}" type="number" inputmode="decimal" step="${spec.step}" data-insp-key="${spec.key}" data-testid="insp-${spec.key}" value="${fiddled ? v : ''}" placeholder="${spec.def}" aria-label="${spec.label} in ${spec.unit}">
+        <span class="insp-unit">${spec.unit}</span>
+        <button type="button" class="ghost small" data-insp-step="${spec.key}" data-delta="${spec.step}" aria-label="Increase ${spec.label}">+</button>
+        <button type="button" class="ghost small insp-reset" data-insp-reset="${spec.key}" data-testid="insp-reset-${spec.key}" aria-label="Reset ${spec.label} to the design value" title="Reset to the design value"${fiddled ? '' : ' disabled'}>Reset</button>
+      </span></div>`;
+  }
+  function colorRow(o: ElementOverride, key: ElementOverrideKey, label: string, def: string): string {
+    const v = o[key] as string | undefined;
+    const fiddled = v !== undefined;
+    return `<div class="insp-row${fiddled ? ' insp-fiddled' : ''}" data-insp-row="${key}">
+      <label class="insp-label" for="insp-${key}">${label}<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></label>
+      <span class="insp-num">
+        <input id="insp-${key}" type="color" data-insp-key="${key}" data-testid="insp-${key}" value="${v ?? def}" aria-label="${label}">
+        <span class="insp-hex">${v ?? `${def} (design)`}</span>
+        <button type="button" class="ghost small insp-reset" data-insp-reset="${key}" data-testid="insp-reset-${key}" aria-label="Reset ${label} to the design value" title="Reset to the design value"${fiddled ? '' : ' disabled'}>Reset</button>
+      </span></div>`;
+  }
+  function alignRow(o: ElementOverride, key: 'align' | 'captionAlign', label: string): string {
+    const v = o[key];
+    const btn = (val: string, text: string) =>
+      `<button type="button" class="ghost small" data-insp-align="${key}" data-value="${val}" data-testid="insp-${key}-${val}" aria-pressed="${v === val}">${text}</button>`;
+    return `<div class="insp-row${v ? ' insp-fiddled' : ''}" data-insp-row="${key}">
+      <span class="insp-label">${label}<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></span>
+      <span class="insp-num insp-seg" role="group" aria-label="${label}">${btn('left', 'Left')}${btn('center', 'Center')}${btn('right', 'Right')}
+        <button type="button" class="ghost small insp-reset" data-insp-reset="${key}" data-testid="insp-reset-${key}" aria-label="Reset ${label} to the design value" title="Reset to the design value"${v ? '' : ' disabled'}>Reset</button>
+      </span></div>`;
+  }
+  function checkRow(o: ElementOverride, key: 'bleed' | 'captionItalic', label: string, def: boolean): string {
+    const v = o[key];
+    const fiddled = v !== undefined;
+    return `<div class="insp-row${fiddled ? ' insp-fiddled' : ''}" data-insp-row="${key}">
+      <label class="check insp-label"><input type="checkbox" data-insp-key="${key}" data-testid="insp-${key}"${(v ?? def) ? ' checked' : ''}> ${label}<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></label>
+      <span class="insp-num"><button type="button" class="ghost small insp-reset" data-insp-reset="${key}" data-testid="insp-reset-${key}" aria-label="Reset ${label} to the design value" title="Reset to the design value"${fiddled ? '' : ' disabled'}>Reset</button></span></div>`;
+  }
+  function inspectorBody(m: PanelModel): string {
+    const ins = m.inspector;
+    if (!ins) return '';
+    const o = ins.override;
+    const d = ins.defaults;
+    const any = Object.keys(o).length > 0;
+    const group = (title: string, rows: string) => rows ? `<section aria-label="${title}"><h3 class="pcp-sub">${title}</h3>${rows}</section>` : '';
+    let type = '', space = '', color = '', shape = '';
+    if (ins.kind === 'text' || ins.kind === 'head' || ins.kind === 'card') {
+      type = numRow(o, { key: 'fontSize', label: 'Text size', unit: 'px', step: 1, def: d.fontSize })
+        + numRow(o, { key: 'tracking', label: 'Tracking', unit: 'em', step: 0.01, def: 0 })
+        + numRow(o, { key: 'leading', label: 'Leading', unit: '×', step: 0.05, def: 1.65 })
+        + alignRow(o, 'align', 'Alignment');
+      color = colorRow(o, 'color', 'Text color', d.color)
+        + `<small class="insp-warn" data-insp-warn role="alert">${ins.contrastWarning ? esc(ins.contrastWarning) : ''}</small>`;
+    }
+    if (ins.kind === 'text' || ins.kind === 'image' || ins.kind === 'card') {
+      space = numRow(o, { key: 'spaceBefore', label: 'Space before', unit: 'px', step: 4, def: 0 })
+        + numRow(o, { key: 'spaceAfter', label: 'Space after', unit: 'px', step: 4, def: 0 });
+    }
+    if (ins.kind === 'text' || ins.kind === 'card') {
+      space += numRow(o, { key: 'paddingTop', label: 'Padding top', unit: 'px', step: 4, def: 0 })
+        + numRow(o, { key: 'paddingBottom', label: 'Padding bottom', unit: 'px', step: 4, def: 0 })
+        + checkRow(o, 'bleed', 'Bleed background full width', false);
+      color += colorRow(o, 'background', 'Background', d.background);
+      shape = numRow(o, { key: 'radius', label: 'Corner radius', unit: 'px', step: 2, def: d.radius });
+    }
+    if (ins.kind === 'image') {
+      shape = numRow(o, { key: 'radius', label: 'Corner radius', unit: 'px', step: 2, def: d.radius })
+        + numRow(o, { key: 'borderWidth', label: 'Border width', unit: 'px', step: 1, def: 0 })
+        + colorRow(o, 'borderColor', 'Border color', '#dee2e6')
+        + `<fieldset class="pcp-field${o.treatment ? ' insp-fiddled' : ''}" data-insp-row="treatment"><legend class="pcp-label">Treatment<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></legend>
+            <div class="pcp-choices">${(['plain', 'framed', 'field'] as const).map((v) =>
+              `<label class="check"><input type="radio" name="insp-treatment" value="${v}" data-insp-key="treatment" data-testid="insp-treatment-${v}"${(o.treatment ?? 'plain') === v ? ' checked' : ''}> ${v === 'field' ? 'Field-backed' : v[0].toUpperCase() + v.slice(1)}</label>`).join('')}
+            <button type="button" class="ghost small insp-reset" data-insp-reset="treatment" data-testid="insp-reset-treatment" aria-label="Reset treatment to the design value" title="Reset to the design value"${o.treatment ? '' : ' disabled'}>Reset</button></div></fieldset>`
+        + group('Caption', numRow(o, { key: 'captionSize', label: 'Caption size', unit: 'px', step: 1, def: d.captionSize })
+          + checkRow(o, 'captionItalic', 'Caption italic', d.captionItalic)
+          + alignRow(o, 'captionAlign', 'Caption alignment'));
+    }
+    return `<section aria-label="Style inspector" data-testid="inspector">
+      <div class="insp-head"><h3 class="pcp-sub">Style</h3>
+        <button type="button" class="ghost small" data-insp-reset-all data-testid="insp-reset-all"${any ? '' : ' disabled'}>Reset all</button></div>
+      <small class="pcp-hint">Changes apply at once and belong to ${esc(ins.designLabel)}. Switching designs sets them aside; switching back brings them back.</small>
+      ${group('Type', type)}${group('Space', space)}${group('Color', color)}${group('Shape', shape)}
+      <small class="pcp-err" data-insp-err role="alert"></small>
+    </section>`;
+  }
+
   function releaseBody(m: PanelModel): string {
     if (!m.releases?.length) return '';
     return `
@@ -167,18 +274,25 @@ export function createPanel(actions: PanelActions) {
     if (!m) { close(false); return; }
     open = t;
     layer.querySelector('.pcp-wrap')?.remove();
-    const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}` : `Text block: ${m.name}`;
-    const body = (t.kind === 'card' && m.card ? cardBody(m.card)
-      : t.kind === 'image' && m.image ? imageBody(m.image) : textBody(m.text!)) + releaseBody(m);
+    const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}`
+      : t.kind === 'head' ? m.name : `Text block: ${m.name}`;
+    const options = t.kind === 'head' ? ''
+      : `<section aria-label="Options"><h3 class="pcp-sub">Options</h3>${t.kind === 'card' && m.card ? cardBody(m.card)
+        : t.kind === 'image' && m.image ? imageBody(m.image) : textBody(m.text!)}</section>`;
+    const body = inspectorBody(m) + options + releaseBody(m);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
       <aside class="pcp" role="dialog" aria-labelledby="pcp-title" tabindex="-1" data-testid="image-panel">
-        <div class="pcp-head dlg-head"><h2 id="pcp-title">${esc(title)}</h2>
+        <div class="pcp-head dlg-head">
+          <button type="button" class="ghost small" data-pcp-close data-testid="panel-back" aria-label="Back to page controls">← Back</button>
+          <h2 id="pcp-title">${esc(title)}</h2>
           <button type="button" class="ghost small" data-pcp-close aria-label="Close" data-testid="panel-close">${icon('x')}</button></div>
         <div class="dlg-body">${body}</div>
       </aside>`;
     layer.prepend(wrap);
+    const mount = actions.mount();
+    (mount ?? document.body).appendChild(layer);
     actions.onOpen(t);
     panelEl()!.focus();
   }
@@ -188,6 +302,7 @@ export function createPanel(actions: PanelActions) {
     open = null;
     confirming = null;
     layer.replaceChildren();
+    layer.remove();
     actions.onOpen(null);
     if (restore && t) actions.restoreFocus(t);
   }
@@ -251,14 +366,71 @@ export function createPanel(actions: PanelActions) {
     }
   });
 
-  // A press anywhere outside the panel closes it. (Presses inside the preview are handled there.)
-  document.addEventListener('pointerdown', (e) => {
-    if (open && !confirming && !layer.contains(e.target as Node)) close(false);
-  });
+  // The inspector replaces the left panel, so it stays until Back, Escape,
+  // another selection, or a click on empty preview space (handled there).
 
+  const inspError = (msg: string) => {
+    const out = layer.querySelector<HTMLElement>('[data-insp-err]');
+    if (out) out.textContent = msg;
+  };
+  const refreshInspRow = (key: string) => {
+    if (!open) return;
+    const m = actions.model(open);
+    const row = layer.querySelector<HTMLElement>(`[data-insp-row="${key}"]`);
+    const fiddled = !!m?.inspector && (m.inspector.override as Record<string, unknown>)[key] !== undefined;
+    row?.classList.toggle('insp-fiddled', fiddled);
+    const reset = layer.querySelector<HTMLButtonElement>(`[data-insp-reset="${key}"]`);
+    if (reset) reset.disabled = !fiddled;
+    const all = layer.querySelector<HTMLButtonElement>('[data-insp-reset-all]');
+    if (all) all.disabled = !m?.inspector || !Object.keys(m.inspector.override).length;
+    const warn = layer.querySelector<HTMLElement>('[data-insp-warn]');
+    if (warn) warn.textContent = m?.inspector?.contrastWarning ?? '';
+    const hex = row?.querySelector<HTMLElement>('.insp-hex');
+    if (hex && m?.inspector) {
+      const v = (m.inspector.override as Record<string, unknown>)[key];
+      hex.textContent = typeof v === 'string' ? v : 'design';
+    }
+  };
   layer.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
+    if (open && b.hasAttribute('data-insp-step')) {
+      const key = b.dataset.inspStep as ElementOverrideKey;
+      const input = layer.querySelector<HTMLInputElement>(`[data-insp-key="${key}"]`);
+      const base = input?.value ? Number(input.value) : Number(input?.placeholder || 0);
+      const next = Math.round((base + Number(b.dataset.delta)) * 100) / 100;
+      const err = actions.setOverride(open, key, next);
+      if (err) { inspError(err); return; }
+      inspError('');
+      const m = actions.model(open);
+      if (input && m?.inspector) input.value = String((m.inspector.override as Record<string, unknown>)[key] ?? '');
+      refreshInspRow(key);
+      input?.focus();
+      return;
+    }
+    if (open && b.hasAttribute('data-insp-align')) {
+      const key = b.dataset.inspAlign as ElementOverrideKey;
+      const err = actions.setOverride(open, key, b.dataset.value);
+      if (err) { inspError(err); return; }
+      inspError('');
+      layer.querySelectorAll(`[data-insp-align="${key}"]`).forEach((x) =>
+        x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.value === b.dataset.value)));
+      refreshInspRow(key);
+      return;
+    }
+    if (open && b.hasAttribute('data-insp-reset')) {
+      const key = b.dataset.inspReset as ElementOverrideKey;
+      actions.resetOverride(open, key);
+      show(open);
+      layer.querySelector<HTMLElement>(`[data-insp-key="${key}"], [data-insp-align="${key}"]`)?.focus();
+      return;
+    }
+    if (open && b.hasAttribute('data-insp-reset-all')) {
+      actions.resetOverride(open);
+      show(open);
+      layer.querySelector<HTMLElement>('[data-testid=panel-back]')?.focus();
+      return;
+    }
     if (b.hasAttribute('data-pcp-close')) close(true);
     else if (b.hasAttribute('data-pcp-remove-file')) {
       if (open?.kind === 'image') { actions.removeFile(open.index); show(open); }
@@ -273,7 +445,7 @@ export function createPanel(actions: PanelActions) {
         if (out) out.textContent = res;
         return;
       }
-      show({ kind: 'text', index: res });
+      show(open.kind === 'image' ? { kind: 'image', index: res } : { kind: 'text', index: res });
     }
     else if (b.hasAttribute('data-pcp-card-image')) {
       if (open?.kind === 'image') { actions.makeCardImage(open.index); show(open); }
@@ -291,9 +463,33 @@ export function createPanel(actions: PanelActions) {
   layer.addEventListener('pointerdown', (e) => {
     if ((e.target as HTMLElement).classList.contains('pcm-backdrop')) { e.preventDefault(); cancelRemove(); }
   });
+  // Clicking outside the inspector (stage, top bar) closes it, like
+  // empty preview space. The drawer toggle is excluded: hiding the
+  // drawer hides the inspector with it, selection intact.
+  document.addEventListener('pointerdown', (e) => {
+    if (!open) return;
+    const t = e.target as Element;
+    if (layer.contains(t) || t.closest('[data-testid=drawer-toggle]')) return;
+    close(true);
+  });
   layer.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement | HTMLTextAreaElement;
     if (!open) return;
+    if ((el as HTMLInputElement).dataset?.inspKey) {
+      const input = el as HTMLInputElement;
+      const key = input.dataset.inspKey as ElementOverrideKey;
+      if (input.type === 'checkbox' || input.type === 'radio') return; // change handles these
+      const value = input.type === 'color' ? input.value
+        : input.value.trim() === '' ? undefined : Number(input.value);
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        inspError('That is not a number. The design value still applies.');
+        return;
+      }
+      const err = actions.setOverride(open, key, value);
+      inspError(err ?? '');
+      if (!err) refreshInspRow(key);
+      return;
+    }
     if (el.dataset.pcpCard === 'alt' && open.kind === 'card') {
       actions.setCardField(open.slug, 'alt', el.value);
       return;
@@ -307,6 +503,21 @@ export function createPanel(actions: PanelActions) {
   layer.addEventListener('change', async (e) => {
     const el = e.target as HTMLInputElement;
     if (!open) return;
+    if (el.dataset.inspKey && (el.type === 'checkbox' || el.type === 'radio')) {
+      const key = el.dataset.inspKey as ElementOverrideKey;
+      const err = actions.setOverride(open, key, el.type === 'checkbox' ? el.checked : el.value);
+      inspError(err ?? '');
+      if (!err) refreshInspRow(key);
+      return;
+    }
+    if (el.dataset.inspKey && el.type === 'number') {
+      // Leaving the field: show the clamped value that was stored.
+      const key = el.dataset.inspKey as ElementOverrideKey;
+      const m = actions.model(open);
+      const v = m?.inspector ? (m.inspector.override as Record<string, unknown>)[key] : undefined;
+      el.value = v === undefined ? '' : String(v);
+      return;
+    }
     if (el.dataset.pcpCard && open.kind === 'card') {
       actions.setCardField(open.slug, el.dataset.pcpCard as 'fit' | 'position', el.value);
       return;

@@ -6,6 +6,8 @@ import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
 import { resolvedDesign, type DesignChoice, type ResolvedDesign } from './design.ts';
+import { captionOverrideStyle, figureOverrideStyle, imageOverrideStyle, sectionOverrideStyle, styleAttr, textOverrideStyle } from './inspector.ts';
+import type { ElementOverride } from './types.ts';
 import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
@@ -73,6 +75,7 @@ function outlineClass(slot: ImageSlot | undefined): string {
 
 function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls = '', focusable = false): string {
   const slot = p.images[index];
+  const ov = overrideOf(ctx, `image:${slot.id}`);
   const src = imgSrc(ctx, p.slug, slot, prefix);
   const line = outlineClass(slot);
   // In the preview the caption is editable in place; with no caption yet, an
@@ -81,7 +84,7 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
   // shows a real caption, with no edit attributes.
   const captionText = slot.caption?.trim() ?? '';
   const captionField = captionText || ctx.opts.editable
-    ? `<figcaption class="pc-caption${captionText ? '' : ' pc-caption-empty'}"${ed(ctx, `data-pc-field="caption" data-pc-image="${index}" data-placeholder="Add a caption"`)}>${esc(captionText)}</figcaption>`
+    ? `<figcaption class="pc-caption${captionText ? '' : ' pc-caption-empty'}"${styleAttr(captionOverrideStyle(ov))}${ed(ctx, `data-pc-field="caption" data-pc-image="${index}" data-placeholder="Add a caption"`)}>${esc(captionText)}</figcaption>`
     : '';
   const caption = releaseWrap(ctx, captionField, draftOf(ctx, p), `images.${slot.id}.caption`, 'caption');
   const edit = ed(ctx, `data-pc-figure="${index}"${focusable ? ' tabindex="0"' : ''}`);
@@ -89,13 +92,14 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
     const cropBtn = ctx.opts.editable
       ? `<button type="button" class="pc-crop-btn" data-pc-crop="${index}" aria-label="Crop this image" title="Crop" contenteditable="false">${icon('crop')}</button>` : '';
     const c = slot.crop;
+    const imgStyle = imageOverrideStyle(ov);
     const img = c
-      ? `<span class="pc-crop${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
-      : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="pc-img${line}">`;
-    return `<figure class="pc-figure ${cls}"${edit}>${img}${cropBtn}${caption}</figure>`;
+      ? `<span class="pc-crop${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}${imgStyle ? `;${imgStyle}` : ''}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
+      : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="pc-img${line}"${styleAttr(imgStyle)}>`;
+    return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov))}${edit}>${img}${cropBtn}${caption}</figure>`;
   }
   if (slot.optional && !ctx.opts.editable) return '';
-  return `<figure class="pc-figure ${cls}"${edit}><div class="pc-placeholder${line}" role="img" aria-label="${esc(slot.alt)}">` +
+  return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov))}${edit}><div class="pc-placeholder${line}"${styleAttr(imageOverrideStyle(ov))} role="img" aria-label="${esc(slot.alt)}">` +
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
 
@@ -225,6 +229,10 @@ function siteReleaseWrap(ctx: Ctx, html: string, key: 'ownerName' | 'siteName' |
 }
 const draftOf = (ctx: Ctx, p: PortfolioPageV1) => ctx.project.pages.find((d) => d.content === p);
 
+/** This design's inspector fiddles for one element, by stable id. */
+const overrideOf = (ctx: Ctx, id: string): ElementOverride => ctx.design.stash.elements[id] ?? {};
+const bleedClass = (o: ElementOverride): string => (o.bleed ? ' pc-ov-bleed' : '');
+
 /**
  * The block toolbar, a horizontal strip above the block (never in the flow). It holds
  * the Options icon button and the horizontal width slider, in that order.
@@ -263,6 +271,7 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
   const cls = `${widthClass(b.width)} pc-block`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
+    const ov = s.id ? overrideOf(ctx, `text:${s.id}`) : {};
     const i = b.sectionIndex;
     const headingRemoved = s.headingLevel === 'none';
     const bodyRemoved = s.bodyStyle === 'none';
@@ -272,9 +281,10 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     // renders a heading with words (its level is null without them).
     const level = levels[i];
     const headingLevel: 2 | 3 | 4 | 5 = level ?? (s.headingLevel === 'none' ? 2 : (s.headingLevel ?? 2));
-    const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${inline(s.heading ?? '')}</h${headingLevel}>`;
+    const headingScale = { 2: 1.5, 3: 1.25, 4: 1, 5: 0.85 }[headingLevel];
+    const headingField = `<h${headingLevel}${HEADING_CLASS[headingLevel]}${styleAttr(textOverrideStyle(ov, headingScale))}${ed(ctx, `data-pc-field="heading" data-pc-section="${i}" data-placeholder="Add a heading"`)}>${inline(s.heading ?? '')}</h${headingLevel}>`;
     const headingHtml = !headingRemoved && (ctx.opts.editable || level !== null) ? fieldWrap(ctx, releaseWrap(ctx, headingField, draftOf(ctx, p), `sections.${i}.heading`, 'heading'), 'heading', i) : '';
-    const bodyField = `<div class="pc-body${bodyCls}"${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>`;
+    const bodyField = `<div class="pc-body${bodyCls}"${styleAttr(textOverrideStyle(ov))}${ed(ctx, `data-pc-field="body" data-pc-section="${i}" data-placeholder="Write your text here"`)}>${markdownToHtml(s.body)}</div>`;
     const bodyHtml = !bodyRemoved && (ctx.opts.editable || s.body.trim()) ? fieldWrap(ctx, releaseWrap(ctx, bodyField, draftOf(ctx, p), `sections.${i}.body`, 'body text'), 'body', i) : '';
     // Both elements removed: the block is empty. In the preview it still renders,
     // with a note, so the person can click it and add one back. The built site
@@ -282,7 +292,7 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     const emptyHtml = ctx.opts.editable && headingRemoved && bodyRemoved
       ? `<div class="pc-empty-block" contenteditable="false">Empty block. Open Options to add a heading or body text back.</div>`
       : '';
-    return `      <div class="${cls}"${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
+    return `      <div class="${cls}${bleedClass(ov)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
         <div class="pc-text">
           ${headingHtml}
           ${bodyHtml}
@@ -290,7 +300,8 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
         </div>
       </div>`;
   }
-  return `      <div class="${cls}"${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
+  const iov = overrideOf(ctx, `image:${p.images[b.imageIndex].id}`);
+  return `      <div class="${cls}${bleedClass(iov)}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
 }
 
 /** Preview only: a hover target between rows that adds a block here. Never exported.
@@ -369,20 +380,29 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     about: 'Add a short line about who you are and what you do',
     contact: 'Add a short line about how to reach you',
   }[p.pageType];
+  const draftId = draftOf(ctx, p)?.id ?? p.slug;
+  const headOv = (field: string) => overrideOf(ctx, `head:${draftId}:${field}`);
+  // Preview only: a small Style button beside each head field opens its
+  // inspector in the left panel. Clicking the words still edits them.
+  const inspectBtn = (field: string, label: string) => ctx.opts.editable
+    ? `<button type="button" class="pc-inspect-btn" data-pc-inspect="${field}" aria-label="Style this ${label}" title="Style this ${label}" contenteditable="false">Style</button>` : '';
   const subField = subtitle || ctx.opts.editable
-    ? `<p class="pc-subtitle ${muted}"${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
+    ? `<p class="pc-subtitle ${muted}"${styleAttr(textOverrideStyle(headOv('subtitle'), 1.15))}${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
     : '';
-  const sub = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
+  const subRaw = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
+  const sub = subField && ctx.opts.editable ? `<span class="pc-head-field">${subRaw}${inspectBtn('subtitle', 'line under the headline')}</span>` : subRaw;
   // The studio or site name lives in the header brand beside the owner
   // name, never as an eyebrow line over the headline. When the headline
   // itself is the site name, the headline is that editable field; otherwise
   // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
-  const headlineField = `<h1 class="${dark ? 'pc-display-home' : 'pc-display-page'} pc-headline"${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
-  const headlineHtml = headlineIsSiteName
+  const headlineField = `<h1 class="${dark ? 'pc-display-home' : 'pc-display-page'} pc-headline"${styleAttr(textOverrideStyle(headOv('headline'), 2.5))}${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
+  const headlineRaw = headlineIsSiteName
     ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
     : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
-  const ledeHtml = lede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
+  const headlineHtml = ctx.opts.editable ? `<span class="pc-head-field">${headlineRaw}${inspectBtn('headline', 'headline')}</span>` : headlineRaw;
+  const ledeRaw = lede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${styleAttr(textOverrideStyle(headOv('lede'), 1.25))}${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
+  const ledeHtml = lede && ctx.opts.editable ? `<span class="pc-head-field">${ledeRaw}${inspectBtn('lede', 'intro')}</span>` : ledeRaw;
   const inner = `
             ${headlineHtml}
             ${sub}
@@ -450,8 +470,9 @@ function workCards(ctx: Ctx, prefix: string): string {
     const media = photo
       ? `<img src="${esc(photo.src)}" class="pc-card-img${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<div class="pc-card-img pc-card-ph${line}" aria-hidden="true">${esc(p.navLabel)}</div>`;
-    return `<a class="pc-card" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
-          <div class="pc-card-body">${releaseWrap(ctx, `<h3 class="pc-card-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-card-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a>`;
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    return `<a class="pc-card${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}
+          <div class="pc-card-body">${releaseWrap(ctx, `<h3 class="pc-card-title"${styleAttr(textOverrideStyle(ov, 1.25))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-card-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</div></a>`;
   }).join('\n        ');
   return `    <section class="pc-container pc-section" id="work">
       ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
@@ -472,7 +493,8 @@ function workIndex(ctx: Ctx, prefix: string): string {
       ? `<img src="${esc(photo.src)}" class="pc-index-thumb${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<span class="pc-index-ph${line}" aria-hidden="true">${esc(p.navLabel)}</span>`;
     const num = String(i + 1).padStart(2, '0');
-    return `<li><a class="pc-index-row" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-index-num" aria-hidden="true">${num}</span><span class="pc-index-main">${releaseWrap(ctx, `<h3 class="pc-index-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-index-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span>${media}</a></li>`;
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    return `<li><a class="pc-index-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-index-num" aria-hidden="true">${num}</span><span class="pc-index-main">${releaseWrap(ctx, `<h3 class="pc-index-title"${styleAttr(textOverrideStyle(ov, 1.6))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-index-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span>${media}</a></li>`;
   }).join('\n        ');
   return `    <section class="pc-container pc-section pc-index" id="work">
       ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}

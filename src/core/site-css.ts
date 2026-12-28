@@ -110,6 +110,9 @@ button{font-family:inherit;font-size:inherit;line-height:inherit}
 .pc-btn:focus-visible{outline:0;box-shadow:0 0 0 .25rem rgba(var(--pc-primary-rgb),.25)}
 .site-footer{margin-top:auto;background:var(--pc-band);color:#adb5bd;padding:1.5rem 0}
 .pc-footer-inner{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;font-size:.875em}
+/* Inspector bleed: full-width background on wide screens, derives away
+   on small screens. Reading order never changes. */
+@media (min-width:768px){.pc-ov-bleed{width:100vw;margin-left:calc(50% - 50vw);padding-left:max(1.5rem,calc((100vw - 960px)/2));padding-right:max(1.5rem,calc((100vw - 960px)/2));position:relative}}
 @media print{.header,.site-footer,.pc-pager{display:none}body{display:block;min-height:0;padding-top:0}}
 `;
 
@@ -214,6 +217,8 @@ const EDIT_PREVIEW_CSS = `
 [data-pc-figure]:focus-visible{outline:3px solid rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
 .pc-block:hover>.pc-text{outline:2px dotted rgba(var(--pc-primary-rgb),.45);outline-offset:6px;border-radius:4px}
 .pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
+.pc-head-field.pc-panel-target{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
+.pc-head-field.pc-panel-target .pc-inspect-btn{opacity:1;pointer-events:auto}
 .pc-block.pc-panel-target [data-pc-figure],[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid rgba(var(--pc-primary-rgb),.2);outline-offset:6px}
@@ -277,6 +282,10 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    height or shifting the text. The wrapper is unstyled; the button only shows while its
    field is hovered or focused, and it lives inside the wrapper, so moving the mouse
    from the field onto the button never makes it vanish. */
+.pc-head-field{position:relative;display:block}
+.pc-inspect-btn{position:absolute;top:0;right:0;z-index:6;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:4px;padding:.1rem .45rem;font:12px/1.5 system-ui;cursor:pointer;opacity:0;pointer-events:none}
+.pc-head-field:hover .pc-inspect-btn,.pc-head-field:focus-within .pc-inspect-btn{opacity:1;pointer-events:auto}
+.pc-inspect-btn:hover,.pc-inspect-btn:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);border-color:var(--pc-primary);outline:2px solid var(--pc-primary);outline-offset:2px;opacity:1;pointer-events:auto}
 .pc-fieldwrap{position:relative}
 .pc-field-remove{position:absolute;top:0;right:0;z-index:5;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:4px;padding:0 .35rem;font:14px/1.4 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-fieldwrap:hover .pc-field-remove,.pc-fieldwrap:focus-within .pc-field-remove{opacity:1;pointer-events:auto}

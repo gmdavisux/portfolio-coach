@@ -99,6 +99,24 @@ contact Google. System fonts and Georgia don't. If the text color is hard to rea
 page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). **Done** keeps
 everything; ×, Escape, Cancel, or a click outside discards it.
 
+**Inspector.** Selecting a block (its **Options** button, clicking an image or a home
+card, or the **Style** button beside the headline, subtitle, or intro) replaces the left
+panel with that element's inspector; **Back**, Escape, the ×, empty preview space, or a
+click outside restores the panel as it was. Style controls sit above the block's existing
+Options. Text gets size, tracking, leading, alignment, color, space before/after, padding,
+background, corner radius, and full-width bleed background (wide screens only; it derives
+away on phones). Images get radius, border, treatment (plain, framed, field-backed), and
+caption size/italic/alignment. Home cards and Editorial index rows share one override per
+case study. Edits apply live and save at once, like hand edits; there is no Done. A dot
+marks each changed value, with a per-property **Reset** and a per-element **Reset all**.
+Overrides are absolute values stored in the active design's stash
+(`designs[active].elements`, keyed `text:<sectionId>`, `image:<imageId>`, `card:<slug>`,
+`head:<pageId>:<field>`), so switching designs sets them aside and switching back restores
+them. AI revise never touches them, Undo Edits does not reset them, and deleting a block
+deletes its overrides in every design. Values are clamped to sane ranges (tracking no
+tighter than -0.04em); low contrast warns, never blocks. Published pages carry the same
+inline styles as the preview; no editing markup ships.
+
 **Widths and rows.** Width is a number of grid columns, 1 to 12, at desktop size
 (`pc-w-N` in a 12-column CSS grid; always full width on phones). The preview shows a 12-segment
 bar on each block: the label shows the width as a reduced fraction (1/12, 1/6, 1/4, 1/3, 5/12, 1/2, 7/12,
@@ -213,6 +231,7 @@ src/core/            pure, unit-tested logic (no DOM)
   design.ts          presets as data, per-design stash, switching
   site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial, no framework)
   style.ts           Site style presets, contrast check, and the generated stylesheet
+  inspector.ts       Per-element style overrides: sanitize, stash, reset, inline styles
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
   example.ts         EXAMPLE DATA: fictional consultant and the Pocket Loop case study

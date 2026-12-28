@@ -12,7 +12,7 @@ import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, merg
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, setBlockBreak, setBlockWidth, setImageCrop, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setImageCrop, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
@@ -20,8 +20,9 @@ import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
 import { PRESETS, applyDesignChoice, ensureDesignState, isPresetId, recordStyleEdit, resolvedDesign, type DesignChoice } from '../core/design.ts';
+import { elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
 import { dragCrop, fullCrop, isFullCrop, type CropEdge, type ImageCrop } from '../core/crop.ts';
@@ -370,6 +371,7 @@ function setDrawer(open: boolean, focusToggle = false): void {
 
 /** Redraw only the drawer's controls (so the preview, its scroll and an open Options panel stay put). */
 function renderControls(): void {
+  if (panelTarget) return; // the inspector owns the left panel while open
   const pane = app.querySelector('.ctl-pane');
   if (!pane) return;
   const d = current();
@@ -416,25 +418,6 @@ function unbuiltSettingsPanel(): string {
 
 function removeCaseButton(): string {
   return `<div class="settings-danger"><button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button></div>`;
-}
-
-/** Open the drawer on Page settings, at one block's extra settings (the block's Options button). */
-function openDrawerTo(t: Target): void {
-  if (t.kind === 'card') return; // cards open only the panel, never the drawer
-  const d = current();
-  if (!d?.content) return;
-  // A headed text block has nothing in Page settings any more (its heading edits on the
-  // page, its style and removal live in the panel), so Options opens only the panel.
-  if (t.kind === 'text' && d.content.sections[t.index]?.heading) return;
-  const sec: SettingsSection = t.kind === 'image' ? 'photos' : 'headings';
-  openSections.add(sec);
-  mode = 'settings';
-  renderControls();
-  if (!drawerOpen) setDrawer(true);
-  const card = app.querySelector<HTMLElement>(t.kind === 'image' ? `[data-slot-card="${t.index}"]` : `[data-heading-card="${t.index}"]`);
-  if (!card) return;
-  card.scrollIntoView({ block: 'start' });
-  card.classList.add('is-target');
 }
 
 // ---------- the right side: always the preview ----------
@@ -1521,6 +1504,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
   }, true);
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
+    const inspectBtn = target.closest<HTMLElement>('[data-pc-inspect]');
+    if (inspectBtn) {
+      panel.open({ kind: 'head', field: inspectBtn.dataset.pcInspect as 'headline' | 'subtitle' | 'lede' });
+      return;
+    }
     const cropBtn = target.closest<HTMLElement>('[data-pc-crop]');
     if (cropBtn) {
       const fig = cropBtn.closest<HTMLElement>('[data-pc-figure]');
@@ -1597,8 +1585,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
       const hit = options ? targetOfBlock(blk!)
         : onField ? null
         : figureOf(target) ?? cardOf(target) ?? (blk?.dataset.pcBlock === 'text' ? targetOfBlock(blk) : null);
-      // Only Options opens the drawer, at that block's extra settings. Plain clicks leave it as it is.
-      if (hit && options) openDrawerTo(hit);
+      // Selecting a block opens its inspector in the left panel, Options
+      // included below the style controls. Empty space closes it.
       if (hit) panel.open(hit); else panel.close(false);
     }
   });
@@ -1953,6 +1941,10 @@ function markPanelTarget(): void {
   if (!doc) return;
   doc.querySelectorAll('.pc-panel-target').forEach((el) => el.classList.remove('pc-panel-target'));
   if (!panelTarget) return;
+  if (panelTarget.kind === 'head') {
+    doc.querySelector(`[data-pc-inspect="${panelTarget.field}"]`)?.closest('.pc-head-field')?.classList.add('pc-panel-target');
+    return;
+  }
   const sel = panelTarget.kind === 'card' ? `[data-pc-card="${panelTarget.slug}"]`
     : panelTarget.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${panelTarget.index}"]`
     : `[data-pc-block="image"][data-pc-image="${panelTarget.index}"]`;
@@ -1970,8 +1962,71 @@ function captionFromAlt(d: PageDraft, im: { id: string; caption?: string; alt: s
   }
 }
 
+
+/** Left-panel state before the inspector replaced it, restored on Back. */
+let inspectorPrior: { drawerOpen: boolean; scroll: number } | null = null;
+
+/** Stable override id for a selection. Text blocks get a section id on
+ *  first selection if they somehow lack one, so fiddles survive moves
+ *  and AI revise. */
+function overrideIdFor(t: Target): string | null {
+  if (t.kind === 'card') return `card:${t.slug}`;
+  const d = current();
+  if (!d) return null;
+  if (t.kind === 'head') return `head:${d.id}:${t.field}`;
+  const c = d.content;
+  if (!c) return null;
+  if (t.kind === 'image') return c.images[t.index] ? `image:${c.images[t.index].id}` : null;
+  const sec = c.sections[t.index];
+  if (!sec) return null;
+  if (!sec.id) { sec.id = nextSectionId(c); persist(); }
+  return `text:${sec.id}`;
+}
+
+function inspectorModel(t: Target): PanelModel['inspector'] {
+  const id = overrideIdFor(t);
+  if (!id) return undefined;
+  const design = resolvedDesign(project);
+  const style = design.style;
+  const override = elementOverride(project, id);
+  const d = current();
+  const onBand = design.preset.id === 'classic' && d?.pageType === 'home' && t.kind === 'head';
+  const background = override.background ?? (onBand ? style.header : style.background);
+  return {
+    kind: t.kind,
+    override,
+    defaults: {
+      fontSize: 16,
+      color: onBand ? '#ffffff' : style.text,
+      background: t.kind === 'card' && design.preset.id === 'classic' ? '#ffffff' : style.background,
+      radius: style.radius === 'square' ? 0 : style.radius === 'round' ? 16 : 6,
+      captionSize: 14,
+      captionItalic: design.preset.id === 'editorial',
+    },
+    contrastWarning: overrideContrastWarning(override.color, background, override.fontSize),
+    designLabel: design.preset.label,
+  };
+}
+
+/** Every override id a page owns, for purging when it goes away. */
+function pageOverrideIds(d: PageDraft): string[] {
+  const ids = [`head:${d.id}:headline`, `head:${d.id}:subtitle`, `head:${d.id}:lede`];
+  if (d.content) {
+    ids.push(`card:${d.content.slug}`);
+    for (const sec of d.content.sections) if (sec.id) ids.push(`text:${sec.id}`);
+    for (const im of d.content.images) ids.push(`image:${im.id}`);
+  }
+  return ids;
+}
+
 const panel = createPanel({
   model(t): PanelModel | null {
+    if (t.kind === 'head') {
+      const d = current();
+      if (!d?.content) return null;
+      const name = t.field === 'headline' ? 'Headline' : t.field === 'subtitle' ? 'Line under the headline' : 'Intro';
+      return { name, inspector: inspectorModel(t) };
+    }
     if (t.kind === 'card') {
       const target = cardDraft(t.slug);
       if (!target?.content) return null;
@@ -1979,6 +2034,7 @@ const panel = createPanel({
       const hero = pc.images[cardImageIndex(pc)];
       return {
         name: pc.navLabel,
+        inspector: inspectorModel(t),
         releases: [
           ...(target.editedFields ?? []).includes('title') ? [{ path: 'title', label: 'card title', restorable: canRestore(target, 'title') }] : [],
           ...(target.editedFields ?? []).includes('metaDescription') ? [{ path: 'metaDescription', label: 'card text', restorable: canRestore(target, 'metaDescription') }] : [],
@@ -2001,13 +2057,13 @@ const panel = createPanel({
       const level = headingLevels(c.sections)[t.index];
       const edited = new Set(d.editedFields ?? []);
       const rel = (path: string, label: string) => edited.has(path) ? [{ path, label, restorable: canRestore(d, path) }] : [];
-      return { name: s.heading ?? 'Intro',
+      return { name: s.heading ?? 'Intro', inspector: inspectorModel(t),
         releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text')],
         text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
-    return { name: im.id,
+    return { name: im.id, inspector: inspectorModel(t),
       releases: [],
       image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`], isCardImage: d.pageType === 'caseStudy' && (d.card?.imageId ? d.card.imageId === im.id : c.images[0]?.id === im.id), canCardImage: d.pageType === 'caseStudy',
         canMoveUp: pageBlocks(c).findIndex((b) => b.kind === 'image' && b.imageIndex === t.index) > 0,
@@ -2031,7 +2087,41 @@ const panel = createPanel({
   },
   onOpen(t) {
     panelTarget = t;
+    if (!t && inspectorPrior) {
+      const prior = inspectorPrior;
+      inspectorPrior = null;
+      renderControls();
+      const ctl = app.querySelector('.ctl-scroll');
+      if (ctl) ctl.scrollTop = prior.scroll;
+      if (!prior.drawerOpen) setDrawer(false);
+    }
     markPanelTarget();
+  },
+  mount() {
+    if (!inspectorPrior) {
+      inspectorPrior = { drawerOpen, scroll: app.querySelector('.ctl-scroll')?.scrollTop ?? 0 };
+    }
+    if (!drawerOpen) setDrawer(true);
+    const pane = app.querySelector<HTMLElement>('.ctl-pane');
+    if (pane) pane.innerHTML = '';
+    return pane;
+  },
+  setOverride(t, key, value) {
+    const id = overrideIdFor(t);
+    if (!id) return 'Nothing selected.';
+    if (typeof value === 'number' && !Number.isFinite(value)) return 'That is not a number.';
+    setElementOverride(project, id, { [key]: value });
+    persist();
+    reloadPreviewSoon();
+    return undefined;
+  },
+  resetOverride(t, key) {
+    const id = overrideIdFor(t);
+    if (!id) return;
+    if (key) resetElementProperty(project, id, key);
+    else resetElement(project, id);
+    persist();
+    reloadPreview();
   },
   makeCardImage(index) {
     const d = current();
@@ -2094,13 +2184,15 @@ const panel = createPanel({
     reloadPreview();
   },
   remove(t) {
-    if (t.kind === 'card') return 'Cards are not removed here.';
+    if (t.kind === 'card' || t.kind === 'head') return 'That is not removed here.';
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to remove.';
     const res = t.kind === 'image' ? removeImage(c, t.index) : removeSection(c, t.index);
     if (res.error || !res.removal) return res.error;
     if (t.kind === 'image') discardImageFile(`${d.id}/${c.images[t.index].id}`);
+    const goneId = overrideIdFor(t);
+    if (goneId) purgeElementOverrides(project, [goneId]);
     d.content = res.page;
     d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
     d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
@@ -2147,6 +2239,7 @@ const panel = createPanel({
   restoreFocus(t) {
     const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
     const sel = t.kind === 'card' ? `[data-pc-card="${t.slug}"]`
+      : t.kind === 'head' ? `[data-pc-inspect="${t.field}"]`
       : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
       : `[data-pc-figure="${t.index}"][tabindex], [data-pc-block="image"][data-pc-image="${t.index}"]`;
     doc?.querySelector<HTMLElement>(sel)?.focus();
@@ -3279,6 +3372,7 @@ app.addEventListener('click', async (e) => {
         actionLabel: 'Start over',
         danger: true,
         onConfirm: () => {
+          purgeElementOverrides(project, pageOverrideIds(page));
           page.content = undefined; page.manualEdits = false; page.editedFields = undefined; page.conflicts = undefined; page.removed = undefined;
           page.acceptedAnswers = undefined; page.acceptedPresentAs = undefined; page.answersUnlocked = undefined; page.notesReviewed = undefined; delete results[page.id];
           questionsOpen.set(page.id, true); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
@@ -3297,6 +3391,7 @@ app.addEventListener('click', async (e) => {
         actionLabel: 'Remove',
         danger: true,
         onConfirm: () => {
+          purgeElementOverrides(project, pageOverrideIds(page));
           questionsOpen.delete(page.id); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
           project.pages = project.pages.filter((p) => p.id !== page.id);
           for (const k of Object.keys(images)) if (k.startsWith(`${page.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }

@@ -549,3 +549,22 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .answers-locked :disabled{pointer-events:none}
 
 .start-switch{margin-bottom:.75rem}
+
+/* Slice 3 inspector: replaces the left panel while an element is selected */
+.ctl-pane #pc-layer{flex:1;min-height:0;display:flex}
+.ctl-pane .pcp-wrap{flex:1;min-height:0;display:flex}
+.ctl-pane .pcp{position:static;width:auto;max-height:none;flex:1;border:0;border-radius:0;box-shadow:none;background:var(--bg)}
+.ctl-pane .pcp-head h2{flex:1;font-size:1rem}
+.insp-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.insp-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.45rem 0}
+.insp-label{display:inline-flex;align-items:center;gap:.4rem;font-size:.9rem}
+.insp-dot{width:.5rem;height:.5rem;border-radius:999px;background:var(--primary);flex:none;opacity:0}
+.insp-fiddled .insp-dot{opacity:1}
+.insp-num{display:inline-flex;align-items:center;gap:.3rem}
+.insp-num input[type=number]{width:4.6rem;padding:.35rem .45rem}
+.insp-num input[type=color]{width:2.6rem;height:2rem;padding:.1rem;cursor:pointer}
+.insp-unit{color:var(--muted);font-size:.82rem;min-width:1.1rem}
+.insp-hex{color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.insp-seg button[aria-pressed=true]{background:var(--tint-2);border-color:var(--primary-d);color:var(--primary-d)}
+.insp-warn{display:block;color:var(--bad);font-size:.85rem;margin:.25rem 0}
+.insp-warn:empty{display:none}
