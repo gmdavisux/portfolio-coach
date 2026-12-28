@@ -237,7 +237,7 @@ function widthControls(ctx: Ctx, b: Block): string {
 }
 
 /** Stock Bootstrap only: H2 keeps the site's section style; H3 and H4 use Bootstrap's smaller heading sizes so they read as sub-headings. */
-const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 5: ' class="h6 text-uppercase text-body-secondary"' };
+const HEADING_CLASS: Record<number, string> = { 2: '', 3: ' class="h5 fw-bold"', 4: ' class="h6 fw-bold"', 5: ' class="h6 text-uppercase pc-muted"' };
 
 /**
  * Preview only: a heading or body field in a wrapper that holds its remove (⨉) button.
@@ -359,8 +359,7 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const dark = p.pageType === 'home';
   const { headline, subtitle } = heading(ctx, p);
   const lede = hasLede(p) ? p.sections[0].body : null;
-  const muted = dark ? 'text-white-50' : 'text-body-secondary';
-  const badge = p.pageType === 'caseStudy' ? '<p class="pc-kicker mb-2">Case study</p>' : '';
+  const muted = 'pc-muted';
   const subPlaceholder = {
     home: 'Add a sentence about the value you provide',
     caseStudy: 'Add a short line: client, project type, year',
@@ -381,7 +380,7 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
     : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
   const ledeHtml = lede ? releaseWrap(ctx, `<div class="fs-5 ${muted} mb-2 pc-lede"${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
-  const inner = `${badge}
+  const inner = `
             ${headlineHtml}
             ${sub}
             ${ledeHtml}`;

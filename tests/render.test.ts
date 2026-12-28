@@ -378,7 +378,7 @@ describe('insert zones in the editable preview', () => {
     const cs = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     cs.sections.splice(1, 0, { id: 'fact-role', heading: 'Role', body: 'Lead designer', width: 3, headingLevel: 5 });
     const preview = renderPage(p, cs, {}, { inlineCss: true, editable: true });
-    expect(preview).toMatch(/<h5 class="h6 text-uppercase text-body-secondary"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h5>/);
+    expect(preview).toMatch(/<h5 class="h6 text-uppercase pc-muted"[^>]*data-pc-field="heading" data-pc-section="1"[^>]*>Role<\/h5>/);
     expect(preview).toContain('pc-block pc-w-3');
     expect(preview).toContain('data-pc-block="text" data-pc-section="1"');
     const built = renderPage(p, cs, {});
@@ -443,9 +443,9 @@ describe('insert zones add no flow height', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
-    // The zone rule is absolute with a fixed height over the 2.5rem gap; nothing in-flow.
-    expect(preview).toContain('.pc-insert{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;');
-    expect(preview).toContain('.pc-rowwrap{position:relative;margin:2.5rem 0}');
+    // The zone rule is absolute with a fixed height over the 2rem gap; nothing in-flow.
+    expect(preview).toContain('.pc-insert{position:absolute;left:0;right:0;top:-2rem;height:2rem;');
+    expect(preview).toContain('.pc-rowwrap{position:relative;margin:2rem 0}');
     expect(preview).toContain('.pc-rowwrap .pc-row{margin:0}');
     // Every zone sits inside a row wrapper, and the trailing zone is the end one.
     expect(preview).toMatch(/<div class="pc-rowwrap">\s*<div class="pc-insert" data-pc-insert="\d+"/);
@@ -460,7 +460,7 @@ describe('insert zones add no flow height', () => {
     const built = text(files, 'work/pocket-loop/index.html');
     expect(built).not.toContain('pc-rowwrap');
     expect(built).not.toContain('pc-insert');
-    expect(text(files, 'assets/site.css')).toContain('.pc-row{margin:2.5rem 0}');
+    expect(text(files, 'assets/site.css')).toContain('.pc-row{margin:2rem 0}');
   });
 
   it('a page with no blocks shows its single zone in an empty area, not in a row', () => {
@@ -558,7 +558,7 @@ describe('headings and the page header', () => {
   it('puts client and project details in a smaller line under the case study headline', () => {
     const html = page(site(), 'work/pocket-loop/index.html');
     expect(html).toMatch(/<\/h1>\s*<p class="pc-subtitle[^"]*"[^>]*>Helion Tools · Product design · 2024<\/p>/);
-    expect(html).toContain('<p class="pc-kicker mb-2">Case study</p>');
+    expect(html).not.toContain('pc-kicker');
   });
 
   it('keeps the site name only in the browser tab title and the navbar brand', () => {

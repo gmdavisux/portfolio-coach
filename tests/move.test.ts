@@ -5,6 +5,7 @@ import { mergeRevision } from '../src/core/merge.ts';
 import { EXAMPLE_REPLIES } from '../src/core/example.ts';
 import { filledExample } from './helpers.ts';
 import type { PortfolioPageV1 } from '../src/core/types.ts';
+import { pageBlocks } from '../src/core/blocks.ts';
 
 const cs = (p = filledExample()) => p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
 const headings = (p: PortfolioPageV1) => p.sections.map((s) => s.heading);
@@ -218,14 +219,8 @@ describe('extractHandback section ids', () => {
 });
 
 describe('moveBlock (drag and drop)', () => {
-  const order = (p: PortfolioPageV1) => {
-    const out: string[] = [];
-    p.sections.forEach((s, i) => {
-      if (!(i === 0 && s.heading === null)) out.push(`text:${s.heading}`);
-      p.images.forEach((im) => { if (im.sectionIndex === i) out.push(`image:${im.id}`); });
-    });
-    return out;
-  };
+  const order = (p: PortfolioPageV1) => pageBlocks(p).map((b) =>
+    b.kind === 'text' ? `text:${p.sections[b.sectionIndex].heading}` : `image:${p.images[b.imageIndex].id}`);
 
   it('moves a text block before a later text block, photos along', () => {
     const p = cs();
@@ -255,7 +250,7 @@ describe('moveBlock (drag and drop)', () => {
     expect(headings(res.page)).toEqual([null, 'Approach', 'Prototyping', 'The problem', 'Made to be molded', 'Outcome']);
   });
 
-  it('moves an image before a text block by attaching to the section above', () => {
+  it('moves an image before a text block, including the first one', () => {
     const p = cs();
     const proto = p.images.findIndex((im) => im.id === 'prototype');
     const res = moveBlock(p, { kind: 'image', imageIndex: proto }, { kind: 'text', sectionIndex: 2 }, 'before');

@@ -55,10 +55,11 @@ problem. When the answers describe what the real problem turned out to
 be, make that discovery the turning point of the story: the problem as
 first stated, what was uncovered, the reframed problem, then the
 solution. Feature measurable results early, in the opening lines, not
-buried at the end. On a case study, right after the intro section, add
-the key facts (for example Role, Year, Client, and the strongest
-number) as small sections: heading is the label, body is the value,
-width 3, headingLevel 5. Only use numbers that appear in the answers.`;
+buried at the end, and weave them into the story where they prove the
+point. Do not add a row of key facts (Role, Year, Client, metrics) as
+small labeled blocks under the headline. Details like role, year, and
+client belong in the subtitle or the opening lines. Only use numbers
+that appear in the answers.`;
 }
 
 const CLARIFY = `You may ask up to {{maxClarifyingQuestions}} clarifying questions first,
@@ -119,8 +120,7 @@ includeInNav (boolean),
 sections (array of {id, heading, body, width, headingLevel}; heading
   may be null; id is a short tag like "sec-a1b2c3" that identifies the
   block; keep it. width is optional, see "Layout" below. headingLevel
-  is optional: 2, 3, or 4 for story headings, 5 for a small key-fact
-  label),
+  is optional: 2, 3, or 4 for story headings),
 images (array, may be empty). Each image is an object with:
   id (lowercase-hyphen name, e.g. "sketches"),
   suggestedShot (what to photograph or upload),
@@ -227,7 +227,7 @@ ${(page.sourceText ?? '').trim()}
 ---
 ${keep
     ? `Keep their words. Structure only: title, subtitle, headings, blocks,
-key-fact labels, and image spots. Sentences stay verbatim. Do not
+and image spots. Sentences stay verbatim. Do not
 reword, shorten, or add claims. You may drop navigation or boilerplate
 copied from an old site, and say so in assumptions.`
     : `Improve their words. You may shorten, reorder, and sharpen, under

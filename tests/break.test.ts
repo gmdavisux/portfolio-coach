@@ -75,7 +75,7 @@ describe('break: layout and markup', () => {
     expect(preview(base())).not.toContain('class="pc-break"');
     expect(out).toContain('.pc-break{'); // the marker's CSS is inline in the Preview only
     // The marker is an absolute overlay in the row gap: zero flow height, hidden at rest.
-    expect(out).toContain('.pc-break{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;opacity:0;pointer-events:none;');
+    expect(out).toContain('.pc-break{position:absolute;left:0;right:0;top:-2rem;height:2rem;opacity:0;pointer-events:none;');
   });
   it('names an image marker by its id, with no idle text', () => {
     const c = add(add(base(), { kind: 'image', imageIndex: 1 }), { kind: 'text', sectionIndex: 3 });

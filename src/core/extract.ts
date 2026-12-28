@@ -434,6 +434,7 @@ function normalize(p: PortfolioPageV1): PortfolioPageV1 {
       width: i.width ?? defaultWidth(i.purpose),
       ...(i.outline === false ? { outline: false } : {}),
       ...(i.breakBefore === true ? { breakBefore: true } : {}),
+      ...(i.beforeSection === true ? { beforeSection: true } : {}),
       ...(i.caption?.trim() ? { caption: i.caption.trim() } : {}),
       alt: i.alt.trim(),
       sectionIndex: i.sectionIndex >= insertAt ? i.sectionIndex + factBlocks.length : i.sectionIndex,

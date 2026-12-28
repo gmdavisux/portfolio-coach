@@ -367,13 +367,14 @@ export function moveBlock(
     const first = p.images.findIndex((im, j) => j !== ref.imageIndex && im.sectionIndex === owner);
     beforeImage = first === -1 ? null : first;
   } else {
-    owner = target.sectionIndex - 1;
-    if (owner < 0) return { page, ref, error: 'Nothing can move above the first block.', mapPath: (path) => path };
+    owner = target.sectionIndex;
     beforeImage = null;
   }
   if (!p.sections[owner]) return { page, ref, error: 'That spot is not on the page.', mapPath: (path) => path };
   const [movedImage] = p.images.splice(ref.imageIndex, 1);
   movedImage.sectionIndex = owner;
+  if (target !== 'end' && target.kind === 'text' && position === 'before') movedImage.beforeSection = true;
+  else delete movedImage.beforeSection;
   let at: number;
   if (beforeImage === null) {
     // End of the owner's images: after the last image attached to it, else at the list end.

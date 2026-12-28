@@ -25,7 +25,7 @@ export interface PanelModel {
   /** Image id, the text block's heading, or the case study's menu label, for the panel title. */
   name: string;
   text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 5; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
-  image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean; isCardImage: boolean; canCardImage: boolean };
+  image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean; isCardImage: boolean; canCardImage: boolean; canMoveUp: boolean; canMoveDown: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   /** Hand-edited fields on this block that can be un-edited here. */
   releases?: { path: string; label: string; restorable?: boolean }[];
@@ -92,6 +92,13 @@ export function createPanel(actions: PanelActions) {
       <div class="pcp-choices">
         ${m.canCardImage ? `<button type="button" class="ghost small" data-pcp-card-image data-testid="panel-make-card-image"${m.isCardImage ? ' disabled aria-pressed="true"' : ''}>${m.isCardImage ? 'On home card' : 'Use on home card'}</button>` : ''}
       </div>
+      <section aria-label="Move">
+        <h3 class="pcp-sub">Move</h3>
+        <div class="pcp-choices">
+          <button type="button" class="ghost small" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this image up"${m.canMoveUp ? '' : ' disabled'}>Move up</button>
+          <button type="button" class="ghost small" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this image down"${m.canMoveDown ? '' : ' disabled'}>Move down</button>
+        </div>
+      </section>
       <label class="pcp-field"><span class="pcp-label">Notes <small>(not shown on the page)</small></span>
         <textarea rows="2" data-pcp-field="description" data-testid="panel-description">${esc(m.description)}</textarea></label>
       `;
@@ -258,7 +265,7 @@ export function createPanel(actions: PanelActions) {
     }
     else if (b.hasAttribute('data-pcp-remove')) askRemove();
     else if (b.hasAttribute('data-pcp-move')) {
-      if (open?.kind !== 'text') return;
+      if (!open || open.kind === 'card') return;
       const direction = b.dataset.pcpMove === 'up' ? 'up' : 'down';
       const res = actions.move(open, direction);
       if (typeof res === 'string') {

@@ -433,12 +433,16 @@ function generateSiteCss(s: SiteStyle): string {
     css = css.replace('body{margin:0;', `body{background:${s.background};margin:0;`);
   }
   const extra: string[] = [];
+  // Muted text (subtitle, intro, small labels) is the text color blended
+  // toward the background, so it stays readable on dark styles too.
+  extra.push(`.pc-muted{color:${mixHex(s.text, s.background, 0.35)}}`);
   const headerIsDefault = sameHex(s.header, DEFAULT_SITE_STYLE.header);
   const textIsDefault = sameHex(s.text, '#222222');
   if (!headerIsDefault || !textIsDefault) {
     const ink = headerInk(s.header, s.text);
     extra.push(`:root{--pc-on-header:${ink}}`);
-    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .pc-subtitle,.pc-hero .pc-lede,.pc-hero .pc-facts dt,.pc-hero .pc-facts dd,.pc-hero .text-white,.pc-hero .text-white-50{color:var(--pc-on-header)!important}');
+    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline,.pc-hero .text-white{color:var(--pc-on-header)!important}');
+    extra.push(`.pc-hero .pc-subtitle,.pc-hero .pc-lede{color:${mixHex(ink, s.header, 0.3)}!important}`);
     extra.push('.navbar-dark .navbar-brand,.navbar-dark .navbar-nav .nav-link{color:var(--pc-on-header)!important}');
     extra.push('.site-footer{color:var(--pc-on-header)}');
     if (inkIsDark(ink)) {

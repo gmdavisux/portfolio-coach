@@ -7,7 +7,7 @@ import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makePro
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, maxHeadingLevel, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, maxHeadingLevel, pageBlocks, type BlockRef } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
@@ -150,6 +150,7 @@ function settleConfirm(ok: boolean): void {
   pendingConfirm = null;
   if (!req) return;
   if (ok) req.onConfirm(); else req.onCancel?.();
+  render();
 }
 let importError = '';
 /** Export as editable: opt-in, session only. When on, downloading the site
@@ -1719,7 +1720,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const line = doc.createElement('div');
     line.className = 'pc-drop-line';
     line.dataset.testid = 'drop-line';
-    let drop: { target: BlockRef | 'end'; position: 'before' | 'after' } | null = null;
+    let drop: { target: BlockRef | 'end'; position: 'before' | 'after'; side: boolean } | null = null;
     const pickDrop = (x: number, y: number) => {
       const others = allBlocks().filter((b) => b !== blk);
       if (!others.length) { drop = null; line.remove(); return; }
@@ -1737,9 +1738,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
         ? (x < r.left + r.width / 2 ? 'before' : 'after')
         : (y < r.top + r.height / 2 ? 'before' : 'after');
       const last = others[others.length - 1];
-      drop = best === last && position === 'after' ? { target: 'end', position } : { target: refOf(best), position };
-      const rowW = best.closest('.pc-row')?.getBoundingClientRect().width ?? r.width;
-      if (inBand && r.width < rowW * 0.9) {
+      drop = best === last && position === 'after' && !inBand ? { target: 'end', position, side: false } : { target: refOf(best), position, side: inBand };
+      if (inBand) {
         line.style.width = '4px'; line.style.height = `${r.height}px`;
         line.style.left = `${(position === 'before' ? r.left : r.right) - 2}px`;
         line.style.top = `${r.top}px`;
@@ -1777,7 +1777,26 @@ function wirePreview(frame: HTMLIFrameElement): void {
       ghost.remove(); line.remove();
       if (!active) return;
       dragSuppressClickUntil = Date.now() + 250;
-      if (commit && !cancelled && drop) applyMove(ref, drop.target, drop.position);
+      if (commit && !cancelled && drop) {
+        if (drop.side && drop.target !== 'end') {
+          // Dropping beside a block makes a two-column row: shrink both
+          // to half width when they would not fit side by side.
+          const d = current();
+          if (d?.content) {
+            const targetBlk = allBlocks().find((b) => JSON.stringify(refOf(b)) === JSON.stringify(drop!.target));
+            const targetCols = targetBlk ? colsOf(targetBlk) : 12;
+            if (colsOf(blk) + targetCols > 12) {
+              let page = setBlockWidth(d.content, ref, 6).page;
+              page = setBlockWidth(page, drop.target, 6).page;
+              d.content = page;
+            }
+            const second = drop.position === 'before' ? drop.target : ref;
+            d.content = setBlockBreak(d.content, second, false).page;
+            saveEdited(d);
+          }
+        }
+        applyMove(ref, drop.target, drop.position);
+      }
     };
     const up = () => done(true);
     const cancel = () => { cancelled = true; done(false); };
@@ -1981,7 +2000,9 @@ const panel = createPanel({
     if (!im) return null;
     return { name: im.id,
       releases: [],
-      image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`], isCardImage: d.pageType === 'caseStudy' && (d.card?.imageId ? d.card.imageId === im.id : c.images[0]?.id === im.id), canCardImage: d.pageType === 'caseStudy' } };
+      image: { caption: im.caption ?? '', alt: im.alt, outline: im.outline !== false, description: im.description ?? '', hasFile: !!images[`${d.id}/${im.id}`], isCardImage: d.pageType === 'caseStudy' && (d.card?.imageId ? d.card.imageId === im.id : c.images[0]?.id === im.id), canCardImage: d.pageType === 'caseStudy',
+        canMoveUp: pageBlocks(c).findIndex((b) => b.kind === 'image' && b.imageIndex === t.index) > 0,
+        canMoveDown: (() => { const bs = pageBlocks(c); return bs.findIndex((b) => b.kind === 'image' && b.imageIndex === t.index) < bs.length - 1; })() } };
   },
   setField(index, field, value) {
     const d = current();
@@ -2081,10 +2102,27 @@ const panel = createPanel({
     return undefined;
   },
   move(t, direction) {
-    if (t.kind !== 'text') return 'Only text blocks move.';
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to move.';
+    if (t.kind === 'image') {
+      const blocks = pageBlocks(c);
+      const at = blocks.findIndex((b) => b.kind === 'image' && b.imageIndex === t.index);
+      const neighbor = blocks[at + (direction === 'up' ? -1 : 1)];
+      if (!neighbor) return 'That image is already at the end.';
+      const target = neighbor.kind === 'text'
+        ? { kind: 'text' as const, sectionIndex: neighbor.sectionIndex }
+        : { kind: 'image' as const, imageIndex: neighbor.imageIndex };
+      const res = moveBlock(c, { kind: 'image', imageIndex: t.index }, target, direction === 'up' ? 'before' : 'after');
+      if (res.error) return res.error;
+      d.content = res.page;
+      saveEdited(d);
+      const idx = res.ref.kind === 'image' ? res.ref.imageIndex : t.index;
+      previewRefocus = `[data-pc-block="image"][data-pc-image="${idx}"]`;
+      reloadPreview();
+      return idx;
+    }
+    if (t.kind !== 'text') return 'Cards do not move.';
     // A move shifts positional paths, so it sets the content directly and
     // remaps the hand-edit paths, like insert and remove do.
     const res = moveSection(c, t.index, direction);
@@ -2310,14 +2348,9 @@ function styleDrawer(): string {
       <details class="style-add-font">
         <summary>Add a Google font <span class="chev" aria-hidden="true"></span></summary>
       <div class="style-custom-font">
-        <input type="text" data-custom-font-name data-testid="style-custom-font-name" placeholder="Libre Baskerville" aria-label="Google font family name" spellcheck="false" autocomplete="off">
-        <select data-custom-font-slot data-testid="style-custom-font-slot" aria-label="Use added font for">
-          <option value="headingFont">Headings</option>
-          <option value="bodyFont">Body</option>
-        </select>
-        <button type="button" class="ghost small" data-act="style-add-font" data-testid="style-add-font"${customFontBusy ? ' disabled' : ''}>${customFontBusy ? 'Checking…' : 'Add'}</button>
+        <input type="text" data-custom-font-name data-testid="style-custom-font-name" placeholder="Libre Baskerville, then Enter" aria-label="Google font family name" spellcheck="false" autocomplete="off">
+        <span class="warn-small" data-testid="style-custom-font-msg" role="status">${esc(customFontMsg || 'Exactly as Google Fonts lists it.')}</span>
       </div>
-      <p class="warn-small" data-testid="style-custom-font-msg" role="status">${esc(customFontMsg || 'Type the family name exactly as Google Fonts lists it.')}</p>
       </details>
       <div class="style-label">Corners</div>
       <span class="btn-group" role="group" aria-label="Corners">
@@ -2432,8 +2465,6 @@ function setCustomFontMsg(msg: string): void {
 async function addCustomFont(): Promise<void> {
   if (customFontBusy) return;
   const input = app.querySelector<HTMLInputElement>('[data-custom-font-name]');
-  const slotEl = app.querySelector<HTMLSelectElement>('[data-custom-font-slot]');
-  const slot = slotEl?.value === 'bodyFont' ? 'bodyFont' : 'headingFont';
   const name = sanitizeCustomFontName(input?.value ?? '');
   if (!name) {
     setCustomFontMsg('Type a family name using letters, numbers, spaces, and hyphens, as Google Fonts lists it.');
@@ -2442,18 +2473,11 @@ async function addCustomFont(): Promise<void> {
   const cur = resolveStyle(project.style);
   const curated = FONT_OPTIONS.find((f) => f.label.toLowerCase() === name.toLowerCase());
   if (curated) {
-    const role: FontRole = slot === 'headingFont' ? 'heading' : 'body';
-    if (isFontChoiceForRole(curated.id, role, cur.customFonts)) {
-      setStyle({ ...cur, [slot]: curated.id });
-      setCustomFontMsg(`${curated.label} is already in the list. It is now your ${slot === 'headingFont' ? 'heading' : 'body'} font.`);
-    } else {
-      setCustomFontMsg(`${curated.label} is a heading font only, so it cannot be the body font.`);
-    }
+    setCustomFontMsg(`${curated.label} is already in the lists.`);
     return;
   }
   customFontBusy = true;
-  const button = app.querySelector<HTMLButtonElement>('[data-testid=style-add-font]');
-  if (button) { button.disabled = true; button.textContent = 'Checking…'; }
+  setCustomFontMsg('Checking…');
   try {
     let bold = true;
     let res = await fetch(customFontCssUrl(name, true));
@@ -2469,16 +2493,14 @@ async function addCustomFont(): Promise<void> {
       ...(cur.customFonts ?? []).filter((f) => f.name.toLowerCase() !== name.toLowerCase()),
       { name, bold },
     ];
-    setStyle({ ...cur, customFonts, [slot]: customFontId(name) });
+    setStyle({ ...cur, customFonts });
     ensureBuilderFonts();
     if (input) input.value = '';
-    setCustomFontMsg(`Added ${name}. It is now your ${slot === 'headingFont' ? 'heading' : 'body'} font, and it stays in both lists.`);
+    setCustomFontMsg(`Added ${name} to both lists.`);
   } catch {
     setCustomFontMsg('Could not reach Google Fonts to check that name. Check your connection and try again.');
   } finally {
     customFontBusy = false;
-    const btn = app.querySelector<HTMLButtonElement>('[data-testid=style-add-font]');
-    if (btn) { btn.disabled = false; btn.textContent = 'Add'; }
   }
 }
 

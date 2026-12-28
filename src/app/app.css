@@ -206,9 +206,8 @@ button .pc-icon{vertical-align:-.2em}
 .style-add-font[open] summary .chev{transform:rotate(-135deg)}
 @media (prefers-reduced-motion:reduce){.style-add-font summary .chev{transition:none}}
 .style-add-font .style-custom-font{margin-top:.5rem}
-.style-custom-font{display:flex;gap:.5rem;flex-wrap:wrap}
+.style-custom-font{display:flex;gap:.5rem;align-items:center}
 .style-custom-font input{flex:1 1 9rem;width:auto}
-.style-custom-font select{flex:none}
 .style-warn{margin:.75rem 0;padding:.6rem .75rem;border:1px solid var(--bad);background:var(--bad-bg);border-radius:6px}
 .style-foot{position:sticky;bottom:-1.5rem;display:flex;justify-content:flex-end;gap:.5rem;margin:1rem -1.1rem -1.5rem;padding:.75rem 1.1rem;background:var(--surface);border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.style-drawer{animation:none}}

@@ -13,7 +13,7 @@ import { toCols, widthPhrase } from './blocks.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
-const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore', 'crop', 'purpose'] as const;
+const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore', 'beforeSection', 'crop', 'purpose'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;

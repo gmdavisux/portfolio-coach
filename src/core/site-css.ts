@@ -22,8 +22,8 @@ main{flex:1 0 auto}
 .pc-hero h1{max-width:22ch;letter-spacing:-.015em;line-height:1.08}
 .pc-headline{max-width:28ch;letter-spacing:-.015em;line-height:1.1}
 .pc-lede p{margin-bottom:.5rem}
+.pc-muted{color:#6f6f6f}
 .pc-head{padding-top:2.5rem}
-.pc-kicker{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.11em;color:var(--bs-primary)}
 .pc-subtitle{font-size:1.15rem;font-weight:500}
 /* Two measures: wide 1140px for header, hero, work, and footer; text 960px
    for content and pager. Bootstrap containers grow wider at 1400px and up,
@@ -31,8 +31,8 @@ main{flex:1 0 auto}
    keep their own narrower cap. */
 @media (min-width:1400px){.container:not(.pc-content):not(.pc-pager){max-width:1140px}}
 .pc-content{max-width:960px;margin:0 auto}
-.pc-row{margin:2.5rem 0}
-.pc-row+.pc-row{margin-top:2.5rem}
+.pc-row{margin:2rem 0}
+.pc-row+.pc-row{margin-top:2rem}
 .pc-section{margin:3rem auto}
 .pc-block .pc-figure{margin:0}
 .pc-text h2{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:1rem}
@@ -133,12 +133,12 @@ const EDIT_PREVIEW_CSS = `
 body.pc-drag-active{cursor:grabbing;user-select:none}
 body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-/* The break marker is an absolute overlay in the 2.5rem row gap above the row it
+/* The break marker is an absolute overlay in the 2rem row gap above the row it
    breaks before: zero flow height, invisible at rest, so edit layout matches the
    published page. Hovering the gap or the row below (or keyboard focus) shows a
    dotted line across the gap and a small icon button to remove the break. The hit
    area is the full gap band, shared with the insert zone. */
-.pc-break{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;opacity:0;pointer-events:none;z-index:8}
+.pc-break{position:absolute;left:0;right:0;top:-2rem;height:2rem;opacity:0;pointer-events:none;z-index:8}
 .pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--bs-primary)}
 .pc-rowwrap:hover .pc-break,.pc-rowwrap:focus-within .pc-break{opacity:1}
 .pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--bs-primary);background:#fff;color:var(--bs-primary-text-emphasis);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
@@ -165,16 +165,16 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 /* A block with both its heading and its body removed: still a block in the preview,
    with a note, so the person can click it and add one back. Never in the built site. */
 .pc-empty-block{padding:1rem;border:2px dashed #ced4da;border-radius:6px;color:#868e96;font:14px system-ui;text-align:center}
-/* Insert zones add no height: each row sits in a wrapper that carries the row's 2.5rem
+/* Insert zones add no height: each row sits in a wrapper that carries the row's 2rem
    margin (the built site keeps that margin on the row, so the spacing is identical), and the
    zone is absolutely positioned over the margin gap above its row, or below the last row.
    Hovering the gap shows the dotted outline across the full content width and one dotted
    it opens a small menu with "Add text block" and "Add image". A page with no blocks gets
    one zone in an empty area instead. */
-.pc-rowwrap{position:relative;margin:2.5rem 0}
+.pc-rowwrap{position:relative;margin:2rem 0}
 .pc-rowwrap .pc-row{margin:0}
-.pc-insert{position:absolute;left:0;right:0;top:-2.5rem;height:2.5rem;border-radius:6px}
-.pc-insert-end{top:auto;bottom:-2.5rem}
+.pc-insert{position:absolute;left:0;right:0;top:-2rem;height:2rem;border-radius:6px}
+.pc-insert-end{top:auto;bottom:-2rem}
 .pc-insert:hover,.pc-insert:focus-within{outline:2px dotted var(--bs-primary);outline-offset:3px}
 .pc-insert-empty{position:relative;min-height:5rem}
 .pc-insert-empty .pc-insert{top:0;bottom:0;height:auto;outline:2px dotted #ced4da;outline-offset:3px}

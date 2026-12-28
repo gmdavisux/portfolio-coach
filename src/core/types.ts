@@ -68,6 +68,8 @@ export interface ImageSlot {
   crop?: ImageCrop;
   /** Optional. True starts a new row at this image even when it would fit beside the block before. Stored only when on. Added by hand; not in the AI prompt. */
   breakBefore?: boolean;
+  /** Optional. True shows the image before its section's text instead of after it. Stored only when on. Added by hand; not in the AI prompt. */
+  beforeSection?: boolean;
   /** Optional. A short line shown under the image. Missing or empty means no caption. */
   caption?: string;
   alt: string;
