@@ -284,12 +284,41 @@ export interface SiteStyle {
   radius: CornerRadius;
 }
 
+export const PRESET_IDS = ['classic', 'editorial'] as const;
+export type PresetId = (typeof PRESET_IDS)[number];
+
+/** Site-level fiddles inside one design. Absolute values; switching designs
+ *  does not carry them, switching back restores them. */
+export type DesignTokens = Partial<SiteStyle>;
+
+export interface SlotChoices {
+  nav: 'top-bar' | 'quiet-ruled';
+  intro: 'band' | 'statement';
+  listing: 'cards' | 'index';
+  caseStudy: 'reading-column';
+}
+
+/** One design's stash: everything that belongs to the design, not the content. */
+export interface DesignStash {
+  presetId: PresetId;
+  /** Pinned preset version this site was built with. */
+  presetVersion: number;
+  tokens: DesignTokens;
+  slots: SlotChoices;
+  /** Per-element overrides by stable block id. Structure only in Slice 2;
+   *  the inspector (Slice 3) fills these in. */
+  elements: Record<string, Record<string, unknown>>;
+}
+
 export interface SiteProject {
   version: 1;
   settings: SiteSettings;
   pages: PageDraft[];
-  /** Absent means the built-in default look. */
+  /** Effective style of the active design, kept in sync for older readers.
+   *  The design state below is the source of truth. */
   style?: SiteStyle;
+  activeDesignId?: PresetId;
+  designs?: Partial<Record<PresetId, DesignStash>>;
 }
 
 /** Map of "slug/imageId" -> file. */

@@ -6,6 +6,7 @@ import { addEdited } from './merge.ts';
 import { isDraftMode } from './draft-mode.ts';
 import { presentAsOf } from './questions.ts';
 import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
+import { ensureDesignState } from './design.ts';
 import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
 import type { PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
@@ -132,6 +133,9 @@ export function migrateProject(project: SiteProject): SiteProject {
   // Pin that look explicitly so the new blue default only reaches new
   // projects; a stored style is resolved and kept as it was.
   p.style = p.style ? resolveStyle(p.style) : { ...LEGACY_DEFAULT_SITE_STYLE };
+  // Design state: older saves become Classic with the site style above
+  // folded into its stash, so the upgrade changes nothing visually.
+  ensureDesignState(p);
   const siteNames = siteNameVariants(p);
   for (const d of p.pages) {
     migrateSteering(d);

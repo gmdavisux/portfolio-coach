@@ -5,6 +5,7 @@ import { escapeHtml as esc, inline, markdownToHtml, stripInline } from './markdo
 import { pageDir, rootPrefix, imagePath } from './paths.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
+import { resolvedDesign, type DesignChoice, type ResolvedDesign } from './design.ts';
 import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
@@ -27,10 +28,13 @@ export interface RenderOptions {
   imageUrl?: (key: string) => string | undefined;
   /** In-app preview only: adds data attributes, width bar and editing styles. Never used for the built site. */
   editable?: boolean;
+  /** Preview a design without committing it. */
+  design?: DesignChoice;
 }
 
 interface Ctx {
   project: SiteProject;
+  design: ResolvedDesign;
   pages: PortfolioPageV1[]; // validated content, in site order
   images: ImageStore;
   opts: RenderOptions;
@@ -52,7 +56,7 @@ export function sitePages(project: SiteProject): PortfolioPageV1[] {
 
 function ctxFor(project: SiteProject, images: ImageStore, opts: RenderOptions): Ctx {
   const { ownerName, siteName, workHeading } = resolveSiteText(project);
-  return { project, pages: sitePages(project), images, opts, siteName, ownerName, workHeading };
+  return { project, design: resolvedDesign(project, opts.design), pages: sitePages(project), images, opts, siteName, ownerName, workHeading };
 }
 
 function imgSrc(ctx: Ctx, slug: string, slot: ImageSlot, prefix: string): string | null {
@@ -157,7 +161,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   const base = ctx.project.settings.siteUrl.replace(/\/+$/, '');
   const canonical = page && base ? `\n  <link rel="canonical" href="${esc(`${base}/${dir}`)}">` : '';
   const css = ctx.opts.inlineCss
-    ? `<style>${siteCss(ctx.project.style)}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
+    ? `<style>${siteCss(ctx.design.style, ctx.design.preset.id)}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
     : `<link href="${prefix}assets/site.css" rel="stylesheet">`;
   return `<!doctype html>
 <html lang="en">
@@ -172,7 +176,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <meta name="generator" content="Benchdog Works v0.9">
   ${css}
 </head>
-<body>
+<body class="pc-design-${ctx.design.preset.id}">
   ${navHtml(ctx, page, prefix)}
   <main id="content">
 ${main}
@@ -383,6 +387,15 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
             ${headlineHtml}
             ${sub}
             ${ledeHtml}`;
+  if (ctx.design.slots.intro === 'statement') {
+    return `    <div class="pc-container pc-content pc-ed-head">
+            ${headlineHtml}
+            <div class="pc-ed-meta">
+            ${sub}
+            ${ledeHtml}
+            </div>
+    </div>`;
+  }
   const top = dark
     ? `    <div class="pc-container-fluid pc-hero">
       <div class="pc-container">
@@ -448,6 +461,31 @@ function workCards(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
+function workIndex(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const rows = work.map((p, i) => {
+    const hero = p.images[cardImageIndex(p)];
+    const photo = cardPhoto(ctx, p, prefix);
+    const line = outlineClass(hero);
+    const media = photo
+      ? `<img src="${esc(photo.src)}" class="pc-index-thumb${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
+      : `<span class="pc-index-ph${line}" aria-hidden="true">${esc(p.navLabel)}</span>`;
+    const num = String(i + 1).padStart(2, '0');
+    return `<li><a class="pc-index-row" href="${prefix}${pageDir(p)}"${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-index-num" aria-hidden="true">${num}</span><span class="pc-index-main">${releaseWrap(ctx, `<h3 class="pc-index-title"${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-index-text"${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span>${media}</a></li>`;
+  }).join('\n        ');
+  return `    <section class="pc-container pc-section pc-index" id="work">
+      ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
+      <ol class="pc-index-list">
+        ${rows}
+      </ol>
+    </section>`;
+}
+
+function workListing(ctx: Ctx, prefix: string): string {
+  return ctx.design.slots.listing === 'index' ? workIndex(ctx, prefix) : workCards(ctx, prefix);
+}
+
 function contactDetails(draft: PageDraft | undefined): string {
   if (!draft) return '';
   const a = draft.answers;
@@ -468,7 +506,7 @@ export function renderPage(project: SiteProject, page: PortfolioPageV1, images: 
   let main = pageHead(ctx, page, prefix) + `\n    <div class="pc-container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
-  if (page.pageType === 'home') main += workCards(ctx, prefix) + '\n';
+  if (page.pageType === 'home') main += workListing(ctx, prefix) + '\n';
   if (page.pageType === 'caseStudy') main += caseStudyPager(ctx, page, prefix);
   return layout(ctx, page, pageTitle(ctx, page), page.metaDescription, main);
 }
@@ -487,7 +525,10 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const main = `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>\n${workCards(ctx, '')}\n`;
+  const head = ctx.design.slots.intro === 'statement'
+    ? `    <div class="pc-container pc-content pc-ed-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
+    : `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>`;
+  const main = `${head}\n${workListing(ctx, '')}\n`;
   return layout(ctx, null, ctx.siteName, ctx.siteName, main);
 }
 
@@ -540,7 +581,7 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
   }
   if (!project.settings.siteUrl) warnings.push('Set the site address (for example https://yourname.github.io) so the sitemap has full links.');
   files.push({ path: '404.html', content: notFound(ctx) });
-  files.push({ path: 'assets/site.css', content: siteCss(project.style) });
+  files.push({ path: 'assets/site.css', content: siteCss(ctx.design.style, ctx.design.preset.id) });
   files.push({ path: 'sitemap.xml', content: renderSitemap(project) });
   files.push({
     path: 'robots.txt',
@@ -551,6 +592,10 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
   const manifest = {
     generator: 'benchdog-works',
     version: 1,
+    design: {
+      presetId: ctx.design.preset.id,
+      presetVersion: ctx.design.stash.presetVersion,
+    },
     files: [...files.map((f) => f.path), MANIFEST_PATH].sort(),
     project,
   };

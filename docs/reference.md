@@ -82,14 +82,22 @@ checkbox (in an image's Options panel, or under "More" in Page settings) turns i
 pages saved before this existed and for a new AI reply that leaves the field out. The same
 border is used in the preview, the downloaded zip, and GitHub publish.
 
-**Site style.** **Site style**, in the bar above the preview, slides in from the right. Presets: Classic
-dark band (the original look), Light, Warm, and Bold. You can also set the primary color, page
+**Site style.** **Site style**, in the bar above the preview, slides in from the right, with two
+tabs: **Design** and **Fonts & colors**. **Design** switches between Classic (dark band, card
+grid; the original look) and Editorial (serif, hairline rules, numbered index of work, no band).
+Picking a design previews it live on the current page and changes nothing until **Done**;
+Cancel, Escape, the ×, or a click outside backs out of everything since the drawer opened.
+A design first shows as it was designed, with its own fonts and colors; make it yours afterward
+on **Fonts & colors**. Each design keeps its own fonts, colors, and tweaks, so switching back
+restores them. Text, layout, images, hand edits, and the formatting inside your writing are
+shared by every design and never move. On **Fonts & colors**, color presets (Classic, Light, Warm,
+Bold) set a starting palette. You can also set the primary color, page
 background, text color, header band (top bar, home band, and footer), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.
 Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
 contact Google. System fonts and Georgia don't. If the text color is hard to read on the
-page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). Close the
-drawer with ×, Escape, or a click outside it.
+page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). **Done** keeps
+everything; ×, Escape, Cancel, or a click outside discards it.
 
 **Widths and rows.** Width is a number of grid columns, 1 to 12, at desktop size
 (`pc-w-N` in a 12-column CSS grid; always full width on phones). The preview shows a 12-segment
@@ -202,7 +210,8 @@ src/core/            pure, unit-tested logic (no DOM)
   markdown.ts        the limited Markdown allowed in section bodies (escaped, safe links only)
   remove.ts          removing an image or text block, and keeping it removed through a revise
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
-  site-css.ts        Benchdog's own stylesheet for generated sites (Classic design, no framework)
+  design.ts          presets as data, per-design stash, switching
+  site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial, no framework)
   style.ts           Site style presets, contrast check, and the generated stylesheet
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)

@@ -113,6 +113,67 @@ button{font-family:inherit;font-size:inherit;line-height:inherit}
 @media print{.header,.site-footer,.pc-pager{display:none}body{display:block;min-height:0;padding-top:0}}
 `;
 
+
+/** Editorial preset: the portfolio as a magazine. Serif display, warm paper,
+ *  hairline rules instead of cards and bands, numbered index listing.
+ *  Layered over the Classic base; every rule is scoped to the design class
+ *  on <body>, so Classic output is byte-identical with or without it.
+ *  Deliberate breaks, earned by the premise: listing numbers (curated order
+ *  is information) and serif display with italic accents. No kickers, no
+ *  gradient text, no glass, no side stripes. */
+export const EDITORIAL_CSS = `
+.pc-design-editorial{--pc-rule:color-mix(in srgb,var(--pc-ink) 22%,transparent);line-height:1.7}
+.pc-design-editorial .header{background:var(--pc-paper);border-bottom:1px solid var(--pc-rule)}
+.pc-design-editorial .pc-navbar{padding:.9rem 0}
+.pc-design-editorial .pc-brand{color:var(--pc-ink);font-size:1rem;font-weight:400;letter-spacing:.14em;text-transform:uppercase}
+.pc-design-editorial .pc-brand:hover,.pc-design-editorial .pc-brand:focus{color:var(--pc-primary)}
+.pc-design-editorial .pc-brand-studio{opacity:.6}
+.pc-design-editorial .pc-nav-link{color:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));font-size:.85rem;letter-spacing:.12em;text-transform:uppercase}
+.pc-design-editorial .pc-nav-link:hover,.pc-design-editorial .pc-nav-link:focus{color:var(--pc-primary)}
+.pc-design-editorial .pc-nav-link.active{color:var(--pc-ink);text-decoration:underline;text-underline-offset:.35em}
+.pc-design-editorial .pc-nav-toggler{color:var(--pc-ink);border-color:var(--pc-rule)}
+.pc-design-editorial .pc-nav-toggler-icon{filter:invert(1)}
+.pc-design-editorial .pc-dropdown-menu{background:var(--pc-paper);border:1px solid var(--pc-rule);border-radius:0;box-shadow:none}
+.pc-design-editorial .pc-dropdown-item{color:var(--pc-ink)}
+.pc-design-editorial .pc-dropdown-item:hover,.pc-design-editorial .pc-dropdown-item:focus{background:color-mix(in srgb,var(--pc-ink) 6%,var(--pc-paper));color:var(--pc-primary)}
+.pc-design-editorial .pc-dropdown-item.active{background:transparent;color:var(--pc-primary)}
+.pc-design-editorial .pc-ed-head{padding-top:4.5rem;padding-bottom:1rem}
+.pc-design-editorial .pc-headline{font-size:clamp(2.4rem,1.6rem + 3.4vw,4.4rem);font-weight:400;letter-spacing:-.02em;line-height:1.04;max-width:18ch;margin-bottom:1.5rem}
+.pc-design-editorial .pc-ed-meta{display:grid;grid-template-columns:1fr;gap:.5rem;border-top:1px solid var(--pc-rule);padding-top:1rem}
+@media (min-width:992px){.pc-design-editorial .pc-ed-meta{grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:3rem}.pc-design-editorial .pc-ed-meta .pc-lede{grid-column:2}}
+.pc-design-editorial .pc-subtitle{font-size:1.05rem;font-style:italic;font-weight:400;margin-bottom:0}
+.pc-design-editorial .pc-lede{font-size:1.2rem;line-height:1.6}
+.pc-design-editorial .pc-content{max-width:880px}
+.pc-design-editorial .pc-text h2,.pc-design-editorial .pc-section h2{font-size:1.7rem;font-weight:400;letter-spacing:-.01em;margin-top:1rem}
+.pc-design-editorial .pc-h5{font-size:1.25rem;font-weight:400;font-style:italic}
+.pc-design-editorial .pc-h6{font-size:.85rem;font-weight:400;letter-spacing:.12em;text-transform:uppercase}
+.pc-design-editorial .pc-body{max-width:68ch}
+.pc-design-editorial .pc-caption{font-style:italic;opacity:1;color:color-mix(in srgb,var(--pc-ink) 68%,var(--pc-paper))}
+.pc-design-editorial .pc-img,.pc-design-editorial .pc-crop,.pc-design-editorial .pc-placeholder{border-radius:0}
+.pc-design-editorial .pc-placeholder{background:transparent;border:1px dashed var(--pc-rule)}
+.pc-design-editorial .pc-section{margin:4rem auto}
+.pc-design-editorial .pc-index{max-width:960px}
+.pc-design-editorial .pc-index h2{border-bottom:2px solid var(--pc-ink);padding-bottom:.75rem;margin-bottom:0}
+.pc-design-editorial .pc-index-list{list-style:none;margin:0;padding:0}
+.pc-design-editorial .pc-index-row{display:grid;grid-template-columns:3rem 1fr;column-gap:1.25rem;align-items:start;padding:1.4rem 0;border-bottom:1px solid var(--pc-rule);color:inherit;text-decoration:none}
+@media (min-width:768px){.pc-design-editorial .pc-index-row{grid-template-columns:3.5rem 1fr 10rem;column-gap:2rem}}
+.pc-design-editorial .pc-index-num{color:var(--pc-primary);font-size:1rem;padding-top:.45rem;font-variant-numeric:tabular-nums}
+.pc-design-editorial .pc-index-title{font-size:clamp(1.5rem,1.2rem + 1.2vw,2.1rem);font-weight:400;letter-spacing:-.015em;line-height:1.15;margin-bottom:.35rem}
+.pc-design-editorial .pc-index-row:hover .pc-index-title,.pc-design-editorial .pc-index-row:focus-visible .pc-index-title{color:var(--pc-primary)}
+.pc-design-editorial .pc-index-text{color:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));margin-bottom:0;max-width:56ch}
+.pc-design-editorial .pc-index-thumb{display:none}
+@media (min-width:768px){.pc-design-editorial .pc-index-thumb{display:block;width:10rem;aspect-ratio:4/3;object-fit:cover}}
+.pc-design-editorial .pc-index-ph{display:none}
+@media (min-width:768px){.pc-design-editorial .pc-index-ph{display:flex;align-items:center;justify-content:center;width:10rem;aspect-ratio:4/3;border:1px solid var(--pc-rule);color:color-mix(in srgb,var(--pc-ink) 55%,var(--pc-paper));font-style:italic;padding:.5rem;text-align:center}}
+.pc-design-editorial .pc-btn{border-radius:0}
+.pc-design-editorial .pc-pager{border-top:1px solid var(--pc-rule);padding-top:1.5rem}
+.pc-design-editorial .pc-pager .pc-btn{border-color:transparent;color:var(--pc-ink);font-style:italic;padding-left:0;padding-right:0}
+.pc-design-editorial .pc-pager .pc-btn:hover{background:transparent;color:var(--pc-primary)}
+.pc-design-editorial .site-footer{background:var(--pc-paper);color:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));border-top:1px solid var(--pc-rule)}
+@media (max-width:767px){.pc-design-editorial{padding-top:0}.pc-design-editorial .header{position:static}.pc-design-editorial .pc-brand{font-size:.9rem;letter-spacing:.08em}.pc-design-editorial .pc-ed-head{padding-top:2.5rem}}
+@media print{.pc-design-editorial .pc-ed-head{padding-top:0}}
+`;
+
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}

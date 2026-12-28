@@ -1,0 +1,224 @@
+// Design data: presets shipped as data, and a stash per design (fonts,
+// colors, and fiddles that belong to that design and restore on switching
+// back). Switching shows a design as it was designed, plus its own stash;
+// brand fonts and colors are changed afterward, inside that design.
+// Content and structure live on the pages and travel everywhere; nothing
+// here touches them.
+import { DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
+import {
+  PRESET_IDS, type DesignStash, type DesignTokens, type PresetId, type SiteProject,
+  type SiteStyle, type SlotChoices,
+} from './types.ts';
+
+export interface Preset {
+  id: PresetId;
+  label: string;
+  version: number;
+  /** The preset's own fonts and colors, before its stash tokens. */
+  style: SiteStyle;
+  slots: SlotChoices;
+}
+
+export const PRESETS: readonly Preset[] = [
+  {
+    id: 'classic',
+    label: 'Classic',
+    version: 1,
+    style: { ...DEFAULT_SITE_STYLE },
+    slots: { nav: 'top-bar', intro: 'band', listing: 'cards', caseStudy: 'reading-column' },
+  },
+  {
+    id: 'editorial',
+    label: 'Editorial',
+    version: 1,
+    // Magazine: warm paper, serif display and body (Georgia ships with the
+    // device, so the published site stays self-contained), hairlines instead
+    // of cards, square corners, one rust accent used sparingly.
+    style: {
+      primary: '#9a3412',
+      background: '#faf6ef',
+      text: '#292524',
+      header: '#faf6ef',
+      headingFont: 'georgia',
+      bodyFont: 'georgia',
+      radius: 'square',
+    },
+    slots: { nav: 'quiet-ruled', intro: 'statement', listing: 'index', caseStudy: 'reading-column' },
+  },
+];
+
+export const presetOf = (id: PresetId): Preset => PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+export const isPresetId = (v: unknown): v is PresetId =>
+  typeof v === 'string' && (PRESET_IDS as readonly string[]).includes(v);
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const TOKEN_KEYS = ['primary', 'background', 'text', 'header', 'headingFont', 'bodyFont', 'radius'] as const;
+
+/** Token values that differ from the preset, so a stash stays a record of
+ *  fiddles, not a copy of the preset. */
+function tokensDiffering(id: PresetId, style: SiteStyle): DesignTokens {
+  const preset = presetOf(id);
+  const s = resolveStyle(style);
+  const kept: DesignTokens = {};
+  for (const key of TOKEN_KEYS) {
+    if (s[key] !== preset.style[key]) (kept as Record<string, unknown>)[key] = s[key];
+  }
+  if (s.customFonts) kept.customFonts = s.customFonts;
+  return kept;
+}
+
+function freshStash(id: PresetId): DesignStash {
+  const preset = presetOf(id);
+  return {
+    presetId: id,
+    presetVersion: preset.version,
+    tokens: {},
+    slots: { ...preset.slots },
+    elements: {},
+  };
+}
+
+/** Clean a stored stash, or null when it is not one this build knows. */
+function resolveStash(id: PresetId, input: unknown): DesignStash | null {
+  if (!isRecord(input) || input.presetId !== id) return null;
+  const preset = presetOf(id);
+  const tokens = isRecord(input.tokens)
+    ? tokensDiffering(id, resolveStyle({ ...preset.style, ...input.tokens } as SiteStyle))
+    : {};
+  return {
+    presetId: id,
+    presetVersion: typeof input.presetVersion === 'number' && input.presetVersion >= 1
+      ? Math.floor(input.presetVersion) : preset.version,
+    tokens,
+    slots: { ...preset.slots },
+    elements: isRecord(input.elements)
+      ? Object.fromEntries(Object.entries(input.elements).filter(([, v]) => isRecord(v))) as DesignStash['elements']
+      : {},
+  };
+}
+
+/** The short-lived identity layer (an intermediate Slice 2 build), read only
+ *  so projects saved by it fold into the design where it was applied. */
+interface LegacyIdentity {
+  style: SiteStyle;
+}
+function legacyIdentity(input: unknown, fallback: SiteStyle): LegacyIdentity | null {
+  if (!isRecord(input) || !isRecord(input.colors)) return null;
+  return {
+    style: resolveStyle({
+      primary: input.colors.primary,
+      background: input.colors.background,
+      text: input.colors.text,
+      header: input.colors.header,
+      headingFont: input.headingFont,
+      bodyFont: input.bodyFont,
+      customFonts: input.customFonts,
+      radius: fallback.radius,
+    } as SiteStyle),
+  };
+}
+
+/**
+ * Bring a project's design state up to date in place. A project with no
+ * design state (every save before Slice 2) becomes Classic with its site
+ * style folded into the Classic stash tokens, so nothing changes visually
+ * on upgrade. A project from the intermediate identity build folds that
+ * identity into each design where it was applied, then drops it.
+ */
+export function ensureDesignState(project: SiteProject): void {
+  const raw = project as unknown as Record<string, unknown>;
+  const legacy = resolveStyle(project.style);
+  const identity = legacyIdentity(raw.identity, legacy);
+  const rawDesigns = isRecord(raw.designs) ? raw.designs : {};
+  const designs: Partial<Record<PresetId, DesignStash>> = {};
+  for (const id of PRESET_IDS) {
+    const stash = resolveStash(id, rawDesigns[id]);
+    if (stash) designs[id] = stash;
+  }
+  if (!designs.classic && !isPresetId(project.activeDesignId)) {
+    // Pre-Slice-2 save: the whole site style is Classic's look.
+    designs.classic = freshStash('classic');
+    designs.classic.tokens = tokensDiffering('classic', legacy);
+  }
+  project.designs = designs;
+  project.activeDesignId = isPresetId(project.activeDesignId) && designs[project.activeDesignId]
+    ? project.activeDesignId
+    : designs.classic ? 'classic' : (Object.keys(designs)[0] as PresetId);
+  if (!designs[project.activeDesignId]) designs[project.activeDesignId] = freshStash(project.activeDesignId);
+  if (identity) {
+    let folded = false;
+    for (const id of PRESET_IDS) {
+      const rawStash = rawDesigns[id];
+      if (designs[id] && isRecord(rawStash) && rawStash.identityApplied === true) {
+        // Identity was applied over this design, so its fonts and colors
+        // were the effective ones; they become this design's tokens.
+        const effective = resolveStyle({ ...presetOf(id).style, ...designs[id]!.tokens, ...identity.style, radius: designs[id]!.tokens.radius ?? presetOf(id).style.radius });
+        designs[id]!.tokens = tokensDiffering(id, effective);
+        folded = true;
+      }
+    }
+    if (!folded && identity.style.customFonts) {
+      // Applied nowhere: keep the added-font library in the active design.
+      const active = designs[project.activeDesignId]!;
+      active.tokens = { ...active.tokens, customFonts: identity.style.customFonts };
+    }
+    delete raw.identity;
+  }
+  project.style = resolvedDesign(project).style;
+}
+
+export interface DesignChoice {
+  id: PresetId;
+}
+
+export interface ResolvedDesign {
+  preset: Preset;
+  stash: DesignStash;
+  slots: SlotChoices;
+  /** Effective style: preset, then that design's stash tokens. */
+  style: SiteStyle;
+}
+
+/** Resolve a design for rendering without mutating the project. A choice
+ *  previews that design before it is committed. */
+export function resolvedDesign(project: SiteProject, choice?: DesignChoice): ResolvedDesign {
+  const id = choice?.id ?? (isPresetId(project.activeDesignId) ? project.activeDesignId : 'classic');
+  const preset = presetOf(id);
+  let stash = resolveStash(id, project.designs?.[id]);
+  if (!stash) {
+    stash = freshStash(id);
+    if (id === 'classic' && !project.designs) {
+      // Pre-Slice-2 project rendered without migration: its site style is
+      // Classic's look, exactly as ensureDesignState would fold it.
+      stash.tokens = tokensDiffering('classic', resolveStyle(project.style));
+    }
+  }
+  const style = resolveStyle({ ...preset.style, ...stash.tokens });
+  return { preset, stash, slots: stash.slots, style };
+}
+
+/** Commit a design choice: the old design's stash stays as it was, the new
+ *  design shows its preset plus its own stash. Content is untouched. */
+export function applyDesignChoice(project: SiteProject, choice: DesignChoice): void {
+  ensureDesignState(project);
+  if (!project.designs![choice.id]) project.designs![choice.id] = freshStash(choice.id);
+  project.activeDesignId = choice.id;
+  project.style = resolvedDesign(project).style;
+}
+
+/**
+ * Record a site-style edit made in the drawer. Fonts, colors, and corners
+ * are all tokens of the design on screen, which may be a preview not yet
+ * committed; they land in that design's stash either way, and Done or
+ * Cancel decides whether the session's edits stand.
+ */
+export function recordStyleEdit(project: SiteProject, next: SiteStyle, choice?: DesignChoice): void {
+  ensureDesignState(project);
+  const id = choice?.id ?? (isPresetId(project.activeDesignId) ? project.activeDesignId : 'classic');
+  const stash = project.designs![id] ?? freshStash(id);
+  stash.tokens = tokensDiffering(id, next);
+  project.designs![id] = stash;
+  project.style = resolvedDesign(project).style;
+}

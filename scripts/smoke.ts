@@ -807,6 +807,15 @@ try {
   await frame.getByRole('heading', { level: 1 }).waitFor();
   step('Site style drawer opens and takes focus');
   assert((await page.getByTestId('style-fonts-note').count()) === 0, 'no CDN note in the style drawer');
+  // Two tabs, Design first; Done is the only commit, no Use this design.
+  assert((await page.getByTestId('style-tab-design').getAttribute('aria-selected')) === 'true', 'Design tab selected on first open');
+  assert((await page.getByTestId('design-use').count()) === 0, 'no Use this design button');
+  await page.getByTestId('style-tab-design').focus();
+  await page.keyboard.press('ArrowRight');
+  assert((await page.getByTestId('style-tab-fonts').getAttribute('aria-selected')) === 'true', 'ArrowRight moves to Fonts & colors tab');
+  await page.keyboard.press('ArrowLeft');
+  assert((await page.getByTestId('style-tab-design').getAttribute('aria-selected')) === 'true', 'ArrowLeft moves back to Design tab');
+  await page.getByTestId('style-tab-fonts').click();
   // Font picker: names preview in their own font, role filtering holds.
   await page.getByTestId('style-heading-font').click();
   const fraunces = page.getByTestId('style-heading-font-option').filter({ hasText: 'Fraunces' });
@@ -889,6 +898,64 @@ try {
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'Escape reverts to the style at open');
   step('drawer: preset, primary, reset, Done keeps, Cancel and Escape revert');
+
+  // Design switching: Editorial preview shows its own fonts and colors
+  // despite Classic customizations, Done commits; Cancel discards a
+  // preview; Done switching back restores Classic's stash.
+  // Content and hand edits ride along untouched.
+  const savedDesign = () => page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    return { active: p.activeDesignId, classicPrimary: p.designs?.classic?.tokens?.primary, hasIdentity: 'identity' in p,
+      title: p.pages.find((d: { pageType: string; content?: { title: string } }) => d.pageType === 'caseStudy' && d.content)?.content?.title };
+  });
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  assert((await page.getByTestId('design-classic').getAttribute('aria-pressed')) === 'true', 'Classic is the current design');
+  assert((await page.getByTestId('design-identity').count()) === 0, 'no Keep my fonts & colors toggle');
+  await page.getByTestId('design-editorial').click();
+  await frame.locator('.pc-index-row').first().waitFor();
+  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-editorial'), 'preview shows Editorial before committing');
+  assert((await frame.locator('.pc-index-num').first().innerText()) === '01', 'Editorial listing is a numbered index');
+  assert((await savedDesign()).active === 'classic', 'previewing Editorial does not commit it');
+  look = await previewStyle();
+  assert(look.primary === '#9a3412', `Editorial shows its own colors, not Classic's custom primary (${look.primary})`);
+  assert(look.css.includes('Georgia'), 'Editorial shows its own serif, not Classic fonts');
+  // Tab switch loses nothing: the preview survives the round trip.
+  await page.getByTestId('style-tab-fonts').click();
+  assert(await page.getByTestId('style-panel-fonts').isVisible(), 'Fonts & colors panel shows');
+  await page.getByTestId('style-tab-design').click();
+  assert((await page.getByTestId('design-editorial').getAttribute('aria-pressed')) === 'true', 'Editorial preview survives tab switch');
+  assert((await savedDesign()).active === 'classic', 'still uncommitted before Done');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('.pc-index-row').first().waitFor();
+  assert((await savedDesign()).active === 'editorial', 'Done commits Editorial');
+  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
+  assert(!(await savedDesign()).hasIdentity, 'no identity layer is saved');
+  assert(await frame.locator('.pc-index-row').first().isVisible(), 'Editorial stays after the drawer closes');
+  // Cancel discards a preview: still Editorial afterward.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('style-cancel').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('.pc-index-row').first().waitFor();
+  assert((await savedDesign()).active === 'editorial', 'Cancel discards the Classic preview');
+  // Switch back with Done: Classic cards and its custom primary return.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic');
+  assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after switching designs');
+  step('design switching: Editorial own look, Done commits, Cancel discards, switch back restores stash');
 
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('site-style').click();

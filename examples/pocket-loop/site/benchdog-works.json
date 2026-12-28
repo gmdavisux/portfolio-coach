@@ -1,6 +1,10 @@
 {
   "generator": "benchdog-works",
   "version": 1,
+  "design": {
+    "presetId": "classic",
+    "presetVersion": 1
+  },
   "files": [
     ".nojekyll",
     "404.html",

@@ -18,9 +18,10 @@ import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
 import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
-import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
+import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type FontRef, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
+import { PRESETS, applyDesignChoice, ensureDesignState, isPresetId, recordStyleEdit, resolvedDesign, type DesignChoice } from '../core/design.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
 import { dragCrop, fullCrop, isFullCrop, type CropEdge, type ImageCrop } from '../core/crop.ts';
@@ -60,11 +61,19 @@ let pageMenuOpen = false;
 let addMenuOpen = false;
 /** Advice for writing, behind the ? button in the header bar. */
 let adviceOpen = false;
-/** Style as it was when the drawer opened. Cancel and Escape restore it
- *  exactly, including the added-font library, so a font added during the
- *  session is removed again. Done, the close button, and the backdrop keep
- *  the changes, as closing always has. */
+/** Style as it was when the drawer opened. Everything except Done restores
+ *  it exactly, including the added-font library, so a font added during the
+ *  session is removed again. Done is the one commit: it keeps the style
+ *  edits and the previewed design choice together. */
 let styleSnapshot: SiteStyle | null = null;
+/** Design state as it was when the drawer opened; Cancel restores it whole. */
+let designSnapshot: string | null = null;
+/** Design being previewed in the drawer, not yet committed. The preview
+ *  iframe renders it; the project still holds the active design. */
+let designPreview: DesignChoice | null = null;
+/** Which Site style tab is showing. Remembered across openings in a session;
+ *  Design first, since it is the headline choice. */
+let styleTab: 'design' | 'fonts' = 'design';
 /** Which font picker list is open in the style drawer, if any. */
 let openFontPicker: 'headingFont' | 'bodyFont' | null = null;
 /** Feedback under the add-a-font field, kept across drawer re-renders. */
@@ -1019,7 +1028,7 @@ function previewHtml(d: PageDraft): string {
     }
   }
   const page = previewPage(d);
-  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], });
+  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], design: designPreview ?? undefined });
 }
 
 function fitPreview(): void {
@@ -2202,7 +2211,7 @@ function publishPanel(): string {
   <div class="publish-view">
   <h1>Publish Site</h1>
   <p class="lead">${ready} of ${listed.length} pages have copy. Publish now, add the rest later.</p>
-  <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(project.style)
+  <p class="warn-small" data-testid="publish-cdn-note">${styleUsesGoogleFont(resolvedDesign(project).style)
     ? "Published pages are self-contained except fonts from Google."
     : "Published pages are self-contained; no external files load."}</p>
   <section class="step">
@@ -2249,6 +2258,10 @@ function publishPanel(): string {
 }
 
 // ---------- site style drawer ----------
+/** Style on screen: the previewed design's effective style while a design
+ *  preview is up, otherwise the active design's. */
+const currentStyle = (): SiteStyle => resolvedDesign(project, designPreview ?? undefined).style;
+const designChoiceNow = (): DesignChoice => designPreview ?? { id: resolvedDesign(project).preset.id };
 function styleButton(): string {
   return `<button type="button" class="ghost small" data-act="open-style" data-testid="site-style" aria-haspopup="dialog" aria-expanded="${styleOpen}">Site style</button>`;
 }
@@ -2275,7 +2288,7 @@ function fontPickerHtml(slot: FontSlot, selected: FontRef, customFonts: SiteStyl
 
 /** Rebuild both pickers from the current style, keeping the open list open. */
 function syncFontPickers(): void {
-  const s = resolveStyle(project.style);
+  const s = currentStyle();
   for (const slot of ['headingFont', 'bodyFont'] as const) {
     const box = app.querySelector<HTMLElement>(`[data-font-picker="${slot}"]`);
     if (box) box.outerHTML = fontPickerHtml(slot, s[slot], s.customFonts);
@@ -2307,7 +2320,7 @@ function openPicker(slot: FontSlot, focus: 'selected' | 'first' | 'last' = 'sele
  * only its two chosen fonts.
  */
 function ensureBuilderFonts(): void {
-  const href = builderGoogleFontsUrl(resolveStyle(project.style).customFonts);
+  const href = builderGoogleFontsUrl(currentStyle().customFonts ?? []);
   let link = document.querySelector<HTMLLinkElement>('link[data-pc-builder-fonts]');
   if (!link) {
     link = document.createElement('link');
@@ -2320,7 +2333,15 @@ function ensureBuilderFonts(): void {
 
 function styleDrawer(): string {
   if (!styleOpen) return '';
-  const s = resolveStyle(project.style);
+  const s = currentStyle();
+  const choice = designChoiceNow();
+  const tabBtn = (id: 'design' | 'fonts', label: string) =>
+    `<button type="button" role="tab" id="style-tab-${id}" data-act="style-tab" data-tab="${id}" data-testid="style-tab-${id}" aria-selected="${styleTab === id}" aria-controls="style-panel-${id}" tabindex="${styleTab === id ? '0' : '-1'}">${label}</button>`;
+  const designPanel = `
+      <span class="btn-group" role="group" aria-label="Design">${PRESETS.map((preset) =>
+        `<button type="button" class="ghost small" data-act="design-preview" data-design="${preset.id}" data-testid="design-${preset.id}" aria-pressed="${choice.id === preset.id}">${esc(preset.label)}</button>`).join('')}</span>
+      <p class="warn-small">Previewing changes nothing until Done. Your text, layout, and the formatting inside your writing always stay. Each design keeps its own fonts, colors, and tweaks, and they come back when you switch back. See a design as it was designed first, then make it yours in Fonts &amp; colors.</p>`;
+  const fontsNote = `<p class="warn-small">These are ${esc(PRESETS.find((x) => x.id === choice.id)?.label ?? '')}'s fonts and colors. Editing them tweaks this design only.</p>`;
   const active = activePresetId(s);
   const warnings = styleContrastWarnings(s);
   const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
@@ -2336,6 +2357,11 @@ function styleDrawer(): string {
         <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">${icon('x')}</button>
       </div>
       <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
+      <div class="seg style-tabs" role="tablist" aria-label="Site style">${tabBtn('design', 'Design')}${tabBtn('fonts', 'Fonts &amp; colors')}</div>
+      <div role="tabpanel" id="style-panel-design" aria-labelledby="style-tab-design" data-testid="style-panel-design"${styleTab === 'design' ? '' : ' hidden'}>${designPanel}
+      </div>
+      <div role="tabpanel" id="style-panel-fonts" aria-labelledby="style-tab-fonts" data-testid="style-panel-fonts"${styleTab === 'fonts' ? '' : ' hidden'}>
+      ${fontsNote}
       <span class="btn-group" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
         `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</span>
       ${color('primary', 'Primary color')}
@@ -2358,9 +2384,10 @@ function styleDrawer(): string {
       </span>
       <div class="style-warn" data-testid="style-contrast" role="status"${warnings.length ? '' : ' hidden'}>${esc(warnings.join(' '))}</div>
       <button type="button" class="ghost" data-act="style-reset" data-testid="style-reset">Reset to default</button>
+      </div>
       <div class="style-foot">
         <button type="button" class="ghost" data-act="cancel-style" data-testid="style-cancel">Cancel</button>
-        <button type="button" data-act="close-style" data-testid="style-done">Done</button>
+        <button type="button" data-act="done-style" data-testid="style-done">Done</button>
       </div>
     </div>
   </div>`;
@@ -2377,7 +2404,7 @@ function onStyleField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)) return false;
   const key = target.dataset.style;
   if (!isStyleField(key)) return false;
-  const cur = resolveStyle(project.style);
+  const cur = currentStyle();
   if (key === 'primary' || key === 'background' || key === 'text' || key === 'header') {
     const hex = canonicalHex(target.value);
     if (hex) setStyle({ ...cur, [key]: hex });
@@ -2397,7 +2424,7 @@ function commitStyleHex(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLInputElement)) return false;
   const key = target.dataset.styleHex;
   if (key !== 'primary' && key !== 'background' && key !== 'text' && key !== 'header') return false;
-  const cur = resolveStyle(project.style);
+  const cur = currentStyle();
   const hex = canonicalHex(target.value);
   if (hex) {
     setStyle({ ...cur, [key]: hex });
@@ -2411,23 +2438,24 @@ function commitStyleHex(target: EventTarget | null): boolean {
 function refreshPreviewCss(): void {
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (!frame) return;
-  const css = `${siteCss(project.style)}${EDIT_CSS}`;
+  const resolved = resolvedDesign(project, designPreview ?? undefined);
+  const css = `${siteCss(resolved.style, resolved.preset.id)}${EDIT_CSS}`;
   const tag = frame.contentDocument?.querySelector('style');
   if (tag) tag.textContent = css;
   else if (current()?.content) frame.srcdoc = previewHtml(current()!);
 }
 
 function setStyle(next: SiteStyle): void {
-  // Always stored explicitly, default included, so a later change to the
-  // built-in default never recolors a site that already exists.
-  project.style = next;
+  // Fonts, colors, and corners are tokens of the design on screen.
+  // See recordStyleEdit.
+  recordStyleEdit(project, next, designPreview ?? undefined);
   persist();
   refreshPreviewCss();
   if (styleOpen) syncStyleControls();
 }
 
 function syncStyleControls(): void {
-  const s = resolveStyle(project.style);
+  const s = currentStyle();
   const active = activePresetId(s);
   for (const key of ['primary', 'background', 'text', 'header'] as const) {
     const input = app.querySelector<HTMLInputElement>(`[data-style="${key}"]`);
@@ -2470,7 +2498,7 @@ async function addCustomFont(): Promise<void> {
     setCustomFontMsg('Type a family name using letters, numbers, spaces, and hyphens, as Google Fonts lists it.');
     return;
   }
-  const cur = resolveStyle(project.style);
+  const cur = currentStyle();
   const curated = FONT_OPTIONS.find((f) => f.label.toLowerCase() === name.toLowerCase());
   if (curated) {
     setCustomFontMsg(`${curated.label} is already in the lists.`);
@@ -2504,10 +2532,23 @@ async function addCustomFont(): Promise<void> {
   }
 }
 
-function closeStyle(revert = false): void {
+function closeStyle(commit = false): void {
   if (!styleOpen) return;
-  if (revert && styleSnapshot) setStyle(styleSnapshot);
+  if (commit) {
+    // Done commits everything showing: the previewed design choice plus
+    // any style edits (already recorded as made).
+    if (designPreview) applyDesignChoice(project, designPreview);
+    persist();
+  } else if (designSnapshot) {
+    const snap = JSON.parse(designSnapshot) as Pick<SiteProject, 'style' | 'activeDesignId' | 'designs'>;
+    project.style = snap.style;
+    project.activeDesignId = snap.activeDesignId;
+    project.designs = snap.designs;
+    persist();
+  } else if (styleSnapshot) setStyle(styleSnapshot);
   styleSnapshot = null;
+  designSnapshot = null;
+  designPreview = null;
   styleOpen = false;
   openFontPicker = null;
   render();
@@ -2726,7 +2767,19 @@ app.addEventListener('keydown', (e) => {
   if (styleOpen) {
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (openFontPicker) closeFontPicker(true); else closeStyle(true);
+      if (openFontPicker) closeFontPicker(true); else closeStyle();
+      return;
+    }
+    const tabBtnEl = (e.target as HTMLElement).closest?.('[role=tab]') as HTMLElement | null;
+    if (tabBtnEl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End')) {
+      e.preventDefault();
+      const tabs: Array<'design' | 'fonts'> = ['design', 'fonts'];
+      const i = tabs.indexOf(styleTab);
+      styleTab = e.key === 'Home' ? 'design' : e.key === 'End' ? 'fonts'
+        : tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      render();
+      requestAnimationFrame(fitPreview);
+      app.querySelector<HTMLElement>(`[data-testid=style-tab-${styleTab}]`)?.focus();
       return;
     }
     const pickerBtn = (e.target as HTMLElement).closest?.('[data-act=font-picker]') as HTMLElement | null;
@@ -2996,7 +3049,7 @@ app.addEventListener('click', async (e) => {
   if (el.dataset.act === 'font-option') {
     const slot = el.dataset.slot as FontSlot;
     const role: FontRole = slot === 'headingFont' ? 'heading' : 'body';
-    const cur = resolveStyle(project.style);
+    const cur = currentStyle();
     openFontPicker = null;
     if (el.dataset.font && isFontChoiceForRole(el.dataset.font, role, cur.customFonts)) {
       setStyle({ ...cur, [slot]: el.dataset.font });
@@ -3012,10 +3065,26 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
-  if (el.dataset.act === 'cancel-style') { closeStyle(true); return; }
+  if (el.dataset.act === 'cancel-style') { closeStyle(); return; }
+  if (el.dataset.act === 'done-style') { closeStyle(true); return; }
+  if (el.dataset.act === 'style-tab') {
+    if (el.dataset.tab === 'design' || el.dataset.tab === 'fonts') {
+      styleTab = el.dataset.tab;
+      render();
+      requestAnimationFrame(fitPreview);
+      app.querySelector<HTMLElement>(`[data-testid=style-tab-${styleTab}]`)?.focus();
+    }
+    return;
+  }
   if (el.dataset.act === 'open-style') {
-    const cur = resolveStyle(project.style);
+    ensureDesignState(project);
+    const cur = currentStyle();
     styleSnapshot = { ...cur, ...(cur.customFonts ? { customFonts: cur.customFonts.map((f) => ({ ...f })) } : {}) };
+    designSnapshot = JSON.stringify({
+      style: project.style,
+      activeDesignId: project.activeDesignId, designs: project.designs,
+    });
+    designPreview = null;
     styleOpen = true;
     openFontPicker = null;
     ensureBuilderFonts();
@@ -3024,21 +3093,31 @@ app.addEventListener('click', async (e) => {
     app.querySelector<HTMLElement>('[data-testid=style-drawer]')?.focus();
     return;
   }
+  if (el.dataset.act === 'design-preview') {
+    if (isPresetId(el.dataset.design)) {
+      const id = el.dataset.design as PresetId;
+      designPreview = { id };
+      render();
+      requestAnimationFrame(fitPreview);
+      app.querySelector<HTMLElement>(`[data-testid=design-${id}]`)?.focus();
+    }
+    return;
+  }
   if (el.dataset.act === 'style-preset') {
     const preset = STYLE_PRESETS.find((p) => p.id === el.dataset.preset);
     if (preset) {
-      const { customFonts } = resolveStyle(project.style);
+      const { customFonts } = currentStyle();
       setStyle({ ...preset.style, ...(customFonts ? { customFonts } : {}) });
     }
     return;
   }
   if (el.dataset.act === 'style-radius') {
-    if (isRadius(el.dataset.radius)) setStyle({ ...resolveStyle(project.style), radius: el.dataset.radius });
+    if (isRadius(el.dataset.radius)) setStyle({ ...currentStyle(), radius: el.dataset.radius });
     return;
   }
   if (el.dataset.act === 'style-add-font') { void addCustomFont(); return; }
   if (el.dataset.act === 'style-reset') {
-    const { customFonts } = resolveStyle(project.style);
+    const { customFonts } = currentStyle();
     setStyle({ ...DEFAULT_SITE_STYLE, ...(customFonts ? { customFonts } : {}) });
     return;
   }
