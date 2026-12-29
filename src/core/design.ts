@@ -72,6 +72,27 @@ export const PRESETS: readonly Preset[] = [
     slots: { nav: 'minimal-corner', intro: 'exhibition', listing: 'offset', caseStudy: 'bleed-breaks' },
     imageTreatment: 'field',
   },
+  {
+    id: 'index',
+    label: 'Index',
+    version: 1,
+    // Catalog/workbench: near-white field, near-black ink, one cobalt
+    // signal, square corners, hard borders. System sans for headlines and
+    // body; monospace is scoped in CSS to labels and table data only, the
+    // earned break the catalog premise pays for. System stacks keep the
+    // published site self-contained with no CDN.
+    style: {
+      primary: '#1d4ed8',
+      background: '#f5f5f3',
+      text: '#191919',
+      header: '#f5f5f3',
+      headingFont: 'system',
+      bodyFont: 'system',
+      radius: 'square',
+    },
+    slots: { nav: 'table-row', intro: 'spec-sheet', listing: 'table', caseStudy: 'spec-rail' },
+    imageTreatment: 'plain',
+  },
 ];
 
 export const presetOf = (id: PresetId): Preset => PRESETS.find((p) => p.id === id) ?? PRESETS[0];

@@ -225,6 +225,100 @@ describe('design data and switching', () => {
     expect(resolvedDesign(p).style.radius).toBe('round');
   });
 
+  it('Index renders spec-sheet intro and catalog table, other presets unchanged', () => {
+    const p = migrateProject(filledExample());
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const before: Record<string, string> = {};
+    for (const id of ['classic', 'editorial', 'gallery'] as const) {
+      applyDesignChoice(p, { id });
+      before[id] = renderPage(p, home, {}, { inlineCss: true });
+    }
+    applyDesignChoice(p, { id: 'index' });
+    const cat = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(cat).toContain('body class="pc-design-index"');
+    expect(cat).toContain('pc-cat-head');
+    expect(cat).toContain('pc-cat-spec');
+    expect(cat).toContain('Rochester, New York');
+    expect(cat).not.toContain('pc-container-fluid pc-hero');
+    expect(cat).toContain('pc-cat-table');
+    expect(cat).toContain('pc-cat-row');
+    expect(cat).toContain('>01</span>');
+    expect(cat).toContain('pc-cat-footer-name');
+    expect(cat).not.toContain('<div class="pc-cards">');
+    expect(cat).not.toContain('pc-gal-item');
+    // Editing hooks survive: card fields, insert zones, block controls.
+    expect(cat).toContain('data-pc-card=');
+    expect(cat).toContain('data-pc-field="card-title"');
+    expect(cat).toContain('data-pc-field="card-text"');
+    expect(cat).toContain('data-pc-insert=');
+    expect(cat).toContain('data-pc-open');
+    const css = siteCss(resolvedDesign(p).style, 'index');
+    expect(css).toContain('.pc-design-index .pc-cat-row');
+    expect(css).toContain('ui-monospace');
+    expect(css).toContain('--pc-paper:#f5f5f3');
+    expect(css).not.toContain('fonts.googleapis.com');
+    for (const id of ['classic', 'editorial', 'gallery'] as const) {
+      applyDesignChoice(p, { id });
+      expect(renderPage(p, home, {}, { inlineCss: true }), id).toBe(before[id]);
+    }
+  });
+
+  it('Index year is derived or blank, and the column drops when all blank', () => {
+    const p = migrateProject(filledExample());
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    applyDesignChoice(p, { id: 'index' });
+    // Example states 2024 in its Year and duration answer and subtitle.
+    const withYear = renderPage(p, home, {}, {});
+    expect(withYear).toContain('<span class="pc-cat-year">2024</span>');
+    expect(withYear).not.toContain('pc-cat-no-year');
+    // Subtitle alone still derives honestly.
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!;
+    cs.answers.yearDuration = 'about 14 weeks';
+    expect(renderPage(p, home, {}, {})).toContain('<span class="pc-cat-year">2024</span>');
+    // Nothing stated anywhere: no year cell, no empty column.
+    cs.content!.subtitle = 'Helion Tools · Product design';
+    const blank = renderPage(p, home, {}, {});
+    expect(blank).toContain('pc-cat-no-year');
+    expect(blank).not.toContain('pc-cat-year');
+    expect(blank).not.toContain('>Year</span>');
+  });
+
+  it('Index case studies get a sticky spec rail from their own answers', () => {
+    const p = migrateProject(filledExample());
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
+    applyDesignChoice(p, { id: 'index' });
+    const html = renderPage(p, cs, {}, { inlineCss: true, editable: true });
+    expect(html).toContain('pc-cat-rail');
+    expect(html).toContain('Helion Tools, a maker of hand tools');
+    expect(html).toContain('2024, about 14 weeks');
+    expect(html).toContain('data-pc-block=');
+    expect(html).toContain('data-pc-insert=');
+    // No answers, no rail: nothing invented to fill it.
+    const draft = p.pages.find((d) => d.pageType === 'caseStudy')!;
+    draft.answers = {};
+    cs.subtitle = 'Helion Tools · Product design';
+    expect(renderPage(p, cs, {}, {})).not.toContain('pc-cat-rail');
+  });
+
+  it('Index stash round-trips and the manifest pins index v1', () => {
+    const p = migrateProject(filledExample());
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
+    applyDesignChoice(p, { id: 'index' });
+    expect(resolvedDesign(p).style.primary).toBe('#1d4ed8');
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#123456', radius: 'round' });
+    setElementOverride(p, 'card:pocket-loop', { fontSize: 20 });
+    const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
+    expect(manifest.design).toEqual({ presetId: 'index', presetVersion: 1 });
+    expect(manifest.project.activeDesignId).toBe('index');
+    applyDesignChoice(p, { id: 'classic' });
+    expect(resolvedDesign(p).style.primary).toBe('#0b6e4f');
+    expect(p.designs?.classic?.elements['card:pocket-loop']).toBeUndefined();
+    applyDesignChoice(p, { id: 'index' });
+    expect(resolvedDesign(p).style.primary).toBe('#123456');
+    expect(resolvedDesign(p).style.radius).toBe('round');
+    expect(p.designs?.index?.elements['card:pocket-loop']?.fontSize).toBe(20);
+  });
+
   it('content and hand edits are untouched by switching', () => {
     const p: SiteProject = migrateProject(filledExample());
     const pagesBefore = structuredClone(p.pages);

@@ -188,11 +188,18 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   <main id="content">
 ${main}
   </main>
-  <footer class="site-footer">
+  <footer class="site-footer">${ctx.design.slots.intro === 'spec-sheet' ? `
+    <div class="pc-container">
+      <div class="pc-cat-footer-name" aria-hidden="true">${esc(ctx.ownerName)}</div>
+      <div class="pc-footer-inner">
+        <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
+        ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
+      </div>
+    </div>` : `
     <div class="pc-container pc-footer-inner">
       <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
       ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
-    </div>
+    </div>`}
   </footer>
   ${NAV_SCRIPT}
   ${FILE_LINK_SHIM}
@@ -424,6 +431,25 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
             </div>
     </div>`;
   }
+  if (ctx.design.slots.intro === 'spec-sheet') {
+    if (dark) {
+      return `    <div class="pc-container pc-cat-head">
+          <div class="pc-cat-head-grid">
+            <div>
+            ${headlineHtml}
+            ${sub}
+            ${ledeHtml}
+            </div>
+            ${homeSpecSheet(ctx)}
+          </div>
+    </div>`;
+    }
+    return `    <div class="pc-container pc-cat-head">
+            ${headlineHtml}
+            ${sub}
+            ${ledeHtml}
+    </div>`;
+  }
   if (ctx.design.slots.intro === 'statement') {
     return `    <div class="pc-container pc-content pc-ed-head">
             ${headlineHtml}
@@ -447,6 +473,51 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
             ${inner}
     </div>`;
   return top;
+}
+
+/** A year plainly stated in existing content, or ''. Sources, in order:
+ *  the case study's own "Year and duration" answer, its subtitle (the
+ *  prompt puts client, type, and year there), a legacy Year fact. Never
+ *  inferred from edit dates or anything else; blank stays blank. */
+export function derivedYear(ctx: Ctx, p: PortfolioPageV1): string {
+  const yearIn = (v: unknown) => (typeof v === 'string' ? v.match(/\b(?:19|20)\d{2}\b/)?.[0] ?? '' : '');
+  return yearIn(draftOf(ctx, p)?.answers.yearDuration)
+    || yearIn(p.subtitle)
+    || yearIn(p.facts.find((f) => /year/i.test(f.label))?.value);
+}
+
+/** Spec-sheet rows derived from answers that already exist. A row with no
+ *  honest value is left out entirely; nothing is invented to fill the sheet. */
+function specRows(rows: [string, string][]): string {
+  const shown = rows.filter(([, v]) => v.trim());
+  if (!shown.length) return '';
+  return `<div class="pc-cat-spec">${shown.map(([label, value]) =>
+    `<div class="pc-cat-spec-row"><span class="pc-cat-spec-label">${esc(label)}</span><span class="pc-cat-spec-value">${esc(value.trim())}</span></div>`).join('')}</div>`;
+}
+
+function homeSpecSheet(ctx: Ctx): string {
+  const home = ctx.project.pages.find((p) => p.pageType === 'home');
+  const contact = ctx.project.pages.find((p) => p.pageType === 'contact');
+  const differs = ctx.siteName.trim().toLowerCase() !== ctx.ownerName.trim().toLowerCase();
+  return specRows([
+    ['Name', ctx.ownerName],
+    ['Studio', differs ? ctx.siteName : ''],
+    ['Location', contact?.answers.location ?? ''],
+    ['Clients', home?.answers.wantedClients ?? ''],
+    ['Availability', contact?.answers.howStart ?? ''],
+  ]);
+}
+
+/** Sticky spec rail for Index case studies, from the case study's own
+ *  answers. Rows without a value are omitted; with no rows, no rail. */
+function caseSpecRail(ctx: Ctx, p: PortfolioPageV1): string {
+  const a = draftOf(ctx, p)?.answers ?? {};
+  const sheet = specRows([
+    ['Client', a.client ?? ''],
+    ['Role', a.role ?? ''],
+    ['Year', a.yearDuration ?? derivedYear(ctx, p)],
+  ]);
+  return sheet ? `<aside class="pc-cat-rail">${sheet}</aside>` : '';
 }
 
 /** Which image a case study shows on its home-page card by default: its first image (-1 when none). */
@@ -546,9 +617,40 @@ function workGallery(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
+/** Index listing: a dense catalog table, number / project / description /
+ *  year. Grid rows, not a <table>: the whole row is one link holding the
+ *  editable card title and text fields, which table markup cannot wrap
+ *  honestly, so no table roles are claimed either; it reads as a list of
+ *  links and looks like a table. The year is derived or blank (see
+ *  derivedYear); when no row has one, the column is dropped entirely so
+ *  the table never shows an empty column. Pictures are demoted by the
+ *  catalog premise; the row is the exhibit label. */
+function workCatalog(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const years = work.map((p) => derivedYear(ctx, p));
+  const hasYear = years.some(Boolean);
+  const rows = work.map((p, i) => {
+    const num = String(i + 1).padStart(2, '0');
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    return `<li><a class="pc-cat-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-cat-num" aria-hidden="true">${num}</span>${releaseWrap(ctx, `<h3 class="pc-cat-title"${styleAttr(textOverrideStyle(ov, 1.25))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-cat-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}${hasYear ? `<span class="pc-cat-year">${esc(years[i])}</span>` : ''}</a></li>`;
+  }).join('\n        ');
+  const count = String(work.length).padStart(2, '0');
+  return `    <section class="pc-container pc-section pc-cat-work" id="work">
+      <h2>${siteReleaseWrap(ctx, `<span${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</span>`, 'workHeading', 'work heading')}<span class="pc-cat-count" aria-hidden="true">(${count})</span></h2>
+      <div class="pc-cat-table${hasYear ? '' : ' pc-cat-no-year'}">
+        <div class="pc-cat-cols" aria-hidden="true"><span>No.</span><span>Project</span><span class="pc-cat-col-desc">Description</span>${hasYear ? '<span class="pc-cat-col-year">Year</span>' : ''}</div>
+        <ol class="pc-cat-list">
+        ${rows}
+        </ol>
+      </div>
+    </section>`;
+}
+
 function workListing(ctx: Ctx, prefix: string): string {
   if (ctx.design.slots.listing === 'index') return workIndex(ctx, prefix);
   if (ctx.design.slots.listing === 'offset') return workGallery(ctx, prefix);
+  if (ctx.design.slots.listing === 'table') return workCatalog(ctx, prefix);
   return workCards(ctx, prefix);
 }
 
@@ -569,7 +671,11 @@ function contactDetails(draft: PageDraft | undefined): string {
 export function renderPage(project: SiteProject, page: PortfolioPageV1, images: ImageStore = {}, opts: RenderOptions = {}): string {
   const ctx = ctxFor(project, images, opts);
   const prefix = opts.imageUrl ? '' : rootPrefix(pageDir(page));
-  let main = pageHead(ctx, page, prefix) + `\n    <div class="pc-container pc-content">\n${blocksHtml(ctx, page, prefix)}\n`;
+  const rail = ctx.design.slots.caseStudy === 'spec-rail' && page.pageType === 'caseStudy' ? caseSpecRail(ctx, page) : '';
+  const blocks = blocksHtml(ctx, page, prefix);
+  let main = pageHead(ctx, page, prefix) + (rail
+    ? `\n    <div class="pc-container pc-content"><div class="pc-cat-rail-grid">${rail}<div>\n${blocks}\n</div></div>\n`
+    : `\n    <div class="pc-container pc-content">\n${blocks}\n`);
   if (page.pageType === 'contact') main += contactDetails(project.pages.find((p) => p.pageType === 'contact')) + '\n';
   main += '    </div>\n';
   if (page.pageType === 'home') main += workListing(ctx, prefix) + '\n';
@@ -591,7 +697,9 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const head = ctx.design.slots.intro === 'exhibition'
+  const head = ctx.design.slots.intro === 'spec-sheet'
+    ? `    <div class="pc-container pc-cat-head"><div class="pc-cat-head-grid"><div>${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>${homeSpecSheet(ctx)}</div></div>`
+    : ctx.design.slots.intro === 'exhibition'
     ? `    <div class="pc-container pc-gal-head">${siteReleaseWrap(ctx, `<h1 class="pc-display-home pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : ctx.design.slots.intro === 'statement'
     ? `    <div class="pc-container pc-content pc-ed-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`

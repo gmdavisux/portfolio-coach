@@ -284,7 +284,7 @@ export interface SiteStyle {
   radius: CornerRadius;
 }
 
-export const PRESET_IDS = ['classic', 'editorial', 'gallery'] as const;
+export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index'] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
 /** Site-level fiddles inside one design. Absolute values; switching designs
@@ -292,10 +292,10 @@ export type PresetId = (typeof PRESET_IDS)[number];
 export type DesignTokens = Partial<SiteStyle>;
 
 export interface SlotChoices {
-  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner';
-  intro: 'band' | 'statement' | 'exhibition';
-  listing: 'cards' | 'index' | 'offset';
-  caseStudy: 'reading-column' | 'bleed-breaks';
+  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner' | 'table-row';
+  intro: 'band' | 'statement' | 'exhibition' | 'spec-sheet';
+  listing: 'cards' | 'index' | 'offset' | 'table';
+  caseStudy: 'reading-column' | 'bleed-breaks' | 'spec-rail';
 }
 
 /** How an image sits on the page. A preset names its default; a per-element

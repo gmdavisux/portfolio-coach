@@ -984,6 +984,33 @@ try {
   assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Gallery');
   step('design switching: Gallery offset listing preview, Done commits, switch back restores stash');
 
+  // Index: preview shows the catalog table and its own colors before
+  // committing; Done commits; switching back restores Classic's stash.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-index').click();
+  await frame.locator('.pc-cat-row').first().waitFor();
+  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-index'), 'preview shows Index before committing');
+  assert((await savedDesign()).active === 'classic', 'previewing Index does not commit it');
+  look = await previewStyle();
+  assert(look.primary === '#1d4ed8', `Index shows its own colors, not Classic's custom primary (${look.primary})`);
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('.pc-cat-row').first().waitFor();
+  assert((await savedDesign()).active === 'index', 'Done commits Index');
+  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Index');
+  step('design switching: Index catalog table preview, Done commits, switch back restores stash');
+
 
   // Inspector: selecting a text block replaces the left panel; size and
   // color apply live and persist in Classic's stash; Editorial does not

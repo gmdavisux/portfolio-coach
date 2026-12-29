@@ -255,6 +255,98 @@ export const GALLERY_CSS = `
 @media print{.pc-design-gallery .pc-gal-head{padding-top:0}}
 `;
 
+/** Index preset: the portfolio as a catalog/workbench. Dense, systematic,
+ *  everything labeled, nothing decorated. Table-row nav, spec-sheet intro
+ *  beside the statement, a true table listing, sticky spec rail on case
+ *  studies, oversized footer name. Layered over the Classic base; every
+ *  rule is scoped to the design class on <body>, so Classic, Editorial,
+ *  and Gallery output are byte-identical with or without it. Deliberate
+ *  breaks, earned by the catalog premise: monospace for labels and table
+ *  data only (never headlines or body), hard 1px borders, zero radius,
+ *  dense table, listing numbers (curated order is information). No
+ *  kickers, no gradient text, no glass, no icon-card grid, no hard offset
+ *  shadows. */
+export const INDEX_CSS = `
+.pc-design-index{--pc-rule:color-mix(in srgb,var(--pc-ink) 55%,transparent);--pc-cat-muted:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));--pc-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;padding-top:0;line-height:1.55}
+.pc-design-index .header{position:static;background:var(--pc-paper);border-bottom:1px solid var(--pc-ink)}
+.pc-design-index .pc-navbar{padding:0}
+.pc-design-index .pc-navbar-inner{align-items:stretch}
+.pc-design-index .pc-brand{display:flex;align-items:center;color:var(--pc-ink);font-size:1rem;font-weight:700;letter-spacing:.02em;text-transform:uppercase;padding:.8rem 1rem .8rem 0;margin-right:0;border-right:1px solid var(--pc-ink)}
+.pc-design-index .pc-brand:hover,.pc-design-index .pc-brand:focus{color:var(--pc-primary)}
+.pc-design-index .pc-brand-studio{opacity:.6}
+.pc-design-index .pc-nav-list{height:100%}
+.pc-design-index .pc-nav-item{display:flex}
+.pc-design-index .pc-nav-link{display:flex;align-items:center;color:var(--pc-cat-muted);font-family:var(--pc-mono);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:.8rem 1rem;border-left:1px solid var(--pc-rule)}
+.pc-design-index .pc-nav-link:hover,.pc-design-index .pc-nav-link:focus{color:var(--pc-primary);background:color-mix(in srgb,var(--pc-primary) 7%,var(--pc-paper))}
+.pc-design-index .pc-nav-link.active{color:var(--pc-ink);box-shadow:inset 0 -3px 0 var(--pc-primary)}
+.pc-design-index .pc-nav-toggler{color:var(--pc-ink);border-color:var(--pc-ink);border-radius:0;align-self:center}
+.pc-design-index .pc-nav-toggler-icon{filter:invert(1)}
+.pc-design-index .pc-dropdown-menu{background:var(--pc-paper);border:1px solid var(--pc-ink);border-radius:0;box-shadow:none}
+.pc-design-index .pc-dropdown-item{color:var(--pc-ink);font-family:var(--pc-mono);font-size:.85rem}
+.pc-design-index .pc-dropdown-item:hover,.pc-design-index .pc-dropdown-item:focus{background:color-mix(in srgb,var(--pc-primary) 7%,var(--pc-paper));color:var(--pc-primary)}
+.pc-design-index .pc-dropdown-item.active{background:transparent;color:var(--pc-primary)}
+.pc-design-index .pc-cat-head{padding-top:3rem;padding-bottom:2.5rem;border-bottom:2px solid var(--pc-ink)}
+.pc-design-index .pc-cat-head-grid{display:grid;grid-template-columns:1fr;gap:2rem}
+@media (min-width:992px){.pc-design-index .pc-cat-head-grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:3.5rem}}
+.pc-design-index .pc-headline{font-size:clamp(2.4rem,1.7rem + 3.2vw,4.6rem);font-weight:800;letter-spacing:-.03em;line-height:1.02;max-width:16ch;margin-bottom:1.25rem}
+.pc-design-index .pc-subtitle{font-size:1.1rem;font-weight:600;color:var(--pc-cat-muted);margin-bottom:.75rem}
+.pc-design-index .pc-lede{font-size:1.15rem;line-height:1.55}
+.pc-design-index .pc-cat-spec{border-top:1px solid var(--pc-ink);align-self:start}
+.pc-design-index .pc-cat-spec-row{display:grid;grid-template-columns:8.5rem 1fr;column-gap:1rem;padding:.6rem 0;border-bottom:1px solid var(--pc-rule)}
+.pc-design-index .pc-cat-spec-label{font-family:var(--pc-mono);font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;color:var(--pc-cat-muted);padding-top:.2rem}
+.pc-design-index .pc-cat-spec-value{font-weight:600;overflow-wrap:anywhere}
+.pc-design-index .pc-content{max-width:1140px}
+.pc-design-index .pc-row{row-gap:1.5rem}
+.pc-design-index .pc-text h2,.pc-design-index .pc-section h2{font-size:1.6rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin-top:1rem;margin-bottom:.9rem}
+.pc-design-index .pc-h5{font-size:1.2rem;font-weight:700;letter-spacing:-.01em}
+.pc-design-index .pc-h6{font-family:var(--pc-mono);font-size:.8rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.pc-design-index .pc-body{max-width:68ch}
+.pc-design-index .pc-caption{font-family:var(--pc-mono);font-size:.8rem;opacity:1;color:var(--pc-cat-muted)}
+.pc-design-index .pc-img,.pc-design-index .pc-crop,.pc-design-index .pc-placeholder{border-radius:0}
+.pc-design-index .pc-placeholder{background:transparent;border:1px dashed var(--pc-rule);color:var(--pc-cat-muted)}
+.pc-design-index .pc-section{margin:3rem auto}
+.pc-design-index .pc-cat-work h2{display:flex;align-items:baseline;gap:1rem}
+.pc-design-index .pc-cat-count{font-family:var(--pc-mono);font-size:.85rem;font-weight:400;color:var(--pc-cat-muted);font-variant-numeric:tabular-nums}
+.pc-design-index .pc-cat-table{border-top:2px solid var(--pc-ink)}
+.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{display:grid;grid-template-columns:3.5rem minmax(0,1fr) minmax(0,1.4fr) 5rem;column-gap:1.25rem;align-items:start}
+.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:3.5rem minmax(0,1fr) minmax(0,1.4fr)}
+.pc-design-index .pc-cat-cols{font-family:var(--pc-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--pc-cat-muted);padding:.55rem .75rem;border-bottom:1px solid var(--pc-ink)}
+.pc-design-index .pc-cat-list{list-style:none;margin:0;padding:0}
+.pc-design-index .pc-cat-row{padding:.95rem .75rem;border-bottom:1px solid var(--pc-rule);color:inherit;text-decoration:none}
+.pc-design-index .pc-cat-row:hover,.pc-design-index .pc-cat-row:focus-visible{background:color-mix(in srgb,var(--pc-primary) 6%,var(--pc-paper))}
+.pc-design-index .pc-cat-num,.pc-design-index .pc-cat-year{font-family:var(--pc-mono);font-size:.9rem;font-variant-numeric:tabular-nums;padding-top:.3rem}
+.pc-design-index .pc-cat-num{color:var(--pc-primary);font-weight:700}
+.pc-design-index .pc-cat-year{color:var(--pc-cat-muted);text-align:right}
+.pc-design-index .pc-cat-cols .pc-cat-col-year{text-align:right}
+.pc-design-index .pc-cat-title{font-size:1.3rem;font-weight:700;letter-spacing:-.015em;line-height:1.15;margin-bottom:0;overflow-wrap:anywhere}
+.pc-design-index .pc-cat-row:hover .pc-cat-title,.pc-design-index .pc-cat-row:focus-visible .pc-cat-title{color:var(--pc-primary)}
+.pc-design-index .pc-cat-text{color:var(--pc-cat-muted);font-size:.95rem;margin-bottom:0;max-width:56ch}
+.pc-design-index .pc-cat-rail-grid{display:grid;grid-template-columns:1fr;gap:1rem}
+@media (min-width:992px){.pc-design-index .pc-cat-rail-grid{grid-template-columns:16rem minmax(0,1fr);column-gap:3rem}.pc-design-index .pc-cat-rail{position:sticky;top:1.5rem;align-self:start}}
+.pc-design-index .pc-cat-rail .pc-cat-spec{margin-top:2rem}
+.pc-design-index .pc-cat-rail .pc-cat-spec-row{grid-template-columns:1fr;row-gap:.15rem}
+.pc-design-index .pc-btn{border-radius:0}
+.pc-design-index .pc-pager{max-width:1140px;border-top:1px solid var(--pc-ink);padding-top:1.25rem}
+.pc-design-index .pc-pager .pc-btn{border-color:transparent;color:var(--pc-ink);font-family:var(--pc-mono);font-size:.85rem;text-transform:uppercase;letter-spacing:.06em;padding-left:0;padding-right:0}
+.pc-design-index .pc-pager .pc-btn:hover{background:transparent;color:var(--pc-primary)}
+.pc-design-index .site-footer{background:var(--pc-paper);color:var(--pc-cat-muted);border-top:2px solid var(--pc-ink);padding:2rem 0 1.5rem}
+.pc-design-index .pc-cat-footer-name{font-size:clamp(2.8rem,1.8rem + 6vw,7rem);font-weight:800;letter-spacing:-.03em;line-height:.95;text-transform:uppercase;color:var(--pc-ink);overflow-wrap:anywhere;margin-bottom:1.5rem}
+.pc-design-index .pc-footer-inner{font-family:var(--pc-mono);font-size:.8rem}
+@media (max-width:767px){
+.pc-design-index .pc-brand{border-right:0;font-size:.9rem}
+.pc-design-index .pc-nav-item{display:block}
+.pc-design-index .pc-nav-link{border-left:0;border-top:1px solid var(--pc-rule);padding:.7rem 0}
+.pc-design-index .pc-cat-head{padding-top:2rem}
+.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{grid-template-columns:2.5rem minmax(0,1fr) auto;column-gap:.9rem}
+.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:2.5rem minmax(0,1fr)}
+.pc-design-index .pc-cat-cols .pc-cat-col-desc{display:none}
+.pc-design-index .pc-cat-text{grid-column:2/-1;margin-top:.35rem}
+.pc-design-index .pc-cat-year{grid-column:3;grid-row:1}
+.pc-design-index .pc-cat-spec-row{grid-template-columns:7rem 1fr}
+}
+@media print{.pc-design-index .pc-cat-head{padding-top:0}.pc-design-index .pc-cat-rail{position:static}}
+`;
+
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}
