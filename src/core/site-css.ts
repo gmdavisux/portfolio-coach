@@ -344,6 +344,153 @@ export const INDEX_CSS = `
 @media print{.pc-design-index .pc-cat-head{padding-top:0}.pc-design-index .pc-cat-rail{position:static}}
 `;
 
+/** iDesign preset: the portfolio as a product page. Slim frosted nav,
+ *  centered statement intro, work as large flat tiles alternating white,
+ *  light-gray, and black fields with 12px gutters, pill actions, quiet
+ *  light-gray footer. Grammar only: no borrowed assets, copy, or logos,
+ *  and no scroll-driven media. Layered over the Classic base; every rule
+ *  is scoped to the design class on <body>, so Classic, Editorial,
+ *  Gallery, and Index output are byte-identical with or without it.
+ *  Secondary text and the gray field derive from the ink and paper
+ *  tokens (about #6e6e73 and #f5f5f7 at the preset values) so Fonts &
+ *  colors edits carry; text links shade the accent to #0066cc, which
+ *  holds AA on the gray field where #0071e3 alone does not. The black
+ *  field is the one fixed surface, with its own light secondary. No
+ *  listing numbers, no kickers, no gradient text. Frosted nav is the
+ *  deliberate glass, earned by the premise; without backdrop-filter it
+ *  falls back to a near-opaque dark bar. */
+export const IDESIGN_CSS = `
+.pc-design-idesign{overflow-x:clip;--pc-id-secondary:color-mix(in srgb,var(--pc-ink) 65%,var(--pc-paper));--pc-id-gray:color-mix(in srgb,var(--pc-ink) 4.5%,var(--pc-paper));--pc-id-link:color-mix(in srgb,var(--pc-primary) 90%,#000);--pc-id-rule:color-mix(in srgb,var(--pc-ink) 12%,var(--pc-paper));padding-top:44px;font-size:17px;line-height:1.47;letter-spacing:-.01em}
+.pc-design-idesign a{color:var(--pc-id-link)}
+.pc-design-idesign .pc-body a:not(.pc-btn),.pc-design-idesign .pc-content a:not(.pc-btn){color:var(--pc-id-link)}
+.pc-design-idesign a:hover{text-decoration:underline}
+.pc-design-idesign .header{background:rgba(22,22,23,.82);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+.pc-design-idesign .pc-navbar{padding:0;min-height:44px}
+.pc-design-idesign .pc-navbar-inner{max-width:1024px;min-height:44px;padding-left:22px;padding-right:22px;flex-wrap:nowrap}
+.pc-design-idesign .pc-brand{flex-wrap:nowrap;align-items:center;min-width:0;color:#f5f5f7;font-size:13px;font-weight:600;letter-spacing:0;padding:0;margin-right:1rem}
+.pc-design-idesign .pc-brand:hover,.pc-design-idesign .pc-brand:focus{color:#fff;text-decoration:none}
+.pc-design-idesign .pc-brand-owner,.pc-design-idesign .pc-brand-studio{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+.pc-design-idesign .pc-brand-studio{opacity:.72;font-weight:400;font-size:1em;flex-shrink:2}
+.pc-design-idesign .pc-nav-link{color:rgba(245,245,247,.82);font-size:12px;line-height:44px;padding:0 10px;white-space:nowrap}
+.pc-design-idesign .pc-nav-link:hover,.pc-design-idesign .pc-nav-link:focus{color:#fff;text-decoration:none}
+.pc-design-idesign .pc-nav-link.active{color:#fff;font-weight:600}
+.pc-design-idesign .header :focus-visible{outline-color:#2997ff}
+.pc-design-idesign .pc-nav-toggler{color:#f5f5f7;border-color:rgba(245,245,247,.28);border-radius:980px;padding:.2rem .55rem;font-size:1rem}
+.pc-design-idesign .pc-dropdown-menu{left:auto;right:0;min-width:12rem;padding:.5rem;background:rgba(22,22,23,.94);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border:1px solid rgba(245,245,247,.14);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+.pc-design-idesign .pc-dropdown-item{color:#f5f5f7;font-size:13px;padding:.45rem .7rem;border-radius:8px}
+.pc-design-idesign .pc-dropdown-item:hover,.pc-design-idesign .pc-dropdown-item:focus{background:rgba(245,245,247,.12);color:#fff;text-decoration:none}
+.pc-design-idesign .pc-dropdown-item.active{background:transparent;color:#fff;font-weight:600}
+.pc-design-idesign .pc-id-head{max-width:1024px;margin:0 auto;padding:76px 22px 60px;text-align:center}
+.pc-design-idesign .pc-headline{font-size:clamp(40px,6vw,56px);font-weight:600;letter-spacing:-.015em;line-height:1.07;max-width:20ch;margin:0 auto}
+.pc-design-idesign .pc-subtitle{font-size:clamp(21px,3vw,28px);font-weight:400;line-height:1.21;letter-spacing:-.01em;color:var(--pc-id-secondary);max-width:38ch;margin:14px auto 0}
+.pc-design-idesign .pc-lede{font-size:clamp(21px,3vw,28px);font-weight:400;line-height:1.25;color:var(--pc-id-secondary);max-width:44ch;margin:14px auto 0}
+.pc-design-idesign .pc-lede p{margin-bottom:0}
+.pc-design-idesign .pc-id-head:has(.pc-subtitle:not(:empty)) .pc-lede{font-size:19px;line-height:1.47;max-width:46ch;margin-top:20px}
+.pc-design-idesign .pc-subtitle:empty{font-size:19px}
+.pc-design-idesign .pc-muted{color:var(--pc-id-secondary)}
+.pc-design-idesign .pc-content{max-width:1024px;padding-left:22px;padding-right:22px}
+.pc-design-idesign .pc-row{padding-left:0;padding-right:0;row-gap:2rem}
+.pc-design-idesign .pc-text{max-width:45rem;margin-left:auto;margin-right:auto}
+.pc-design-idesign .pc-text h2,.pc-design-idesign .pc-section h2{font-size:32px;font-weight:600;letter-spacing:-.015em;line-height:1.13;margin-top:1rem;margin-bottom:14px}
+.pc-design-idesign .pc-h5{font-size:21px;font-weight:600;letter-spacing:-.01em;line-height:1.24}
+.pc-design-idesign .pc-h6{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.pc-design-idesign .pc-lead{font-size:21px;font-weight:400;line-height:1.38;color:var(--pc-id-secondary)}
+.pc-design-idesign .pc-small{font-size:14px;color:var(--pc-id-secondary)}
+.pc-design-idesign .pc-body{max-width:45rem}
+.pc-design-idesign .pc-caption{font-size:14px;line-height:1.43;opacity:1;color:var(--pc-id-secondary);text-align:center;margin-top:12px}
+.pc-design-idesign .pc-img,.pc-design-idesign .pc-crop{display:block;margin-left:auto;margin-right:auto}
+.pc-design-idesign .pc-img-outline{border-color:rgba(0,0,0,.08)}
+.pc-design-idesign .pc-placeholder{background:var(--pc-id-gray);border:1px dashed color-mix(in srgb,var(--pc-ink) 28%,var(--pc-paper));color:var(--pc-id-secondary)}
+.pc-design-idesign .pc-placeholder-tag{color:var(--pc-id-link)}
+.pc-design-idesign .pc-section{margin:4rem auto}
+.pc-design-idesign main:has(>.pc-id-work) .pc-content{text-align:center}
+.pc-design-idesign main:has(>.pc-id-work) .pc-text{max-width:42rem}
+.pc-design-idesign main:has(>.pc-id-work) .pc-body ul,.pc-design-idesign main:has(>.pc-id-work) .pc-body ol{list-style-position:inside;padding-left:0}
+.pc-design-idesign main:has(>.pc-id-work) .pc-file-card{justify-content:center}
+.pc-design-idesign main:has(>.pc-id-work) .pc-video-field{justify-content:center;text-align:center}
+.pc-design-idesign .pc-id-work{margin:0;padding:12px 12px 0}
+.pc-design-idesign .pc-id-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pc-design-idesign .pc-id-tile{display:flex;flex-direction:column;text-align:center;color:var(--pc-ink);text-decoration:none;background:var(--pc-paper);padding:clamp(48px,5vw,64px) 22px 0;overflow:hidden}
+.pc-design-idesign .pc-id-tile:last-child:nth-child(odd){grid-column:1/-1}
+.pc-design-idesign .pc-id-tile.pc-ov-bleed{grid-column:1/-1;width:auto;margin-left:0;margin-right:0}
+.pc-design-idesign .pc-id-tile:hover{text-decoration:none}
+.pc-design-idesign .pc-id-tile:nth-child(3n+2){background:var(--pc-id-gray)}
+.pc-design-idesign .pc-id-tile:nth-child(3n){background:#000;color:#f5f5f7}
+.pc-design-idesign .pc-id-tile-main{display:block;max-width:560px;margin:0 auto;padding-bottom:36px}
+.pc-design-idesign .pc-id-title{font-size:clamp(32px,3.2vw,40px);font-weight:600;letter-spacing:-.015em;line-height:1.08;margin:0 auto}
+.pc-design-idesign .pc-id-text{font-size:21px;line-height:1.38;color:var(--pc-id-secondary);max-width:52ch;margin:14px auto 0}
+.pc-design-idesign .pc-id-tile:nth-child(3n) .pc-id-text{color:#a1a1a6}
+.pc-design-idesign .pc-id-actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px}
+.pc-design-idesign .pc-id-pill{display:inline-block;padding:9px 20px;border-radius:980px;background:var(--pc-primary);color:#fff;font-size:17px;line-height:1.3}
+.pc-design-idesign .pc-id-tile:hover .pc-id-pill,.pc-design-idesign .pc-id-tile:focus-visible .pc-id-pill{background:color-mix(in srgb,var(--pc-primary) 92%,#000)}
+.pc-design-idesign .pc-id-media{display:block;width:100%;max-width:720px;margin:auto auto 0}
+.pc-design-idesign .pc-id-img{display:block;width:100%;aspect-ratio:16/10}
+.pc-design-idesign .pc-id-ph{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/10;padding:1.5rem;text-align:center;font-weight:600;color:var(--pc-id-secondary)}
+.pc-design-idesign .pc-id-tile:nth-child(3n) .pc-id-ph{color:#a1a1a6}
+.pc-design-idesign .pc-id-tile:nth-child(3n) .pc-img-outline{border-color:rgba(245,245,247,.16)}
+.pc-design-idesign .pc-btn{border-radius:980px;padding:9px 20px;font-size:17px;line-height:1.3}
+.pc-design-idesign .pc-btn-lg{padding:11px 24px;font-size:17px;border-radius:980px}
+.pc-design-idesign .pc-btn-primary:hover{background:color-mix(in srgb,var(--pc-primary) 92%,#000);border-color:color-mix(in srgb,var(--pc-primary) 92%,#000)}
+.pc-design-idesign .pc-btn-outline{color:var(--pc-id-link);border-color:var(--pc-id-link);background:transparent}
+.pc-design-idesign .pc-btn-outline:hover{color:#fff;background:var(--pc-id-link);border-color:var(--pc-id-link)}
+.pc-design-idesign .pc-contact{text-align:center}
+.pc-design-idesign .pc-contact .pc-list-unstyled{padding-left:0}
+.pc-design-idesign .pc-pager{max-width:1024px;padding-left:22px;padding-right:22px}
+.pc-design-idesign .pc-page-pad{text-align:center}
+.pc-design-idesign .site-footer{background:var(--pc-id-gray);color:var(--pc-id-secondary);border-top:1px solid var(--pc-id-rule);padding:22px 0 28px;font-size:13px}
+.pc-design-idesign .pc-footer-inner{max-width:1024px;margin:0 auto;padding-left:22px;padding-right:22px;font-size:13px}
+@media (max-width:767px){
+.pc-design-idesign .pc-navbar{flex-wrap:wrap}
+.pc-design-idesign .pc-navbar-inner{flex-wrap:wrap;padding-left:16px;padding-right:16px}
+.pc-design-idesign .pc-nav-collapse{flex-basis:100%}
+.pc-design-idesign .pc-nav-list{padding:8px 0 16px}
+.pc-design-idesign .pc-nav-link{font-size:17px;line-height:1.4;padding:11px 0;border-top:1px solid rgba(245,245,247,.14)}
+.pc-design-idesign .pc-dropdown-menu{position:static;box-shadow:none;border:0;background:transparent;padding:0 0 8px 16px}
+.pc-design-idesign .pc-dropdown-item{font-size:15px;padding:.4rem 0}
+.pc-design-idesign .pc-id-head{padding:52px 22px 44px}
+.pc-design-idesign .pc-content{padding-left:22px;padding-right:22px}
+.pc-design-idesign .pc-id-tiles{grid-template-columns:1fr}
+.pc-design-idesign .pc-id-tile{padding:52px 22px 0}
+.pc-design-idesign .pc-id-text{font-size:19px}
+.pc-design-idesign .pc-id-media{margin-top:36px}
+.pc-design-idesign .pc-id-img,.pc-design-idesign .pc-id-ph{aspect-ratio:4/3}
+.pc-design-idesign .pc-text h2,.pc-design-idesign .pc-section h2{font-size:28px}
+.pc-design-idesign .pc-pager{flex-wrap:wrap}
+}
+@media print{.pc-design-idesign{padding-top:0}.pc-design-idesign .pc-id-head{padding-top:0}.pc-design-idesign .pc-id-tile{break-inside:avoid}}
+`;
+
+/** File download cards and click-to-play videos. Appended to the site
+ *  stylesheet only when the project actually has such a block, so a
+ *  project without them publishes byte-identical CSS. The video field is
+ *  a plain 16:9 surface with a play button; the provider's player (and
+ *  any request to it) arrives only on click, when the inline script swaps
+ *  in the iframe. No provider thumbnail is ever fetched. */
+export const MEDIA_CSS = `
+.pc-icon{display:block}
+.pc-file-figure,.pc-video-figure{margin:0}
+.pc-content a.pc-file-card{color:inherit}
+.pc-file-card{display:flex;align-items:center;gap:1rem;padding:1rem 1.25rem;border:1px solid var(--pc-border);border-radius:var(--pc-radius);background:color-mix(in srgb,var(--pc-primary) 5%,var(--pc-paper));color:inherit;text-decoration:none}
+a.pc-file-card:hover{border-color:var(--pc-primary)}
+.pc-file-icon{display:grid;place-items:center;flex:none;width:2.75rem;height:2.75rem;border-radius:var(--pc-radius);background:color-mix(in srgb,var(--pc-primary) 14%,var(--pc-paper));color:var(--pc-primary)}
+.pc-file-icon .pc-icon{width:1.35rem;height:1.35rem}
+.pc-file-main{flex:1 1 auto;min-width:0}
+.pc-file-name{display:block;font-weight:600;overflow-wrap:anywhere}
+.pc-file-meta{display:block;font-size:.875rem;opacity:.72}
+.pc-file-action{display:inline-flex;align-items:center;gap:.4rem;flex:none;font-weight:600;color:var(--pc-link)}
+.pc-file-action .pc-icon{width:1rem;height:1rem}
+.pc-file-missing{border-style:dashed}
+.pc-video{position:relative;aspect-ratio:16/9;border-radius:var(--pc-radius);overflow:hidden;background:#111}
+.pc-video-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pc-video-field{position:absolute;inset:0;display:flex;align-items:flex-end;padding:1rem;background:linear-gradient(160deg,color-mix(in srgb,var(--pc-primary) 32%,#111),#111 72%);color:#fff}
+.pc-video-provider{font-size:.8125rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.pc-video-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:4rem;height:4rem;border:0;border-radius:999px;background:rgba(0,0,0,.62);color:#fff;cursor:pointer}
+.pc-video-play:hover,.pc-video-play:focus-visible{background:var(--pc-primary);outline:2px solid #fff;outline-offset:2px}
+.pc-video-play .pc-icon{width:1.6rem;height:1.6rem;fill:currentColor;margin-left:.2rem}
+.pc-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.pc-video-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed #adb5bd;border-radius:.5rem;background:repeating-linear-gradient(45deg,#f8f9fa,#f8f9fa 12px,#f1f3f5 12px,#f1f3f5 24px);color:#495057}
+`;
+
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}
@@ -366,9 +513,9 @@ const EDIT_PREVIEW_CSS = `
 .pc-format-error{position:absolute;top:calc(100% + 8px);left:0;width:max-content;max-width:19rem;background:#b02a37;color:#fff;border-radius:6px;padding:.35rem .55rem;font-size:.82rem;line-height:1.3;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 .pc-format-error[hidden]{display:none}
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
-[data-pc-figure]{cursor:pointer;border-radius:6px}
+[data-pc-figure],.pc-file-figure,.pc-video-figure{cursor:pointer;border-radius:6px}
 [data-pc-figure]{position:relative}
-[data-pc-figure]:hover{outline:2px dotted rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
+[data-pc-figure]:hover,.pc-file-figure:hover,.pc-video-figure:hover{outline:2px dotted rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
 .pc-crop-btn{position:absolute;top:.5rem;right:.5rem;z-index:5;display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;padding:0;border:1px solid var(--pc-border);border-radius:.375rem;background:var(--pc-paper);color:var(--pc-ink);opacity:0;pointer-events:none;cursor:pointer}
 .pc-crop-btn .pc-icon{width:1rem;height:1rem}
 [data-pc-figure]:hover .pc-crop-btn,[data-pc-figure]:focus-within .pc-crop-btn{opacity:1;pointer-events:auto}
@@ -386,7 +533,7 @@ const EDIT_PREVIEW_CSS = `
 .pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
 .pc-head-field.pc-panel-target{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
 .pc-head-field.pc-panel-target .pc-inspect-btn{opacity:1;pointer-events:auto}
-.pc-block.pc-panel-target [data-pc-figure],[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
+.pc-block.pc-panel-target [data-pc-figure],.pc-block.pc-panel-target .pc-file-figure,.pc-block.pc-panel-target .pc-video-figure,[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
 .pc-block{position:relative}
 .pc-block:focus{outline:2px solid rgba(var(--pc-primary-rgb),.2);outline-offset:6px}
 /* Block controls sit above the block, never in the flow: a horizontal strip with the
@@ -443,7 +590,7 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    at rest so the preview matches the published page, shown while the figure
    is hovered or holds focus. */
 .pc-caption-empty{display:none}
-[data-pc-figure]:hover .pc-caption-empty,[data-pc-figure]:focus-within .pc-caption-empty{display:block}
+[data-pc-figure]:hover .pc-caption-empty,[data-pc-figure]:focus-within .pc-caption-empty,.pc-file-figure:hover .pc-caption-empty,.pc-file-figure:focus-within .pc-caption-empty,.pc-video-figure:hover .pc-caption-empty,.pc-video-figure:focus-within .pc-caption-empty{display:block}
 /* The remove (×) button on a heading or body field: a plain wrapper holds the field
    and the button, so the button can sit at the field's top-right corner without adding
    height or shifting the text. The wrapper is unstyled; the button only shows while its

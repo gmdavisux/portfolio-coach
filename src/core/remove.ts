@@ -5,7 +5,7 @@
 // is renumbered with it, and images that sat on the removed block move to the block before.
 // Each removal is also remembered on the draft, so a revised AI reply that brings the
 // block back is trimmed (dropRemoved) before it is merged.
-import { hasLede } from './blocks.ts';
+import { hasLede, mediaList, type MediaKind } from './blocks.ts';
 import type { PortfolioPageV1, Removal } from './types.ts';
 
 export interface RemoveResult {
@@ -28,7 +28,8 @@ function withoutSections(page: PortfolioPageV1, drop: Set<number>): PortfolioPag
   let next = 0;
   page.sections.forEach((_, i) => { newIndex[i] = drop.has(i) ? Math.max(0, next - 1) : next++; });
   p.sections = page.sections.filter((_, i) => !drop.has(i)).map((s) => structuredClone(s));
-  for (const im of p.images) im.sectionIndex = newIndex[im.sectionIndex] ?? 0;
+  for (const kind of ['image', 'file', 'video'] as MediaKind[])
+    for (const b of mediaList(p, kind)) b.sectionIndex = newIndex[b.sectionIndex] ?? 0;
   return p;
 }
 
@@ -42,6 +43,24 @@ export function removeImage(page: PortfolioPageV1, index: number): RemoveResult 
     removal: { kind: 'image', id: im.id },
     mapPath: (path) => (path.startsWith(`images.${im.id}.`) ? null : path),
   };
+}
+
+export function removeFileBlock(page: PortfolioPageV1, index: number): RemoveResult {
+  const b = page.files?.[index];
+  if (!b) return fail(page, 'No such file.');
+  const p = structuredClone(page);
+  p.files!.splice(index, 1);
+  if (!p.files!.length) delete p.files;
+  return { page: p, removal: { kind: 'file', id: b.id }, mapPath: (path) => (path.startsWith(`files.${b.id}.`) ? null : path) };
+}
+
+export function removeVideoBlock(page: PortfolioPageV1, index: number): RemoveResult {
+  const b = page.videos?.[index];
+  if (!b) return fail(page, 'No such video.');
+  const p = structuredClone(page);
+  p.videos!.splice(index, 1);
+  if (!p.videos!.length) delete p.videos;
+  return { page: p, removal: { kind: 'video', id: b.id }, mapPath: (path) => (path.startsWith(`videos.${b.id}.`) ? null : path) };
 }
 
 export function removeSection(page: PortfolioPageV1, index: number): RemoveResult {
@@ -75,6 +94,10 @@ export function dropRemoved(incoming: PortfolioPageV1, removed: Removal[] = []):
   if (drop.size >= incoming.sections.length) drop.clear();
   const p = withoutSections(incoming, drop);
   p.images = p.images.filter((im) => !ids.has(im.id));
+  const fileIds = new Set(removed.flatMap((r) => (r.kind === 'file' ? [r.id] : [])));
+  const videoIds = new Set(removed.flatMap((r) => (r.kind === 'video' ? [r.id] : [])));
+  if (p.files) { p.files = p.files.filter((b) => !fileIds.has(b.id)); if (!p.files.length) delete p.files; }
+  if (p.videos) { p.videos = p.videos.filter((b) => !videoIds.has(b.id)); if (!p.videos.length) delete p.videos; }
   const goneFacts = removed.filter((r) => r.kind === 'fact');
   if (goneFacts.length) {
     // A removed fact stays removed when the reply brings back the same

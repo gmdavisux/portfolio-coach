@@ -9,7 +9,8 @@ import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
 import { ensureDesignState } from './design.ts';
 import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
-import type { PageDraft, PortfolioPageV1, SiteProject } from './types.ts';
+import type { FileBlock, PageDraft, PortfolioPageV1, SiteProject, VideoBlock } from './types.ts';
+import { extOf, validStoredVideo } from './file-video.ts';
 
 const dropNewRow = (o: object) => { delete (o as { newRow?: unknown }).newRow; };
 const isNewRowPath = (path: string) => path.endsWith('.newRow');
@@ -36,6 +37,8 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     const blocks = factSections(p.facts, new Set(p.sections.map((x) => x.id).filter(Boolean) as string[]));
     p.sections.splice(insertAt, 0, ...blocks);
     for (const im of p.images) if (im.sectionIndex >= insertAt) im.sectionIndex += blocks.length;
+    for (const b of [...(p.files ?? []), ...(p.videos ?? [])])
+      if (b.sectionIndex >= insertAt) b.sectionIndex += blocks.length;
   }
   p.facts = [];
   for (const im of p.images) {
@@ -48,6 +51,52 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
     dropNewRow(im);
     if (im.breakBefore !== true) delete im.breakBefore;
   }
+  // File downloads and videos, added by hand. Keep only well-formed
+  // blocks: a usable id that collides with nothing (ids key stored bytes),
+  // a section that exists, a sane width. Anything else drops rather than
+  // rendering a guess. Absent lists stay absent, so older saves and
+  // projects without them are unchanged.
+  const mediaIds = new Set<string>();
+  for (const im of p.images) { mediaIds.add(im.id); mediaIds.add(`${im.id}-cover`); }
+  const cleanMedia = <T extends FileBlock | VideoBlock>(list: T[] | undefined, ok: (b: T) => boolean): T[] | undefined => {
+    if (!Array.isArray(list)) return undefined;
+    const out: T[] = [];
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const b = raw as T;
+      if (typeof b.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(b.id)) continue;
+      if (mediaIds.has(b.id) || mediaIds.has(`${b.id}-cover`)) continue;
+      if (!ok(b)) continue;
+      mediaIds.add(b.id); mediaIds.add(`${b.id}-cover`);
+      b.sectionIndex = Math.max(0, Math.min(
+        Number.isInteger(b.sectionIndex) ? b.sectionIndex : 0, Math.max(0, p.sections.length - 1)));
+      const w = toCols(b.width);
+      if (w === undefined) delete b.width; else b.width = w;
+      if (b.breakBefore !== true) delete b.breakBefore;
+      if (b.beforeSection !== true) delete b.beforeSection;
+      if (typeof b.seq !== 'number' || !Number.isFinite(b.seq)) delete b.seq;
+      if (typeof b.caption !== 'string' || !b.caption.trim()) delete b.caption;
+      else b.caption = b.caption.trim();
+      b.handAdded = true; // hand-only blocks; a revise must put them back
+      out.push(b);
+    }
+    return out.length ? out : undefined;
+  };
+  p.files = cleanMedia(p.files, (b) => {
+    if (typeof b.name !== 'string') return false;
+    b.name = b.name.replace(/\s+/g, ' ').trim();
+    b.ext = typeof b.ext === 'string' && b.ext ? b.ext.toLowerCase().replace(/^\./, '') : extOf(b.name);
+    b.size = typeof b.size === 'number' && Number.isFinite(b.size) && b.size >= 0 ? Math.round(b.size) : 0;
+    return true;
+  });
+  if (!p.files) delete p.files;
+  p.videos = cleanMedia(p.videos, (b) => {
+    if (typeof b.url !== 'string') b.url = '';
+    if (!b.videoId && !b.url) return true; // an empty frame waiting for an address
+    return validStoredVideo(b);
+  });
+  if (!p.videos) delete p.videos;
+  for (const im of p.images) if (typeof im.seq !== 'number' || !Number.isFinite(im.seq)) delete im.seq;
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);
     if (split.headline !== p.title) {

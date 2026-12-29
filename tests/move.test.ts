@@ -220,7 +220,7 @@ describe('extractHandback section ids', () => {
 
 describe('moveBlock (drag and drop)', () => {
   const order = (p: PortfolioPageV1) => pageBlocks(p).map((b) =>
-    b.kind === 'text' ? `text:${p.sections[b.sectionIndex].heading}` : `image:${p.images[b.imageIndex].id}`);
+    b.kind === 'text' ? `text:${p.sections[b.sectionIndex].heading}` : b.kind === 'image' ? `image:${p.images[b.imageIndex].id}` : b.kind);
 
   it('moves a text block before a later text block, photos along', () => {
     const p = cs();

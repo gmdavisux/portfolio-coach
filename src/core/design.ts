@@ -93,6 +93,30 @@ export const PRESETS: readonly Preset[] = [
     slots: { nav: 'table-row', intro: 'spec-sheet', listing: 'table', caseStudy: 'spec-rail' },
     imageTreatment: 'plain',
   },
+  {
+    id: 'idesign',
+    label: 'iDesign',
+    version: 1,
+    // Product-page grammar: slim frosted nav, centered statement, work as
+    // large flat tiles alternating white, light gray, and black fields,
+    // pill actions, quiet gray footer. Ink #1d1d1f on white, accent
+    // #0071e3 (text links shade it to #0066cc for AA on the gray field;
+    // secondary text derives to about #6e6e73). System sans throughout,
+    // so the published site stays self-contained with no CDN. The header
+    // token has no surface here, as in Editorial, Gallery, and Index:
+    // the nav field is the design's own frosted near-black.
+    style: {
+      primary: '#0071e3',
+      background: '#ffffff',
+      text: '#1d1d1f',
+      header: '#ffffff',
+      headingFont: 'system',
+      bodyFont: 'system',
+      radius: 'round',
+    },
+    slots: { nav: 'frosted-slim', intro: 'centered-statement', listing: 'tiles', caseStudy: 'centered-column' },
+    imageTreatment: 'plain',
+  },
 ];
 
 export const presetOf = (id: PresetId): Preset => PRESETS.find((p) => p.id === id) ?? PRESETS[0];

@@ -1,7 +1,7 @@
 // Site style: one object, one stylesheet. Preview, zip, and GitHub publish all call siteCss().
 // The primary color is set from one hex. There is no separate accent:
 // the primary drives links, buttons, focus rings, and the preview chrome.
-import { EDITORIAL_CSS, GALLERY_CSS, INDEX_CSS, SITE_CSS } from './site-css.ts';
+import { EDITORIAL_CSS, GALLERY_CSS, IDESIGN_CSS, INDEX_CSS, MEDIA_CSS, SITE_CSS } from './site-css.ts';
 import type { PresetId } from './types.ts';
 import { CORNER_RADII, FONT_IDS, type CornerRadius, type CustomFont, type FontId, type FontRef, type SiteStyle } from './types.ts';
 
@@ -421,7 +421,8 @@ function primaryCss(s: SiteStyle): string {
 function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
   let css = presetId === 'editorial' ? SITE_CSS + EDITORIAL_CSS
     : presetId === 'gallery' ? SITE_CSS + GALLERY_CSS
-    : presetId === 'index' ? SITE_CSS + INDEX_CSS : SITE_CSS;
+    : presetId === 'index' ? SITE_CSS + INDEX_CSS
+    : presetId === 'idesign' ? SITE_CSS + IDESIGN_CSS : SITE_CSS;
   if (fontStack(s.bodyFont, s.customFonts) !== SYSTEM_STACK) {
     css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
   }
@@ -461,6 +462,9 @@ function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
  * emitted, even for the default look, so buttons, links, and focus rings
  * always match the primary.
  */
-export function siteCss(style?: unknown, presetId: PresetId = 'classic'): string {
-  return generateSiteCss(resolveStyle(style), presetId);
+export function siteCss(style?: unknown, presetId: PresetId = 'classic', opts: { media?: boolean } = {}): string {
+  const css = generateSiteCss(resolveStyle(style), presetId);
+  // Download/video styles ride only when the project has such a block,
+  // so every other project's stylesheet is byte-identical.
+  return opts.media ? css + MEDIA_CSS : css;
 }

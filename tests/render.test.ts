@@ -364,7 +364,7 @@ describe('insert zones in the editable preview', () => {
     expect(zones.at(-1)).toBe(c.sections.length);
     rows.forEach((row, i) => {
       const first = row[0];
-      const k = first.kind === 'text' ? first.sectionIndex : c.images[first.imageIndex].sectionIndex;
+      const k = first.kind === 'text' ? first.sectionIndex : first.kind === 'image' ? c.images[first.imageIndex].sectionIndex : 0;
       expect(zones[i]).toBe(k);
     });
     // Each zone has one "+" button (a dotted rectangle, like the Add Fact button) that opens a menu.
@@ -406,7 +406,7 @@ describe('insert zones in the editable preview', () => {
     expect(preview).not.toContain('.pc-block:not(.pc-w-12)');
     expect(preview).toContain('.pc-block:hover>.pc-text{outline:2px dotted');
     expect(preview).toContain('.pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c');
-    expect(preview).toContain('[data-pc-figure]:hover{outline:2px dotted');
+    expect(preview).toContain('[data-pc-figure]:hover,.pc-file-figure:hover,.pc-video-figure:hover{outline:2px dotted');
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
   });
 

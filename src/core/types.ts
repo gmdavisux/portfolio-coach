@@ -70,6 +70,9 @@ export interface ImageSlot {
   breakBefore?: boolean;
   /** Optional. True shows the image before its section's text instead of after it. Stored only when on. Added by hand; not in the AI prompt. */
   beforeSection?: boolean;
+  /** Optional order among the media attached to one section (images, files, videos share it).
+   *  Missing reads as the image's own index, so older saves keep their order. The AI never writes it. */
+  seq?: number;
   /** Optional. A short line shown under the image. Missing or empty means no caption. */
   caption?: string;
   alt: string;
@@ -83,9 +86,66 @@ export interface ImageSlot {
   handAdded?: boolean;
 }
 
+/**
+ * A downloadable file added by hand (a PDF, a document, a sheet). The bytes
+ * live in the same browser store as image files, keyed by this id; the name,
+ * extension and size ride in the page so the download card can render before
+ * the bytes load. Always handAdded: the AI never writes one, and a revise
+ * puts it back untouched. Missing from older saves; absent means none.
+ */
+export interface FileBlock {
+  id: string;
+  /** Original file name, shown on the card and used as the download name. Empty until a file is picked. */
+  name: string;
+  /** File extension without dot, lowercase. Empty until a file is picked. */
+  ext: string;
+  /** Size in bytes. 0 until a file is picked. */
+  size: number;
+  /** Optional. Missing means 12. */
+  width?: Width;
+  breakBefore?: boolean;
+  beforeSection?: boolean;
+  /** Order among the media attached to one section; see ImageSlot.seq. */
+  seq?: number;
+  /** Optional. A short line shown under the card. */
+  caption?: string;
+  sectionIndex: number;
+  handAdded?: boolean;
+}
+
+export type VideoProvider = 'youtube' | 'vimeo';
+
+/**
+ * A YouTube or Vimeo video added by hand, shown click-to-play: the cover
+ * (an uploaded image, bytes keyed "<id>-cover" in the image store) or a plain
+ * field with a play button, and nothing loads from the provider until the
+ * visitor clicks. Always handAdded; the AI never writes one.
+ */
+export interface VideoBlock {
+  id: string;
+  provider: VideoProvider;
+  /** The provider's video id, parsed from the pasted address. Empty until an address is pasted. */
+  videoId: string;
+  /** Vimeo unlisted hash (the second part of a vimeo.com/<id>/<hash> address), when present. */
+  hash?: string;
+  /** The address as pasted, kept so the panel can show and re-edit it. */
+  url: string;
+  /** Optional. Missing means 12. */
+  width?: Width;
+  breakBefore?: boolean;
+  beforeSection?: boolean;
+  seq?: number;
+  /** Optional. A short line shown under the video; also the player's title. */
+  caption?: string;
+  sectionIndex: number;
+  handAdded?: boolean;
+}
+
 /** Something the user removed from a page by hand. Kept so a revised AI reply cannot bring it back. */
 export type Removal =
   | { kind: 'image'; id: string }
+  | { kind: 'file'; id: string }
+  | { kind: 'video'; id: string }
   | { kind: 'section'; heading: string | null; body: string }
   | { kind: 'fact'; label: string; value: string };
 
@@ -114,6 +174,10 @@ export interface PortfolioPageV1 {
   includeInNav: boolean;
   sections: Section[];
   images: ImageSlot[];
+  /** Downloadable files added by hand. Missing on older saves and AI replies; absent means none. */
+  files?: FileBlock[];
+  /** Click-to-play videos added by hand. Missing on older saves and AI replies; absent means none. */
+  videos?: VideoBlock[];
   openQuestions: string[];
   assumptions: string[];
   facts: Fact[];
@@ -284,7 +348,7 @@ export interface SiteStyle {
   radius: CornerRadius;
 }
 
-export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index'] as const;
+export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index', 'idesign'] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
 /** Site-level fiddles inside one design. Absolute values; switching designs
@@ -292,10 +356,10 @@ export type PresetId = (typeof PRESET_IDS)[number];
 export type DesignTokens = Partial<SiteStyle>;
 
 export interface SlotChoices {
-  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner' | 'table-row';
-  intro: 'band' | 'statement' | 'exhibition' | 'spec-sheet';
-  listing: 'cards' | 'index' | 'offset' | 'table';
-  caseStudy: 'reading-column' | 'bleed-breaks' | 'spec-rail';
+  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner' | 'table-row' | 'frosted-slim';
+  intro: 'band' | 'statement' | 'exhibition' | 'spec-sheet' | 'centered-statement';
+  listing: 'cards' | 'index' | 'offset' | 'table' | 'tiles';
+  caseStudy: 'reading-column' | 'bleed-breaks' | 'spec-rail' | 'centered-column';
 }
 
 /** How an image sits on the page. A preset names its default; a per-element

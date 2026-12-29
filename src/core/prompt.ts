@@ -273,6 +273,8 @@ export function changedAnswers(page: PageDraft, project?: SiteProject): [string,
 function removedLines(removed: Removal[] = []): string {
   if (!removed.length) return '- None.';
   return removed.map((r) => r.kind === 'image' ? `- Image "${r.id}"`
+    : r.kind === 'file' ? '- A file download the person removed'
+    : r.kind === 'video' ? '- A video the person removed'
     : r.kind === 'fact' ? `- Fact "${r.label}: ${r.value}"`
     : `- Text block ${r.heading ? `"${r.heading}"` : 'with no heading'}`).join('\n');
 }
@@ -338,7 +340,9 @@ ${SCHEMA_TEXT}`, {
     siteName,
     consultantName,
     workType: workTypeOf(project),
-    pageJson: JSON.stringify(c, null, 2),
+    // File downloads and videos are the person's, never the AI's: they do
+    // not ride in the prompt, so a revise cannot touch or drop them.
+    pageJson: JSON.stringify({ ...c, files: undefined, videos: undefined }, null, 2),
     editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
     removedBlock: removedLines(page.removed),
     changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',

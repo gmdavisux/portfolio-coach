@@ -1,5 +1,7 @@
 // The editable project as one file, for backup or moving to another
-// browser. A zip holding manifest.json, project.json, and the image files.
+// browser. A zip holding manifest.json, project.json, and the stored
+// files under images/ — photos, download bytes, and video covers alike,
+// keyed by block id, so the format needs no new version for them.
 // Credentials never travel: no Gemini key, no GitHub token, no Ollama
 // choice. The publish target (owner, repo, branch) is not a credential,
 // so it rides along.

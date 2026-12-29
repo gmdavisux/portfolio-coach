@@ -107,7 +107,7 @@ describe('blocks and rows', () => {
     const p = caseStudy();
     expect(hasLede(p)).toBe(true);
     const blocks = pageBlocks(p);
-    expect(blocks.map((b) => (b.kind === 'text' ? `t${b.sectionIndex}` : `i${b.imageIndex}`))).toEqual(
+    expect(blocks.map((b) => (b.kind === 'text' ? `t${b.sectionIndex}` : b.kind === 'image' ? `i${b.imageIndex}` : b.kind))).toEqual(
       ['i0', 't1', 't2', 'i1', 'i2', 'i3', 't3', 'i4', 't4', 't5']);
     expect(blocks.find((b) => b.kind === 'text' && b.sectionIndex === 1)!.width).toBe(6);
   });

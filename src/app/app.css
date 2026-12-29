@@ -77,7 +77,7 @@ code{background:var(--line-2);padding:0 .25rem;border-radius:6px}
 
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 /* preview */
-.style-drawer .btn-group{margin:.4rem 0 .8rem}
+.style-drawer .btn-group{margin:.4rem 0 .8rem;flex-wrap:wrap;max-width:100%}
 .btn-group button[aria-pressed=true]{background:var(--primary);color:var(--surface)}
 iframe.preview{border:0;display:block;height:720px;max-width:none;background:var(--surface)}
 .stage:has(>iframe.preview.phone){background:#e9ecef}

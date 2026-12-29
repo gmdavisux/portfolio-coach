@@ -67,7 +67,7 @@ describe('the editing layer never reaches the export', () => {
     expect(edit).not.toContain('pc-hero-figure');
     expect(edit).toMatch(/data-pc-block="text" data-pc-section="1" tabindex="0"/);
     expect(edit).toContain('data-pc-open');
-    expect(edit).toContain('[data-pc-figure]{cursor:pointer');
+    expect(edit).toContain('[data-pc-figure],.pc-file-figure,.pc-video-figure{cursor:pointer');
   });
 });
 

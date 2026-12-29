@@ -3,7 +3,7 @@
 // The saved data has no separate block list. The order is derived: each section's text
 // block comes first, followed by the images attached to that section (in the order the
 // images list gives them). That keeps old saved projects and old AI replies working.
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeadingLevel, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type VideoBlock, type Width } from './types.ts';
 
 export type { Width };
 
@@ -32,9 +32,58 @@ export const widthClass = (cols: number): string => `pc-col pc-w-${cols}`;
 
 export type Block =
   | { kind: 'text'; sectionIndex: number; width: number; breakBefore: boolean }
-  | { kind: 'image'; imageIndex: number; width: number; breakBefore: boolean };
+  | { kind: 'image'; imageIndex: number; width: number; breakBefore: boolean }
+  | { kind: 'file'; fileIndex: number; width: number; breakBefore: boolean }
+  | { kind: 'video'; videoIndex: number; width: number; breakBefore: boolean };
 
-export type BlockRef = { kind: 'text'; sectionIndex: number } | { kind: 'image'; imageIndex: number };
+export type BlockRef =
+  | { kind: 'text'; sectionIndex: number }
+  | { kind: 'image'; imageIndex: number }
+  | { kind: 'file'; fileIndex: number }
+  | { kind: 'video'; videoIndex: number };
+
+/** The media kinds that attach to a section, in the order older saves sort them. */
+export type MediaKind = 'image' | 'file' | 'video';
+export type MediaBlock = ImageSlot | FileBlock | VideoBlock;
+
+/** A media block's list on the page. Missing file/video lists read as empty. */
+export function mediaList(p: PortfolioPageV1, kind: MediaKind): MediaBlock[] {
+  return kind === 'image' ? p.images : kind === 'file' ? (p.files ?? []) : (p.videos ?? []);
+}
+
+/** The block a media ref points at, or undefined. */
+export function mediaAt(p: PortfolioPageV1, ref: Exclude<BlockRef, { kind: 'text' }>): MediaBlock | undefined {
+  const i = ref.kind === 'image' ? ref.imageIndex : ref.kind === 'file' ? ref.fileIndex : ref.videoIndex;
+  return mediaList(p, ref.kind)[i];
+}
+
+/** Index a media ref carries, whichever kind it is. */
+export const mediaIndex = (ref: Exclude<BlockRef, { kind: 'text' }>): number =>
+  ref.kind === 'image' ? ref.imageIndex : ref.kind === 'file' ? ref.fileIndex : ref.videoIndex;
+
+/** A media ref for a kind + index. */
+export const mediaRef = (kind: MediaKind, index: number): Exclude<BlockRef, { kind: 'text' }> =>
+  kind === 'image' ? { kind, imageIndex: index } : kind === 'file' ? { kind, fileIndex: index } : { kind, videoIndex: index };
+
+/**
+ * Order among the media on one section. A stored seq wins; without one an
+ * image sorts by its index and a file/video after every image, which is
+ * where older saves (images only) and hand-added blocks land. New blocks
+ * get a seq past everything on the page (nextMediaSeq), and a drag
+ * renumbers the page, so the order a person makes is the order kept.
+ */
+export function mediaSeq(kind: MediaKind, index: number, b: MediaBlock): number {
+  if (typeof b.seq === 'number' && Number.isFinite(b.seq)) return b.seq;
+  return kind === 'image' ? index : kind === 'file' ? 10000 + index : 20000 + index;
+}
+
+/** A seq past every media block on the page, for a block added by hand. */
+export function nextMediaSeq(p: PortfolioPageV1): number {
+  let max = -1;
+  (['image', 'file', 'video'] as MediaKind[]).forEach((kind) =>
+    mediaList(p, kind).forEach((b, i) => { max = Math.max(max, mediaSeq(kind, i, b)); }));
+  return max + 1;
+}
 
 /** Width used when a block has none: full, except gallery images (a third, as before). */
 export function defaultWidth(kind: 'text' | ImagePurpose): number {
@@ -52,6 +101,8 @@ export function toCols(w: unknown): number | undefined {
 
 export const sectionWidth = (s: { width?: unknown }): number => toCols(s.width) ?? 12;
 export const imageWidth = (im: ImageSlot): number => toCols(im.width) ?? defaultWidth(im.purpose);
+export const mediaWidth = (kind: MediaKind, b: MediaBlock): number =>
+  toCols(b.width) ?? (kind === 'image' ? defaultWidth((b as ImageSlot).purpose) : 12);
 
 /** A first section with no heading is the intro: it is shown at the top, not as a block. */
 export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sections[0]?.heading === null;
@@ -176,15 +227,35 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
   const out: Block[] = [];
   const lede = hasLede(p);
   p.sections.forEach((s, i) => {
-    const imgs = (before: boolean) => p.images.forEach((im, j) => {
-      if (im.sectionIndex === i && (im.beforeSection === true) === before && include(im, j))
-        out.push({ kind: 'image', imageIndex: j, width: imageWidth(im), breakBefore: im.breakBefore === true });
-    });
-    imgs(true);
+    // Images, files and videos attached to this section, in their shared
+    // order (see mediaSeq), split around the section's text.
+    const attached = (before: boolean): Block[] => {
+      const found: { seq: number; block: Block }[] = [];
+      (['image', 'file', 'video'] as MediaKind[]).forEach((kind) => {
+        mediaList(p, kind).forEach((b, j) => {
+          if (b.sectionIndex !== i || (b.beforeSection === true) !== before) return;
+          if (kind === 'image' && !include(b as ImageSlot, j)) return;
+          const block: Block = kind === 'image'
+            ? { kind, imageIndex: j, width: mediaWidth(kind, b), breakBefore: b.breakBefore === true }
+            : kind === 'file'
+              ? { kind, fileIndex: j, width: mediaWidth(kind, b), breakBefore: b.breakBefore === true }
+              : { kind, videoIndex: j, width: mediaWidth(kind, b), breakBefore: b.breakBefore === true };
+          found.push({ seq: mediaSeq(kind, j, b), block });
+        });
+      });
+      return found.sort((a, b) => a.seq - b.seq).map((x) => x.block);
+    };
+    out.push(...attached(true));
     if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), breakBefore: s.breakBefore === true });
-    imgs(false);
+    out.push(...attached(false));
   });
   return out;
+}
+
+/** The section a block sits on (its own, for text; its owner's, for media). */
+export function blockSectionIndex(p: PortfolioPageV1, b: Block | BlockRef): number {
+  if (b.kind === 'text') return b.sectionIndex;
+  return mediaAt(p, b)?.sectionIndex ?? 0;
 }
 
 /**

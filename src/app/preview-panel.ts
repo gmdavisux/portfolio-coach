@@ -6,7 +6,7 @@ import { icon } from '../core/icons.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel, type ImageTreatment } from '../core/types.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
-export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string } | { kind: 'head'; field: 'headline' | 'subtitle' | 'lede' };
+export type Target = { kind: 'image' | 'text' | 'file' | 'video'; index: number } | { kind: 'card'; slug: string } | { kind: 'head'; field: 'headline' | 'subtitle' | 'lede' };
 
 /** Crop positions for a card image: CSS object-position value, then its plain label. */
 export const CARD_POSITIONS: [string, string][] = [
@@ -27,11 +27,13 @@ export interface PanelModel {
   text?: { isLede: boolean; headingLevel: HeadingLevel; maxHeadingLevel: 2 | 3 | 4 | 5; bodyStyle: BodyStyle; canMoveUp: boolean; canMoveDown: boolean };
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean; isCardImage: boolean; canCardImage: boolean; canMoveUp: boolean; canMoveDown: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
+  file?: { caption: string; hasFile: boolean; fileName: string; meta: string; canMoveUp: boolean; canMoveDown: boolean };
+  video?: { caption: string; url: string; hasCover: boolean; canMoveUp: boolean; canMoveDown: boolean };
   /** Hand-edited fields on this block that can be un-edited here. */
   releases?: { path: string; label: string; restorable?: boolean }[];
   /** Per-element style fiddles for the active design (Slice 3 inspector). */
   inspector?: {
-    kind: 'text' | 'image' | 'card' | 'head';
+    kind: 'text' | 'image' | 'card' | 'head' | 'file' | 'video';
     override: ElementOverride;
     /** Design values shown as placeholders / starting points. */
     defaults: { fontSize: number; color: string; background: string; radius: number; captionSize: number; captionItalic: boolean; treatment: ImageTreatment };
@@ -52,6 +54,16 @@ export interface PanelActions {
   setStyle(index: number, field: 'headingLevel' | 'bodyStyle', value: HeadingLevel | BodyStyle): string | undefined;
   replaceFile(index: number, file: File): Promise<void>;
   removeFile(index: number): void;
+  /** Pick/replace a download's file. Returns a plain refusal (too big, could not store) or undefined. */
+  replaceDownload(index: number, file: File): Promise<string | undefined>;
+  /** Remove the download's file, keep the card frame and caption. */
+  removeDownload(index: number): void;
+  /** Caption under a file card or video. */
+  setMediaCaption(kind: 'file' | 'video', index: number, value: string): void;
+  /** Paste a YouTube/Vimeo address. Returns a plain refusal or undefined. */
+  setVideoUrl(index: number, url: string): string | undefined;
+  replaceCover(index: number, file: File): Promise<void>;
+  removeCover(index: number): void;
   /** Returns an error message when the block cannot be removed. */
   remove(t: Target): string | undefined;
   /**
@@ -137,6 +149,47 @@ export function createPanel(actions: PanelActions) {
       ${m.hasFile ? `
       <button type="button" class="ghost small" data-pcp-remove-card data-testid="panel-card-remove" title="Remove the card image; the card goes back to the page image">Remove</button>
       <small class="pcp-hint">The card goes back to using the ${esc(m.heroId)} image.</small>` : ''}`;
+  }
+
+  const moveSection = (what: string, canUp: boolean, canDown: boolean) => `
+      <section aria-label="Move">
+        <h3 class="pcp-sub">Move</h3>
+        <div class="pcp-choices">
+          <button type="button" class="ghost small" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this ${what} up"${canUp ? '' : ' disabled'}>Move up</button>
+          <button type="button" class="ghost small" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this ${what} down"${canDown ? '' : ' disabled'}>Move down</button>
+        </div>
+      </section>`;
+
+  function fileBody(m: NonNullable<PanelModel['file']>): string {
+    return `
+      <div class="pcp-choices pcp-actions">
+        <label class="file-btn" title="${m.hasFile ? 'Replace the file, keep the card and caption' : 'Choose the file visitors will download'}"><input type="file" data-testid="panel-download-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+        <button type="button" class="ghost small" data-pcp-remove-download data-testid="panel-remove-download" title="Remove the file, keep the card"${m.hasFile ? '' : ' disabled'}>Remove</button>
+        <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the card and the file">Delete</button>
+      </div>
+      <small class="pcp-hint">${m.hasFile ? `${esc(m.fileName)} · ${esc(m.meta)}. ` : ''}Up to 10 MB. The file is stored in this browser and copied into the published site.</small>
+      <small class="pcp-err" data-err-for="download" role="alert"></small>
+      <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
+        <input data-pcp-media-caption="file" data-testid="panel-file-caption" value="${esc(m.caption)}" placeholder="A short line under the card"></label>
+      ${moveSection('file download', m.canMoveUp, m.canMoveDown)}`;
+  }
+
+  function videoBody(m: NonNullable<PanelModel['video']>): string {
+    return `
+      <label class="pcp-field"><span class="pcp-label">YouTube or Vimeo address</span>
+        <input data-pcp-video-url data-testid="panel-video-url" value="${esc(m.url)}" placeholder="https://www.youtube.com/watch?v=…" inputmode="url">
+        <small class="pcp-hint">Visitors see the cover and a play button. Nothing loads from YouTube or Vimeo until they press play.</small>
+        <small class="pcp-err" data-err-for="video-url" role="alert"></small></label>
+      <div class="pcp-field"><span class="pcp-label">Cover image <small>(optional)</small></span>
+        <div class="pcp-choices pcp-actions">
+          <label class="file-btn" title="${m.hasCover ? 'Replace the cover image' : 'Choose a cover image'}"><input type="file" accept="image/*" data-testid="panel-video-cover" aria-label="${m.hasCover ? 'Replace cover' : 'Add cover'}"><span aria-hidden="true">${m.hasCover ? 'Replace' : 'Add'}</span></label>
+          <button type="button" class="ghost small" data-pcp-remove-cover data-testid="panel-remove-cover" title="Remove the cover; a plain field shows instead"${m.hasCover ? '' : ' disabled'}>Remove</button>
+          <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this video block">Delete</button>
+        </div>
+        <small class="pcp-hint">Without a cover, a plain field with a play button shows. The provider's thumbnail is never fetched.</small></div>
+      <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
+        <input data-pcp-media-caption="video" data-testid="panel-video-caption" value="${esc(m.caption)}" placeholder="A short line under the video"></label>
+      ${moveSection('video', m.canMoveUp, m.canMoveDown)}`;
   }
 
   const BODY_LABELS: Record<BodyStyle, string> = { none: 'Hide', normal: 'Normal', lead: 'Lead (larger)', small: 'Small' };
@@ -228,7 +281,7 @@ export function createPanel(actions: PanelActions) {
       color = colorRow(o, 'color', 'Text color', d.color)
         + `<small class="insp-warn" data-insp-warn role="alert">${ins.contrastWarning ? esc(ins.contrastWarning) : ''}</small>`;
     }
-    if (ins.kind === 'text' || ins.kind === 'image' || ins.kind === 'card') {
+    if (ins.kind === 'text' || ins.kind === 'image' || ins.kind === 'card' || ins.kind === 'file' || ins.kind === 'video') {
       space = numRow(o, { key: 'spaceBefore', label: 'Space before', unit: 'px', step: 4, def: 0 })
         + numRow(o, { key: 'spaceAfter', label: 'Space after', unit: 'px', step: 4, def: 0 });
     }
@@ -239,14 +292,14 @@ export function createPanel(actions: PanelActions) {
       color += colorRow(o, 'background', 'Background', d.background);
       shape = numRow(o, { key: 'radius', label: 'Corner radius', unit: 'px', step: 2, def: d.radius });
     }
-    if (ins.kind === 'image') {
+    if (ins.kind === 'image' || ins.kind === 'file' || ins.kind === 'video') {
       shape = numRow(o, { key: 'radius', label: 'Corner radius', unit: 'px', step: 2, def: d.radius })
         + numRow(o, { key: 'borderWidth', label: 'Border width', unit: 'px', step: 1, def: 0 })
         + colorRow(o, 'borderColor', 'Border color', '#dee2e6')
-        + `<fieldset class="pcp-field${o.treatment ? ' insp-fiddled' : ''}" data-insp-row="treatment"><legend class="pcp-label">Treatment<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></legend>
+        + (ins.kind === 'image' ? `<fieldset class="pcp-field${o.treatment ? ' insp-fiddled' : ''}" data-insp-row="treatment"><legend class="pcp-label">Treatment<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></legend>
             <div class="pcp-choices">${(['plain', 'framed', 'field'] as const).map((v) =>
               `<label class="check"><input type="radio" name="insp-treatment" value="${v}" data-insp-key="treatment" data-testid="insp-treatment-${v}"${(o.treatment ?? d.treatment) === v ? ' checked' : ''}> ${v === 'field' ? 'Field-backed' : v[0].toUpperCase() + v.slice(1)}</label>`).join('')}
-            <button type="button" class="ghost small insp-reset" data-insp-reset="treatment" data-testid="insp-reset-treatment" aria-label="Reset treatment to the design value" title="Reset to the design value"${o.treatment ? '' : ' disabled'}>Reset</button></div></fieldset>`
+            <button type="button" class="ghost small insp-reset" data-insp-reset="treatment" data-testid="insp-reset-treatment" aria-label="Reset treatment to the design value" title="Reset to the design value"${o.treatment ? '' : ' disabled'}>Reset</button></div></fieldset>` : '')
         + group('Caption', numRow(o, { key: 'captionSize', label: 'Caption size', unit: 'px', step: 1, def: d.captionSize })
           + checkRow(o, 'captionItalic', 'Caption italic', d.captionItalic)
           + alignRow(o, 'captionAlign', 'Caption alignment'));
@@ -275,10 +328,13 @@ export function createPanel(actions: PanelActions) {
     open = t;
     layer.querySelector('.pcp-wrap')?.remove();
     const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}`
+      : t.kind === 'file' ? `File: ${m.name}` : t.kind === 'video' ? `Video: ${m.name}`
       : t.kind === 'head' ? m.name : `Text block: ${m.name}`;
     const options = t.kind === 'head' ? ''
       : `<section aria-label="Options"><h3 class="pcp-sub">Options</h3>${t.kind === 'card' && m.card ? cardBody(m.card)
-        : t.kind === 'image' && m.image ? imageBody(m.image) : textBody(m.text!)}</section>`;
+        : t.kind === 'image' && m.image ? imageBody(m.image)
+        : t.kind === 'file' && m.file ? fileBody(m.file)
+        : t.kind === 'video' && m.video ? videoBody(m.video) : textBody(m.text!)}</section>`;
     const body = inspectorBody(m) + options + releaseBody(m);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
@@ -311,10 +367,15 @@ export function createPanel(actions: PanelActions) {
     if (!open) return;
     confirming = open;
     const m = actions.model(open);
-    const what = open.kind === 'image' ? 'image' : 'text block';
+    const what = open.kind === 'image' ? 'image' : open.kind === 'file' ? 'file download'
+      : open.kind === 'video' ? 'video' : 'text block';
     const note = open.kind === 'image'
       ? 'It comes off the page, the downloaded site and Page settings.'
-      : 'The text comes off the page and the downloaded site. Images next to it stay.';
+      : open.kind === 'file'
+        ? 'The card and the file come off the page and the downloaded site.'
+        : open.kind === 'video'
+          ? 'The video and its cover come off the page and the downloaded site.'
+          : 'The text comes off the page and the downloaded site. Images next to it stay.';
     const el = document.createElement('div');
     el.className = 'pcm-backdrop';
     el.innerHTML = `
@@ -435,6 +496,12 @@ export function createPanel(actions: PanelActions) {
     else if (b.hasAttribute('data-pcp-remove-file')) {
       if (open?.kind === 'image') { actions.removeFile(open.index); show(open); }
     }
+    else if (b.hasAttribute('data-pcp-remove-download')) {
+      if (open?.kind === 'file') { actions.removeDownload(open.index); show(open); }
+    }
+    else if (b.hasAttribute('data-pcp-remove-cover')) {
+      if (open?.kind === 'video') { actions.removeCover(open.index); show(open); }
+    }
     else if (b.hasAttribute('data-pcp-remove')) askRemove();
     else if (b.hasAttribute('data-pcp-move')) {
       if (!open || open.kind === 'card') return;
@@ -445,7 +512,7 @@ export function createPanel(actions: PanelActions) {
         if (out) out.textContent = res;
         return;
       }
-      show(open.kind === 'image' ? { kind: 'image', index: res } : { kind: 'text', index: res });
+      show({ kind: open.kind, index: res } as Target);
     }
     else if (b.hasAttribute('data-pcp-card-image')) {
       if (open?.kind === 'image') { actions.makeCardImage(open.index); show(open); }
@@ -494,6 +561,10 @@ export function createPanel(actions: PanelActions) {
       actions.setCardField(open.slug, 'alt', el.value);
       return;
     }
+    if (el.dataset.pcpMediaCaption && (open.kind === 'file' || open.kind === 'video')) {
+      actions.setMediaCaption(open.kind, open.index, el.value);
+      return;
+    }
     if (!el.dataset.pcpField || open.kind !== 'image') return;
     const err = actions.setField(open.index, el.dataset.pcpField as 'alt', el.value);
     const out = layer.querySelector<HTMLElement>(`[data-err-for="${el.dataset.pcpField}"]`);
@@ -522,6 +593,13 @@ export function createPanel(actions: PanelActions) {
       actions.setCardField(open.slug, el.dataset.pcpCard as 'fit' | 'position', el.value);
       return;
     }
+    if (el.hasAttribute('data-pcp-video-url') && open.kind === 'video') {
+      const err = actions.setVideoUrl(open.index, el.value);
+      const out = layer.querySelector<HTMLElement>('[data-err-for="video-url"]');
+      if (out) out.textContent = err ?? '';
+      el.toggleAttribute('aria-invalid', !!err);
+      return;
+    }
     if (open.kind === 'text' && el.dataset.pcpStyle) {
       const field = el.dataset.pcpStyle as 'headingLevel' | 'bodyStyle';
       const value = field === 'headingLevel' ? (el.value === 'none' ? 'none' : Number(el.value)) : el.value;
@@ -535,6 +613,17 @@ export function createPanel(actions: PanelActions) {
       const t = open;
       if (t.kind === 'card') await actions.replaceCardFile(t.slug, el.files[0]);
       else if (t.kind === 'image') await actions.replaceFile(t.index, el.files[0]);
+      else if (t.kind === 'file') {
+        const err = await actions.replaceDownload(t.index, el.files[0]);
+        if (open === t) {
+          show(t);
+          if (err) {
+            const out = layer.querySelector<HTMLElement>('[data-err-for="download"]');
+            if (out) out.textContent = err;
+          }
+        }
+        return;
+      } else if (t.kind === 'video') await actions.replaceCover(t.index, el.files[0]);
       if (open === t) show(t); // the label now says "Replace"
     }
   });

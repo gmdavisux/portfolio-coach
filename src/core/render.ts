@@ -2,18 +2,19 @@
 // HTML structure follows the layout of usersimple.com (Gary's portfolio),
 // but every page is a real file (/work/<slug>/index.html) with its own title.
 import { escapeHtml as esc, inline, markdownToHtml, stripInline } from './markdown.ts';
-import { pageDir, rootPrefix, imagePath } from './paths.ts';
+import { pageDir, rootPrefix, imagePath, filePath } from './paths.ts';
+import { fileTypeLabel, formatFileSize, providerLabel, validStoredVideo, videoEmbedUrl, videoWatchUrl } from './file-video.ts';
 import { EDIT_CSS } from './site-css.ts';
 import { siteCss } from './style.ts';
 import { resolvedDesign, type DesignChoice, type ResolvedDesign } from './design.ts';
 import { captionOverrideStyle, figureOverrideStyle, imageOverrideStyle, sectionOverrideStyle, styleAttr, textOverrideStyle } from './inspector.ts';
 import type { ElementOverride } from './types.ts';
-import { widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
+import { blockSectionIndex, mediaAt, widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
-import type { ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
+import type { FileBlock, ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 /** Nav behavior for generated sites: mobile collapse plus the Work dropdown.
  *  Small vanilla script, no framework. Without it the Work link still jumps
@@ -21,7 +22,18 @@ import type { ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, Portfol
 const NAV_SCRIPT = `<script>(function(){var t=document.querySelector('[data-nav-toggle]'),n=document.getElementById('siteNav');if(t&&n)t.addEventListener('click',function(){var open=n.classList.toggle('pc-open');t.setAttribute('aria-expanded',open?'true':'false');});document.querySelectorAll('[data-nav-dropdown]').forEach(function(btn){var menu=btn.parentElement.querySelector('.pc-dropdown-menu');if(!menu)return;function close(focus){menu.classList.remove('pc-open');btn.setAttribute('aria-expanded','false');if(focus)btn.focus();}btn.addEventListener('click',function(e){e.preventDefault();var open=menu.classList.toggle('pc-open');btn.setAttribute('aria-expanded',open?'true':'false');});document.addEventListener('click',function(e){if(!btn.parentElement.contains(e.target))close(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menu.classList.contains('pc-open'))close(true);});menu.addEventListener('click',function(e){if(e.target.closest('a'))close(false);});});})();</script>`;
 /** Lets the site be browsed straight from an unzipped folder: folder links get index.html added. */
 const FILE_LINK_SHIM = `<script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>`;
+/** Click-to-play: nothing loads from YouTube/Vimeo until the visitor
+ *  presses play; only then is the player iframe built, from the embed
+ *  address on the field. In the editable preview the block carries
+ *  data-pc-block and the press opens its panel instead, so this stays out. */
+const VIDEO_SCRIPT = `<script>document.addEventListener('click',function(e){var btn=e.target.closest?e.target.closest('.pc-video-play'):null;if(!btn||btn.closest('[data-pc-block]'))return;var box=btn.closest('.pc-video');if(!box)return;var f=document.createElement('iframe');f.src=box.getAttribute('data-pc-video-embed');f.title=box.getAttribute('data-pc-video-title')||'Video player';f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';f.allowFullscreen=true;box.replaceChildren(f);});</script>`;
 export const MANIFEST_PATH = 'benchdog-works.json';
+
+/** True when any page carries a file download or a video. */
+export const projectHasMedia = (project: SiteProject): boolean =>
+  project.pages.some((d) => (d.content?.files?.length ?? 0) + (d.content?.videos?.length ?? 0) > 0);
+const pageHasMedia = (p: PortfolioPageV1 | null): boolean =>
+  !!p && ((p.files?.length ?? 0) + (p.videos?.length ?? 0) > 0);
 
 export interface RenderOptions {
   /** Inline the CSS instead of linking assets/site.css (used for the in-app preview). */
@@ -106,6 +118,69 @@ function figure(
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
 
+/** Caption under a file card or video, editable in place like an image caption. */
+function mediaCaption(ctx: Ctx, ov: ElementOverride, kind: 'file' | 'video', index: number, caption: string | undefined): string {
+  const text = caption?.trim() ?? '';
+  if (!text && !ctx.opts.editable) return '';
+  return `<figcaption class="pc-caption${text ? '' : ' pc-caption-empty'}"${styleAttr(captionOverrideStyle(ov))}${ed(ctx, `data-pc-field="${kind}-caption" data-pc-${kind}="${index}" data-placeholder="Add a caption"`)}>${esc(text)}</figcaption>`;
+}
+
+/**
+ * A download card: file icon, name, type and size, and a Download action.
+ * The whole card is the link, with the original name as the download name.
+ * With no file picked yet (or its bytes missing) it is the same dashed
+ * placeholder an image gets, and the builder warns.
+ */
+function fileFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string): string {
+  const slot = p.files![index];
+  const ov = overrideOf(ctx, `file:${slot.id}`);
+  const key = `${p.slug}/${slot.id}`;
+  const stored = ctx.images[key];
+  const href = stored ? (ctx.opts.imageUrl?.(key) ?? prefix + filePath(p, slot)) : null;
+  const caption = mediaCaption(ctx, ov, 'file', index, slot.caption);
+  const edit = ed(ctx, `data-pc-file-figure="${index}"`);
+  const cardStyle = styleAttr(imageOverrideStyle(ov));
+  if (!href || !slot.name) {
+    return `<figure class="pc-figure pc-file-figure"${edit}><div class="pc-file-card pc-file-missing"${cardStyle}>` +
+      `<span class="pc-file-icon">${icon('file')}</span><span class="pc-file-main">` +
+      `<span class="pc-file-name">${esc(slot.name || 'File needed')}</span>` +
+      `<span class="pc-file-meta">${slot.name ? 'The file itself is missing. Add it again in Options.' : 'Choose a file in Options. It will download from here.'}</span></span></div>${caption}</figure>`;
+  }
+  const meta = [fileTypeLabel(slot.ext), formatFileSize(slot.size)].filter(Boolean).join(' \u00b7 ');
+  return `<figure class="pc-figure pc-file-figure"${edit}><a class="pc-file-card" href="${esc(href)}" download="${esc(slot.name)}"${cardStyle}>` +
+    `<span class="pc-file-icon">${icon('file')}</span><span class="pc-file-main">` +
+    `<span class="pc-file-name">${esc(slot.name)}</span><span class="pc-file-meta">${esc(meta)}</span></span>` +
+    `<span class="pc-file-action">${icon('download')}Download</span></a>${caption}</figure>`;
+}
+
+/**
+ * A click-to-play video: the uploaded cover, or a plain field naming the
+ * provider, with a play button. No iframe and no provider thumbnail, so
+ * nothing loads from YouTube/Vimeo until the visitor presses play (see
+ * VIDEO_SCRIPT). Without script, a plain link to the video page shows.
+ */
+function videoFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string): string {
+  const slot = p.videos![index];
+  const ov = overrideOf(ctx, `video:${slot.id}`);
+  const caption = mediaCaption(ctx, ov, 'video', index, slot.caption);
+  const edit = ed(ctx, `data-pc-video-figure="${index}"`);
+  if (!slot.videoId || !validStoredVideo(slot)) {
+    return `<figure class="pc-figure pc-video-figure"${edit}><div class="pc-video-empty">` +
+      `<span class="pc-placeholder-tag">Video needed</span><span>Paste a YouTube or Vimeo address in Options.</span></div>${caption}</figure>`;
+  }
+  const coverKey = `${p.slug}/${slot.id}-cover`;
+  const cover = ctx.images[coverKey];
+  const coverSrc = cover ? (ctx.opts.imageUrl?.(coverKey) ?? prefix + imagePath(p.slug, `${slot.id}-cover`, cover.ext)) : null;
+  const label = slot.caption?.trim() ? `Play video: ${slot.caption.trim()}` : `Play ${providerLabel(slot.provider)} video`;
+  const field = coverSrc
+    ? `<img class="pc-video-cover" src="${esc(coverSrc)}" alt="" loading="lazy">`
+    : `<span class="pc-video-field"><span class="pc-video-provider">${providerLabel(slot.provider)} video</span></span>`;
+  return `<figure class="pc-figure pc-video-figure"${edit}>` +
+    `<div class="pc-video"${styleAttr(imageOverrideStyle(ov))} data-pc-video-embed="${esc(videoEmbedUrl(slot))}" data-pc-video-title="${esc(slot.caption?.trim() || 'Video player')}">` +
+    `${field}<button type="button" class="pc-video-play" aria-label="${esc(label)}">${icon('play')}</button></div>` +
+    `<noscript><p><a href="${esc(videoWatchUrl(slot))}" rel="noopener">Watch on ${providerLabel(slot.provider)}</a></p></noscript>${caption}</figure>`;
+}
+
 const cleanName = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 /**
@@ -168,7 +243,7 @@ function layout(ctx: Ctx, page: PortfolioPageV1 | null, title: string, descripti
   const base = ctx.project.settings.siteUrl.replace(/\/+$/, '');
   const canonical = page && base ? `\n  <link rel="canonical" href="${esc(`${base}/${dir}`)}">` : '';
   const css = ctx.opts.inlineCss
-    ? `<style>${siteCss(ctx.design.style, ctx.design.preset.id)}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
+    ? `<style>${siteCss(ctx.design.style, ctx.design.preset.id, { media: pageHasMedia(page) })}${ctx.opts.editable ? EDIT_CSS : ''}</style>`
     : `<link href="${prefix}assets/site.css" rel="stylesheet">`;
   return `<!doctype html>
 <html lang="en">
@@ -201,7 +276,7 @@ ${main}
       ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
     </div>`}
   </footer>
-  ${NAV_SCRIPT}
+  ${NAV_SCRIPT}${pageHasMedia(page) ? `\n  ${VIDEO_SCRIPT}` : ''}
   ${FILE_LINK_SHIM}
 </body>
 </html>
@@ -251,7 +326,7 @@ const bleedClass = (o: ElementOverride): string => (o.bleed ? ' pc-ov-bleed' : '
 function widthControls(ctx: Ctx, b: Block): string {
   if (!ctx.opts.editable) return '';
   return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
-    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : 'image'}">${icon('settings')}</button>` +
+    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : b.kind === 'file' ? 'file download'  : b.kind}">${icon('settings')}</button>` +
     widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>` +
     `<button type="button" class="pc-drag" data-pc-drag aria-label="Drag to move this block" title="Drag to move. Arrow keys move and resize a focused block." contenteditable="false">${icon('grip')}</button>` +
     `<div class="pc-resize" data-pc-resize aria-hidden="true" contenteditable="false"></div>`;
@@ -310,6 +385,12 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
         </div>
       </div>`;
   }
+  if (b.kind === 'file' || b.kind === 'video') {
+    const slot = mediaAt(p, b)!;
+    const mov = overrideOf(ctx, `${b.kind}:${slot.id}`);
+    const inner = b.kind === 'file' ? fileFigure(ctx, p, b.fileIndex, prefix) : videoFigure(ctx, p, b.videoIndex, prefix);
+    return `      <div class="${cls}${bleedClass(mov)}"${styleAttr(sectionOverrideStyle(mov))}${ed(ctx, `data-pc-block="${b.kind}" data-pc-${b.kind}="${b.kind === 'file' ? b.fileIndex : b.videoIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${inner}</div>`;
+  }
   const iov = overrideOf(ctx, `image:${p.images[b.imageIndex].id}`);
   // Gallery case studies: a full-width image breaks edge to edge between
   // text bursts. The break is plain by default (the image itself bleeds);
@@ -325,13 +406,14 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     below the last row instead of above its row. */
 function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): string {
   if (!ctx.opts.editable) return '';
-  const at = breakBlock ? (breakBlock.kind === 'text' ? ` data-pc-break-section="${breakBlock.sectionIndex}"` : ` data-pc-break-image="${breakBlock.imageIndex}"`) : '';
+  const at = breakBlock ? (breakBlock.kind === 'text' ? ` data-pc-break-section="${breakBlock.sectionIndex}"`
+    : ` data-pc-break-${breakBlock.kind}="${breakBlock.kind === 'image' ? breakBlock.imageIndex : breakBlock.kind === 'file' ? breakBlock.fileIndex : breakBlock.videoIndex}"`) : '';
   const toggle = breakBlock
     ? `<button type="button" role="menuitem" data-pc-break-toggle="${breakBlock.breakBefore ? 'remove' : 'add'}"${at}>${breakBlock.breakBefore ? 'Remove row break' : 'Add row break here'}</button>`
     : '';
   return `    <div class="pc-insert${atEnd ? ' pc-insert-end' : ''}" data-pc-insert="${k}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block here">` +
     `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>` +
-    `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button>${toggle}</div></div>`;
+    `<div class="pc-insert-menu" role="menu" aria-label="Add a block"><button type="button" role="menuitem" data-pc-add="text">Add text block</button><button type="button" role="menuitem" data-pc-add="image">Add image</button><button type="button" role="menuitem" data-pc-add="file">Add file</button><button type="button" role="menuitem" data-pc-add="video">Add video</button>${toggle}</div></div>`;
 }
 
 /**
@@ -363,7 +445,7 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     const first = row[0];
     // A new block goes before the section this row starts with: the text
     // block's own index, or the section the first image sits on.
-    const k = first.kind === 'text' ? first.sectionIndex : p.images[first.imageIndex].sectionIndex;
+    const k = blockSectionIndex(p, first);
     const trailing = ri === rows.length - 1 ? `\n${insertZone(ctx, p.sections.length, true)}` : '';
     const marker = first.breakBefore ? `${breakMarker(ctx, p, first)}\n` : '';
     parts.push(`    <div class="pc-rowwrap">\n${insertZone(ctx, k, false, ri > 0 ? first : undefined)}\n${marker}${rowHtml(row)}${trailing}\n    </div>`);
@@ -374,8 +456,11 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
 /** Preview only: a hover-only dotted line in the row gap where a break was added, with an icon button to remove it. Absolute overlay, zero flow height. Never exported. */
 function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block): string {
   if (!ctx.opts.editable) return '';
-  const name = b.kind === 'text' ? (p.sections[b.sectionIndex].heading ?? 'text block') : `image ${p.images[b.imageIndex].id}`;
-  const at = b.kind === 'text' ? `data-pc-break-section="${b.sectionIndex}"` : `data-pc-break-image="${b.imageIndex}"`;
+  const slot = b.kind === 'text' ? null : mediaAt(p, b);
+  const name = b.kind === 'text' ? (p.sections[b.sectionIndex].heading ?? 'text block')
+    : b.kind === 'file' ? `file ${(slot as FileBlock).name || slot!.id}` : `${b.kind} ${slot!.id}`;
+  const at = b.kind === 'text' ? `data-pc-break-section="${b.sectionIndex}"`
+    : `data-pc-break-${b.kind}="${b.kind === 'image' ? b.imageIndex : b.kind === 'file' ? b.fileIndex : b.videoIndex}"`;
   return `    <div class="pc-break" role="group" aria-label="Row break before ${esc(name)}" contenteditable="false" ${at}>` +
     `<button type="button" data-pc-break-remove aria-label="Remove row break before ${esc(name)}" title="Remove row break">\u00d7</button></div>`;
 }
@@ -448,6 +533,13 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     </div>`;
     }
     return `    <div class="pc-container pc-cat-head">
+            ${headlineHtml}
+            ${sub}
+            ${ledeHtml}
+    </div>`;
+  }
+  if (ctx.design.slots.intro === 'centered-statement') {
+    return `    <div class="pc-id-head">
             ${headlineHtml}
             ${sub}
             ${ledeHtml}
@@ -647,10 +739,42 @@ function workCatalog(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
+/** iDesign listing: case studies as a two-column tile grid, like the
+ *  lower half of a product page, each tile on a flat field, white,
+ *  light gray, then black, repeating, with 12px gutters between tiles
+ *  and the viewport edge; one column on phones, and a lone last tile
+ *  spans the row. No "Work" heading: the tiles follow the statement
+ *  directly. Centered title and subhead, one "Learn more" pill (the
+ *  case study is the only destination a tile has, so no second action
+ *  is invented), and the card image below, flush with the tile's
+ *  bottom edge. The whole tile is the link, as in every other listing;
+ *  the pill is its visible action, not a nested link. No listing
+ *  numbers: order is the curated order, unlabelled. */
+function workTiles(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const tiles = work.map((p) => {
+    const hero = p.images[cardImageIndex(p)];
+    const photo = cardPhoto(ctx, p, prefix);
+    const line = outlineClass(hero);
+    const media = photo
+      ? `<img src="${esc(photo.src)}" class="pc-id-img${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
+      : `<span class="pc-id-ph${line}" aria-hidden="true">${esc(p.navLabel)}</span>`;
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    return `<a class="pc-id-tile${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-id-tile-main">${releaseWrap(ctx, `<h3 class="pc-id-title"${styleAttr(textOverrideStyle(ov, 2.5))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-id-text"${styleAttr(textOverrideStyle(ov, 1.3125))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}<span class="pc-id-actions"><span class="pc-id-pill">Learn more</span></span></span><span class="pc-id-media">${media}</span></a>`;
+  }).join('\n        ');
+  return `    <section class="pc-id-work" id="work">
+      <div class="pc-id-tiles">
+        ${tiles}
+      </div>
+    </section>`;
+}
+
 function workListing(ctx: Ctx, prefix: string): string {
   if (ctx.design.slots.listing === 'index') return workIndex(ctx, prefix);
   if (ctx.design.slots.listing === 'offset') return workGallery(ctx, prefix);
   if (ctx.design.slots.listing === 'table') return workCatalog(ctx, prefix);
+  if (ctx.design.slots.listing === 'tiles') return workTiles(ctx, prefix);
   return workCards(ctx, prefix);
 }
 
@@ -703,6 +827,8 @@ function fallbackHome(ctx: Ctx): string {
     ? `    <div class="pc-container pc-gal-head">${siteReleaseWrap(ctx, `<h1 class="pc-display-home pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : ctx.design.slots.intro === 'statement'
     ? `    <div class="pc-container pc-content pc-ed-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
+    : ctx.design.slots.intro === 'centered-statement'
+    ? `    <div class="pc-id-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>`;
   const main = `${head}\n${workListing(ctx, '')}\n`;
   return layout(ctx, null, ctx.siteName, ctx.siteName, main);
@@ -754,10 +880,20 @@ export function buildSite(project: SiteProject, images: ImageStore = {}): BuildR
       const cardFile = images[`${p.slug}/card`];
       if (cardFile) files.push({ path: imagePath(p.slug, 'card', cardFile.ext), content: cardFile.data });
     }
+    for (const b of p.files ?? []) {
+      const f = images[`${p.slug}/${b.id}`];
+      if (f && b.name) files.push({ path: filePath(p, b), content: f.data });
+      else warnings.push(`"${p.title}" has a file download with no file yet${b.name ? `: ${b.name}` : ''}. Add it in Options, or delete the block.`);
+    }
+    for (const b of p.videos ?? []) {
+      const cover = images[`${p.slug}/${b.id}-cover`];
+      if (cover) files.push({ path: imagePath(p.slug, `${b.id}-cover`, cover.ext), content: cover.data });
+      if (!b.videoId) warnings.push(`"${p.title}" has a video block with no YouTube or Vimeo address yet. Paste one in Options, or delete the block.`);
+    }
   }
   if (!project.settings.siteUrl) warnings.push('Set the site address (for example https://yourname.github.io) so the sitemap has full links.');
   files.push({ path: '404.html', content: notFound(ctx) });
-  files.push({ path: 'assets/site.css', content: siteCss(ctx.design.style, ctx.design.preset.id) });
+  files.push({ path: 'assets/site.css', content: siteCss(ctx.design.style, ctx.design.preset.id, { media: projectHasMedia(project) }) });
   files.push({ path: 'sitemap.xml', content: renderSitemap(project) });
   files.push({
     path: 'robots.txt',

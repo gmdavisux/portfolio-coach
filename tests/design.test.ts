@@ -3,7 +3,7 @@ import { applyDesignChoice, recordStyleEdit, resolvedDesign } from '../src/core/
 import { setElementOverride } from '../src/core/inspector.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { buildSite, renderPage, MANIFEST_PATH } from '../src/core/render.ts';
-import { DEFAULT_SITE_STYLE, siteCss } from '../src/core/style.ts';
+import { DEFAULT_SITE_STYLE, meetsAa, siteCss } from '../src/core/style.ts';
 import type { OutFile, SiteProject } from '../src/core/types.ts';
 import { filledExample } from './helpers.ts';
 
@@ -319,6 +319,130 @@ describe('design data and switching', () => {
     expect(resolvedDesign(p).style.primary).toBe('#123456');
     expect(resolvedDesign(p).style.radius).toBe('round');
     expect(p.designs?.index?.elements['card:pocket-loop']?.fontSize).toBe(20);
+  });
+
+  it('iDesign renders centered statement and alternating tiles, other presets unchanged', () => {
+    const p = migrateProject(filledExample());
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const before: Record<string, string> = {};
+    for (const id of ['classic', 'editorial', 'gallery', 'index'] as const) {
+      applyDesignChoice(p, { id });
+      before[id] = renderPage(p, home, {}, { inlineCss: true });
+    }
+    applyDesignChoice(p, { id: 'idesign' });
+    const id = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(id).toContain('body class="pc-design-idesign"');
+    expect(id).toContain('pc-id-head');
+    expect(id).not.toContain('pc-container-fluid pc-hero');
+    expect(id).toContain('pc-id-tiles');
+    expect(id).toContain('pc-id-tile');
+    expect(id).toContain('pc-id-pill">Learn more</span>');
+    expect(id).not.toContain('pc-id-pill">View');
+    expect(id).not.toContain('<div class="pc-cards">');
+    expect(id).not.toContain('pc-gal-item');
+    expect(id).not.toContain('pc-cat-row');
+    expect(id).not.toContain('pc-index-row');
+    // No listing numbers, in markup or in a number element.
+    expect(id).not.toContain('pc-id-num');
+    expect(id).not.toContain('>01</span>');
+    // Editing hooks survive: card fields, insert zones, block controls.
+    expect(id).toContain('data-pc-card=');
+    expect(id).toContain('data-pc-field="card-title"');
+    expect(id).toContain('data-pc-field="card-text"');
+    // No "Work" heading above the tiles; the nav still carries it.
+    expect(id).not.toContain('data-pc-field="work-heading"');
+    expect(id).not.toContain('<h2>Work</h2>');
+    expect(id).toContain('data-pc-insert=');
+    expect(id).toContain('data-pc-open');
+    const css = siteCss(resolvedDesign(p).style, 'idesign');
+    expect(css).toContain('.pc-design-idesign .pc-id-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}');
+    expect(css).toContain('.pc-design-idesign .pc-id-tile:nth-child(3n+2)');
+    expect(css).toContain('.pc-design-idesign .pc-id-tile:nth-child(3n){background:#000');
+    // Home-page text centers (the tile listing marks the home page);
+    // other pages have no tile listing, so their body stays left-aligned.
+    expect(css).toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-content{text-align:center}');
+    expect(css).toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-text{max-width:42rem}');
+    expect(css).toContain('backdrop-filter:saturate(180%) blur(20px)');
+    expect(css).toContain('padding-top:44px');
+    expect(css).toContain('border-radius:980px');
+    expect(css).toContain('--pc-primary:#0071e3');
+    expect(css).toContain('--pc-paper:#ffffff');
+    expect(css).toContain('--pc-ink:#1d1d1f');
+    expect(css).not.toContain('fonts.googleapis.com');
+    // The built site carries no editing hooks.
+    const built = renderPage(p, home, {}, {});
+    expect(built).toContain('pc-id-tile');
+    expect(built).not.toContain('data-pc-card');
+    // An inspector alignment override is inline, so it wins over the
+    // centered home default.
+    const homeSection = home.sections.find((s, i) => i > 0 && s.id && s.body.trim());
+    expect(homeSection?.id).toBeTruthy();
+    setElementOverride(p, `text:${homeSection!.id}`, { align: 'left' });
+    expect(renderPage(p, home, {}, {})).toContain('text-align:left');
+    for (const other of ['classic', 'editorial', 'gallery', 'index'] as const) {
+      applyDesignChoice(p, { id: other });
+      expect(renderPage(p, home, {}, { inlineCss: true }), other).toBe(before[other]);
+    }
+  });
+
+  it('iDesign case study and contact keep centered head and pill actions', () => {
+    const p = migrateProject(filledExample());
+    applyDesignChoice(p, { id: 'idesign' });
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
+    const html = renderPage(p, cs, {}, { inlineCss: true, editable: true });
+    expect(html).toContain('pc-id-head');
+    // No tile listing off the home page, so the centered-home rule
+    // cannot reach case-study body text; it stays left-aligned.
+    expect(html).not.toContain('class="pc-id-work"');
+    expect(html).toContain('data-pc-block=');
+    expect(html).toContain('data-pc-insert=');
+    expect(html).toContain('data-pc-figure=');
+    const contact = p.pages.find((d) => d.pageType === 'contact')!.content!;
+    const contactHtml = renderPage(p, contact, {}, {});
+    expect(contactHtml).toContain('pc-btn pc-btn-primary pc-btn-lg');
+    expect(contactHtml).toContain('mailto:hello@example.com');
+  });
+
+  it('iDesign palette holds AA on every field it paints text on', () => {
+    // Ink and secondary on white and the light-gray field.
+    expect(meetsAa('#1d1d1f', '#ffffff')).toBe(true);
+    expect(meetsAa('#1d1d1f', '#f5f5f7')).toBe(true);
+    expect(meetsAa('#6e6e73', '#ffffff')).toBe(true);
+    expect(meetsAa('#6e6e73', '#f5f5f7')).toBe(true);
+    // Text links use the shaded accent; the accent itself carries white pill text.
+    expect(meetsAa('#0066cc', '#ffffff')).toBe(true);
+    expect(meetsAa('#0066cc', '#f5f5f7')).toBe(true);
+    expect(meetsAa('#ffffff', '#0071e3')).toBe(true);
+    // Black tile: title, secondary, and the light link blue.
+    expect(meetsAa('#f5f5f7', '#000000')).toBe(true);
+    expect(meetsAa('#a1a1a6', '#000000')).toBe(true);
+    expect(meetsAa('#2997ff', '#000000')).toBe(true);
+    // Frosted nav text on its near-black field.
+    expect(meetsAa('#f5f5f7', '#161617')).toBe(true);
+  });
+
+  it('iDesign stash round-trips and the manifest pins idesign v1', () => {
+    const p = migrateProject(filledExample());
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
+    applyDesignChoice(p, { id: 'idesign' });
+    expect(resolvedDesign(p).style.primary).toBe('#0071e3');
+    expect(resolvedDesign(p).style.text).toBe('#1d1d1f');
+    expect(resolvedDesign(p).style.radius).toBe('round');
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#123456', radius: 'square' });
+    setElementOverride(p, 'card:pocket-loop', { fontSize: 20 });
+    const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
+    expect(manifest.design).toEqual({ presetId: 'idesign', presetVersion: 1 });
+    expect(manifest.project.activeDesignId).toBe('idesign');
+    applyDesignChoice(p, { id: 'classic' });
+    expect(resolvedDesign(p).style.primary).toBe('#0b6e4f');
+    expect(p.designs?.classic?.elements['card:pocket-loop']).toBeUndefined();
+    applyDesignChoice(p, { id: 'idesign' });
+    expect(resolvedDesign(p).style.primary).toBe('#123456');
+    expect(resolvedDesign(p).style.radius).toBe('square');
+    expect(p.designs?.idesign?.elements['card:pocket-loop']?.fontSize).toBe(20);
+    // The card fiddle renders on the tile title at tile scale.
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    expect(renderPage(p, home, {}, {})).toContain('pc-id-title" style="font-size:50px"');
   });
 
   it('content and hand edits are untouched by switching', () => {

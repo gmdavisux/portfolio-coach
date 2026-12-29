@@ -14,6 +14,8 @@ import { toCols, widthPhrase } from './blocks.ts';
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
 const IMAGE = ['suggestedShot', 'alt', 'description', 'width', 'outline', 'caption', 'breakBefore', 'beforeSection', 'crop', 'purpose'] as const;
+const FILE = ['name', 'ext', 'size', 'caption', 'width', 'breakBefore', 'beforeSection'] as const;
+const VIDEO = ['provider', 'videoId', 'hash', 'url', 'caption', 'width', 'breakBefore', 'beforeSection'] as const;
 const FACT = ['label', 'value'] as const;
 
 type Obj = Record<string, unknown>;
@@ -26,6 +28,8 @@ function container(p: PortfolioPageV1, path: string): { obj: Obj; key: string } 
   if (list === 'sections') { const s = p.sections[Number(ref)]; return s ? { obj: s as unknown as Obj, key } : null; }
   if (list === 'facts') { const f = p.facts[Number(ref)]; return f ? { obj: f as unknown as Obj, key } : null; }
   if (list === 'images') { const im = p.images.find((x) => x.id === ref); return im ? { obj: im as unknown as Obj, key } : null; }
+  if (list === 'files') { const b = (p.files ?? []).find((x) => x.id === ref); return b ? { obj: b as unknown as Obj, key } : null; }
+  if (list === 'videos') { const b = (p.videos ?? []).find((x) => x.id === ref); return b ? { obj: b as unknown as Obj, key } : null; }
   return null;
 }
 
@@ -59,6 +63,8 @@ export function allPaths(p: PortfolioPageV1): string[] {
     ...TOP,
     ...p.sections.flatMap((_, i) => SECTION.map((k) => `sections.${i}.${k}`)),
     ...p.images.flatMap((im) => IMAGE.map((k) => `images.${im.id}.${k}`)),
+    ...(p.files ?? []).flatMap((b) => FILE.map((k) => `files.${b.id}.${k}`)),
+    ...(p.videos ?? []).flatMap((b) => VIDEO.map((k) => `videos.${b.id}.${k}`)),
     ...p.facts.flatMap((_, i) => FACT.map((k) => `facts.${i}.${k}`)),
   ];
 }
@@ -143,6 +149,7 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
     title: 'Headline', subtitle: 'Line under the headline', metaDescription: 'Search description', navLabel: 'Menu label',
     slug: 'Web address name', includeInNav: 'Show in menu', heading: 'heading', body: 'text', width: 'width',
     suggestedShot: 'suggested shot', alt: 'alt text', description: 'notes', caption: 'caption', outline: 'outline', crop: 'crop', purpose: 'image kind', label: 'label', value: 'value',
+    name: 'file name', ext: 'file type', size: 'file size', provider: 'video provider', videoId: 'video', hash: 'video', url: 'video address',
     headingLevel: 'heading level', bodyStyle: 'text style', breakBefore: 'row break',
   };
   if (parts.length === 1) return names[parts[0]] ?? parts[0];
@@ -154,6 +161,8 @@ export function fieldLabel(p: PortfolioPageV1, path: string): string {
     return `${name} ${names[key]}`;
   }
   if (list === 'images') return `Image "${ref}" ${names[key]}`;
+  if (list === 'files') return `File download ${names[key]}`;
+  if (list === 'videos') return `Video ${names[key]}`;
   return `Fact ${Number(ref) + 1} ${names[key]}`;
 }
 
@@ -194,6 +203,23 @@ function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1):
     const copy = structuredClone(im);
     copy.sectionIndex = Math.max(0, Math.min(copy.sectionIndex, lastSection));
     p.images.push(copy);
+  }
+  // Files and videos are always hand-added (the AI never writes them, and
+  // extract drops any it echoes), so every one comes back as it was.
+  for (const list of ['files', 'videos'] as const) {
+    for (const b of current[list] ?? []) {
+      if (p.sections.length === 0) continue;
+      if ((p[list] ?? []).some((x) => x.id === b.id)) continue;
+      const copy = structuredClone(b);
+      copy.sectionIndex = Math.max(0, Math.min(copy.sectionIndex, lastSection));
+      p[list] = [...(p[list] ?? []), copy] as never;
+    }
+  }
+  // An image the person ordered among files/videos keeps its place: the
+  // reply carries no seq, so carry the current one over by id.
+  for (const im of p.images) {
+    const cur = current.images.find((x) => x.id === im.id);
+    if (cur && typeof cur.seq === 'number' && im.seq === undefined) im.seq = cur.seq;
   }
   current.facts.forEach((f, i) => {
     if (!f.handAdded) return;

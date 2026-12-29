@@ -166,7 +166,7 @@ const isStr = (x: unknown): x is string => typeof x === 'string';
 const nonEmpty = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 
 const IMAGE_KEYS = ['id', 'suggestedShot', 'purpose', 'description', 'width', 'newRow', 'breakBefore', 'outline', 'caption', 'alt', 'sectionIndex', 'optional', 'handAdded'];
-const OPTIONAL_TOP = ['subtitle', 'answers'];
+const OPTIONAL_TOP = ['subtitle', 'answers', 'files', 'videos']; // files/videos are added by hand only; an echoed copy is ignored, normalize drops them
 
 /** An optional "breakBefore": true is kept (it is not in the prompt, but a saved or hand-made reply may carry it). Anything else is dropped; unreadable values get a warning. */
 function keepBreak(o: Record<string, unknown>, name: string, notInRows: boolean, warnings: string[]): void {

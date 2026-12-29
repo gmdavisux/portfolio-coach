@@ -34,12 +34,16 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
 4. **Edit in the preview.** Click any text to edit it. Select words to make
    them bold or italic, add a link, or change their color. Hover a block for
    its settings, width, drag handle, and insert controls. Click an image to
-   replace, caption, describe, outline, or remove it. Your hand edits are
+   replace, caption, describe, outline, or remove it. The insert controls
+   also add a **file download** (a PDF or document up to 10 MB, shown as a
+   download card) and a **video** (a YouTube or Vimeo address, shown
+   click-to-play under a cover you choose; nothing loads from the provider
+   until a visitor presses play). Your hand edits are
    tracked and protected: when the AI revises, your words stay yours, and
    where the AI disagreed you choose. Changed your mind about an edit?
    Un-edit restores the AI's original wording.
 5. **Style the site.** **Site style** has two tabs: **Design** (Classic,
-   Editorial, Gallery, or Index, previewed live on your own pages; **Done** commits) and
+   Editorial, Gallery, Index, or iDesign, previewed live on your own pages; **Done** commits) and
    **Fonts & colors**. It sets colors,
    fonts, and corners for the whole site, with a contrast check that warns
    when text would be hard to read. Each design keeps its own fonts, colors,

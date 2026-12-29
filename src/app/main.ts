@@ -1,18 +1,19 @@
 import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questionsFor, WORK_TYPE_QUESTION } from '../core/questions.ts';
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback, looksLikeReply } from '../core/extract.ts';
-import { buildSite, cardImageIndex, headingParts, renderPage } from '../core/render.ts';
+import { buildSite, cardImageIndex, headingParts, projectHasMedia, renderPage } from '../core/render.ts';
+import { fileTooLarge, fileTooLargeMessage, fileTypeLabel, formatFileSize } from '../core/file-video.ts';
 import { makeZip } from '../core/zip.ts';
 import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makeProjectFile, parseProjectFile, withEditableFile, type ImportedProject } from '../core/project-file.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, maxHeadingLevel, pageBlocks, type BlockRef } from '../core/blocks.ts';
+import { headingLevels, maxHeadingLevel, mediaIndex, pageBlocks, type BlockRef, type MediaKind } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
 import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { migrateProject } from '../core/migrate.ts';
-import { dropRemoved, removeImage, removeSection } from '../core/remove.ts';
-import { blankPage, canMoveSection, insertImage, insertSection, isLedeSection, moveBlock, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setImageCrop, setImageField, setImageOutline, setPageField, setSectionField, setBodyStyle, setHeadingLevel, type EditResult } from '../core/edit.ts';
+import { dropRemoved, removeFileBlock, removeImage, removeSection, removeVideoBlock } from '../core/remove.ts';
+import { blankPage, canMoveSection, insertFile, insertImage, insertSection, insertVideo, isLedeSection, moveBlock, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setFileMeta, setImageCrop, setImageField, setImageOutline, setMediaCaption, setPageField, setSectionField, setBodyStyle, setHeadingLevel, setVideoUrl, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
@@ -217,6 +218,15 @@ function imagesBySlug(): ImageStore {
     // A case study's separate card photo, if it has one.
     const card = images[`${d.id}/card`];
     if (card && d.content.pageType === 'caseStudy') out[`${d.content.slug}/card`] = card;
+    // Download bytes and video covers share the store, keyed by block id.
+    for (const b of d.content.files ?? []) {
+      const f = images[`${d.id}/${b.id}`];
+      if (f) out[`${d.content.slug}/${b.id}`] = f;
+    }
+    for (const b of d.content.videos ?? []) {
+      const f = images[`${d.id}/${b.id}-cover`];
+      if (f) out[`${d.content.slug}/${b.id}-cover`] = f;
+    }
   }
   return out;
 }
@@ -1009,6 +1019,14 @@ function previewHtml(d: PageDraft): string {
     if (images[`${p.id}/card`] && p.content?.pageType === 'caseStudy') {
       byDraft[`${p.content.slug}/card`] = objectUrl(`${p.id}/card`);
     }
+    for (const b of p.content?.files ?? []) {
+      const k = `${p.id}/${b.id}`;
+      if (images[k]) byDraft[`${p.content!.slug}/${b.id}`] = objectUrl(k);
+    }
+    for (const b of p.content?.videos ?? []) {
+      const k = `${p.id}/${b.id}-cover`;
+      if (images[k]) byDraft[`${p.content!.slug}/${b.id}-cover`] = objectUrl(k);
+    }
   }
   const page = previewPage(d);
   return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], design: designPreview ?? undefined });
@@ -1052,7 +1070,7 @@ function reloadPreviewSoon(): void {
   reloadTimer = window.setTimeout(reloadPreview, 250);
 }
 
-const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'card-title', 'card-text', 'owner-name', 'site-name', 'work-heading', 'nav-label', 'caption']);
+const SINGLE_LINE = new Set(['title', 'subtitle', 'heading', 'card-title', 'card-text', 'owner-name', 'site-name', 'work-heading', 'nav-label', 'caption', 'file-caption', 'video-caption']);
 /** Fields whose text may carry bold, italic, link, and color marks. */
 const FORMAT_FIELDS = new Set(['body', 'title', 'subtitle', 'heading']);
 const SITE_FIELDS = new Set(['owner-name', 'site-name', 'work-heading']);
@@ -1132,6 +1150,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
     switch (el.dataset.pcField) {
       case 'nav-label': return c.navLabel;
       case 'caption': return c.images[Number(el.dataset.pcImage)]?.caption ?? '';
+      case 'file-caption': return c.files?.[Number(el.dataset.pcFile)]?.caption ?? '';
+      case 'video-caption': return c.videos?.[Number(el.dataset.pcVideo)]?.caption ?? '';
       case 'card-title': return c.title;
       case 'card-text': return c.metaDescription;
       case 'title': return c.title;
@@ -1169,6 +1189,8 @@ function wirePreview(frame: HTMLIFrameElement): void {
     switch (el.dataset.pcField) {
       case 'nav-label': res = setPageField(c, 'navLabel', v); break;
       case 'caption': res = setImageField(c, Number(el.dataset.pcImage), 'caption', v); break;
+      case 'file-caption': res = setMediaCaption(c, 'file', Number(el.dataset.pcFile), v); break;
+      case 'video-caption': res = setMediaCaption(c, 'video', Number(el.dataset.pcVideo), v); break;
       case 'card-title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
       case 'card-text': res = setPageField(c, 'metaDescription', v); break;
       case 'title': res = setPageField(c, 'title', v, { takenSlugs: takenSlugs() }); break;
@@ -1397,9 +1419,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const blockOf = (el: Element | null) => el?.closest<HTMLElement>('[data-pc-block]') ?? null;
   const refOf = (blk: HTMLElement): BlockRef => blk.dataset.pcBlock === 'text'
     ? { kind: 'text', sectionIndex: Number(blk.dataset.pcSection) }
+    : blk.dataset.pcBlock === 'file' ? { kind: 'file', fileIndex: Number(blk.dataset.pcFile) }
+    : blk.dataset.pcBlock === 'video' ? { kind: 'video', videoIndex: Number(blk.dataset.pcVideo) }
     : { kind: 'image', imageIndex: Number(blk.dataset.pcImage) };
   const blockSel = (blk: HTMLElement) =>
-    `[data-pc-block="${blk.dataset.pcBlock}"][${blk.dataset.pcBlock === 'text' ? `data-pc-section="${blk.dataset.pcSection}"` : `data-pc-image="${blk.dataset.pcImage}"`}]`;
+    `[data-pc-block="${blk.dataset.pcBlock}"][data-pc-${blk.dataset.pcBlock === 'text' ? 'section' : blk.dataset.pcBlock}="${blk.dataset.pcSection ?? blk.dataset.pcImage ?? blk.dataset.pcFile ?? blk.dataset.pcVideo}"]`;
   const relayout = (res: EditResult, refocus: string) => {
     if (res.error) return;
     commitContent(res.page);
@@ -1408,7 +1432,12 @@ function wirePreview(frame: HTMLIFrameElement): void {
   };
   const figureOf = (el: Element | null): Target | null => {
     const fig = el?.closest<HTMLElement>('[data-pc-figure]');
-    return fig ? { kind: 'image', index: Number(fig.dataset.pcFigure) } : null;
+    if (fig) return { kind: 'image', index: Number(fig.dataset.pcFigure) };
+    const file = el?.closest<HTMLElement>('[data-pc-file-figure]');
+    if (file) return { kind: 'file', index: Number(file.dataset.pcFileFigure) };
+    const video = el?.closest<HTMLElement>('[data-pc-video-figure]');
+    if (video) return { kind: 'video', index: Number(video.dataset.pcVideoFigure) };
+    return null;
   };
   const cardOf = (el: Element | null): Target | null => {
     const card = el?.closest<HTMLElement>('[data-pc-card]');
@@ -1416,7 +1445,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
   };
   const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
     ? { kind: 'text', index: Number(blk.dataset.pcSection) }
-    : figureOf(blk.querySelector('[data-pc-figure]'));
+    : figureOf(blk.querySelector('[data-pc-figure], [data-pc-file-figure], [data-pc-video-figure]'));
   /** Crop mode: the full image with a draggable rect. Drag edges or corners
    *  in, drag inside to move, Done saves, Cancel leaves the image alone. */
   const openCropper = (fig: HTMLElement, index: number) => {
@@ -1541,7 +1570,12 @@ function wirePreview(frame: HTMLIFrameElement): void {
       return;
     }
     const add = target.closest<HTMLElement>('[data-pc-add]');
-    if (add) { insertAt(add, add.dataset.pcAdd === 'image' ? 'image' : 'text'); closeInsertMenus(doc); return; }
+    if (add) {
+      const kind = add.dataset.pcAdd;
+      insertAt(add, kind === 'image' || kind === 'file' || kind === 'video' ? kind : 'text');
+      closeInsertMenus(doc);
+      return;
+    }
     // The × on a heading or body field hides that element (its words stay).
     // It is not a field click and it does not open the panel.
     const rmField = target.closest<HTMLElement>('[data-pc-remove-field]');
@@ -1559,22 +1593,23 @@ function wirePreview(frame: HTMLIFrameElement): void {
       }
       return;
     }
+    const breakRef = (el: HTMLElement): BlockRef => el.dataset.pcBreakSection !== undefined
+      ? { kind: 'text', sectionIndex: Number(el.dataset.pcBreakSection) }
+      : el.dataset.pcBreakFile !== undefined ? { kind: 'file', fileIndex: Number(el.dataset.pcBreakFile) }
+      : el.dataset.pcBreakVideo !== undefined ? { kind: 'video', videoIndex: Number(el.dataset.pcBreakVideo) }
+      : { kind: 'image', imageIndex: Number(el.dataset.pcBreakImage) };
     const brk = target.closest<HTMLElement>('[data-pc-break-toggle]');
     if (brk) {
-      const ref: BlockRef = brk.dataset.pcBreakSection !== undefined
-        ? { kind: 'text', sectionIndex: Number(brk.dataset.pcBreakSection) }
-        : { kind: 'image', imageIndex: Number(brk.dataset.pcBreakImage) };
+      const ref = breakRef(brk);
       closeInsertMenus(doc);
-      relayout(setBlockBreak(content(), ref, brk.dataset.pcBreakToggle === 'add'),
-        ref.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]` : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`);
+      relayout(setBlockBreak(content(), ref, brk.dataset.pcBreakToggle === 'add'), selOfRef(ref));
       return;
     }
-    const gone = target.closest<HTMLElement>('[data-pc-break-remove]')?.closest<HTMLElement>('[data-pc-break-section], [data-pc-break-image]');
+    const gone = target.closest<HTMLElement>('[data-pc-break-remove]')
+      ?.closest<HTMLElement>('[data-pc-break-section], [data-pc-break-image], [data-pc-break-file], [data-pc-break-video]');
     if (gone) {
-      const ref: BlockRef = gone.dataset.pcBreakSection !== undefined
-        ? { kind: 'text', sectionIndex: Number(gone.dataset.pcBreakSection) }
-        : { kind: 'image', imageIndex: Number(gone.dataset.pcBreakImage) };
-      relayout(setBlockBreak(content(), ref, false), ref.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]` : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`);
+      const ref = breakRef(gone);
+      relayout(setBlockBreak(content(), ref, false), selOfRef(ref));
       return;
     }
     if (!target.closest('.pc-wctl') || target.closest('[data-pc-open]')) {
@@ -1584,7 +1619,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       const onField = !!target.closest('[data-pc-field]');
       const hit = options ? targetOfBlock(blk!)
         : onField ? null
-        : figureOf(target) ?? cardOf(target) ?? (blk?.dataset.pcBlock === 'text' ? targetOfBlock(blk) : null);
+        : figureOf(target) ?? cardOf(target) ?? (blk ? targetOfBlock(blk) : null);
       // Selecting a block opens its inspector in the left panel, Options
       // included below the style controls. Empty space closes it.
       if (hit) panel.open(hit); else panel.close(false);
@@ -1601,7 +1636,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
   const colsOf = (blk: HTMLElement) => Number(/pc-w-(\d+)/.exec(blk.className)?.[1] ?? 12);
   const selOfRef = (ref: BlockRef) => ref.kind === 'text'
     ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]`
-    : `[data-pc-block="image"][data-pc-image="${ref.imageIndex}"]`;
+    : `[data-pc-block="${ref.kind}"][data-pc-${ref.kind}="${mediaIndex(ref)}"]`;
   /** Apply a drag/keyboard move: content, hand-edit paths and conflicts move together. */
   const applyMove = (ref: BlockRef, target: BlockRef | 'end', position: 'before' | 'after'): boolean => {
     const d = current();
@@ -1856,7 +1891,7 @@ function closeInsertMenus(doc: Document | null = previewDoc()): boolean {
   return closed;
 }
 
-function insertAt(el: Element, kind: 'text' | 'image'): void {
+function insertAt(el: Element, kind: 'text' | 'image' | 'file' | 'video'): void {
   const d = current();
   if (!d) return;
   const c = ensureContent(d);
@@ -1870,6 +1905,22 @@ function insertAt(el: Element, kind: 'text' | 'image'): void {
     saveEdited(d);
     previewRefocus = `[data-pc-field="body"][data-pc-section="${res.index}"]`;
     reloadPreview();
+    return;
+  }
+  if (kind === 'file' || kind === 'video') {
+    const res = kind === 'file' ? insertFile(c, k) : insertVideo(c, k);
+    if (res.error) return;
+    d.content = res.page;
+    const added = kind === 'file' ? [`files.${res.id}.name`] : [`videos.${res.id}.url`];
+    if (res.createdSection) added.push(`sections.${res.sectionIndex}.heading`, `sections.${res.sectionIndex}.body`);
+    d.editedFields = addEdited((d.editedFields ?? []).map((x) => res.mapPath(x) ?? x), added);
+    d.conflicts = d.conflicts?.map((x) => ({ ...x, path: res.mapPath(x.path) ?? x.path }));
+    saveEdited(d);
+    reloadPreview();
+    panel.open({ kind, index: res.index });
+    // Land the person on the one thing the new block needs: the address
+    // field for a video. A file's Add button is first in its panel.
+    if (kind === 'video') document.querySelector<HTMLInputElement>('[data-testid="panel-video-url"]')?.focus();
     return;
   }
   const res = insertImage(c, k);
@@ -1959,7 +2010,7 @@ function markPanelTarget(): void {
   }
   const sel = panelTarget.kind === 'card' ? `[data-pc-card="${panelTarget.slug}"]`
     : panelTarget.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${panelTarget.index}"]`
-    : `[data-pc-block="image"][data-pc-image="${panelTarget.index}"]`;
+    : `[data-pc-block="${panelTarget.kind}"][data-pc-${panelTarget.kind}="${panelTarget.index}"]`;
   doc.querySelector(sel)?.classList.add('pc-panel-target');
 }
 
@@ -1989,6 +2040,8 @@ function overrideIdFor(t: Target): string | null {
   const c = d.content;
   if (!c) return null;
   if (t.kind === 'image') return c.images[t.index] ? `image:${c.images[t.index].id}` : null;
+  if (t.kind === 'file') return c.files?.[t.index] ? `file:${c.files[t.index].id}` : null;
+  if (t.kind === 'video') return c.videos?.[t.index] ? `video:${c.videos[t.index].id}` : null;
   const sec = c.sections[t.index];
   if (!sec) return null;
   if (!sec.id) { sec.id = nextSectionId(c); persist(); }
@@ -2003,14 +2056,22 @@ function inspectorModel(t: Target): PanelModel['inspector'] {
   const override = elementOverride(project, id);
   const d = current();
   const onBand = design.preset.id === 'classic' && d?.pageType === 'home' && t.kind === 'head';
-  const background = override.background ?? (onBand ? style.header : style.background);
+  // An iDesign tile's field cycles white, light gray, black by position;
+  // the inspector's starting swatches and contrast check follow the tile
+  // the card actually sits on, not the page background.
+  const tileIndex = t.kind === 'card' && design.preset.id === 'idesign'
+    ? project.pages.filter((x) => x.pageType === 'caseStudy' && x.content).findIndex((x) => x.content!.slug === t.slug)
+    : -1;
+  const tileField = tileIndex < 0 ? null
+    : tileIndex % 3 === 2 ? '#000000' : tileIndex % 3 === 1 ? '#f5f5f7' : style.background;
+  const background = override.background ?? (onBand ? style.header : tileField ?? style.background);
   return {
     kind: t.kind,
     override,
     defaults: {
       fontSize: 16,
-      color: onBand ? '#ffffff' : style.text,
-      background: t.kind === 'card' && design.preset.id === 'classic' ? '#ffffff' : style.background,
+      color: onBand ? '#ffffff' : tileField === '#000000' ? '#f5f5f7' : style.text,
+      background: t.kind === 'card' && design.preset.id === 'classic' ? '#ffffff' : tileField ?? style.background,
       radius: style.radius === 'square' ? 0 : style.radius === 'round' ? 16 : 6,
       captionSize: 14,
       captionItalic: design.preset.id === 'editorial',
@@ -2028,6 +2089,8 @@ function pageOverrideIds(d: PageDraft): string[] {
     ids.push(`card:${d.content.slug}`);
     for (const sec of d.content.sections) if (sec.id) ids.push(`text:${sec.id}`);
     for (const im of d.content.images) ids.push(`image:${im.id}`);
+    for (const b of d.content.files ?? []) ids.push(`file:${b.id}`);
+    for (const b of d.content.videos ?? []) ids.push(`video:${b.id}`);
   }
   return ids;
 }
@@ -2073,6 +2136,25 @@ const panel = createPanel({
       return { name: s.heading ?? 'Intro', inspector: inspectorModel(t),
         releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text')],
         text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
+    }
+    const canMove = (kind: MediaKind) => {
+      const bs = pageBlocks(c);
+      const at = bs.findIndex((b) => b.kind === kind && mediaIndex(b as Exclude<BlockRef, { kind: 'text' }>) === t.index);
+      return { canMoveUp: at > 0, canMoveDown: at >= 0 && at < bs.length - 1 };
+    };
+    if (t.kind === 'file') {
+      const b = c.files?.[t.index];
+      if (!b) return null;
+      return { name: b.name || 'New download', inspector: inspectorModel(t), releases: [],
+        file: { caption: b.caption ?? '', hasFile: !!images[`${d.id}/${b.id}`], fileName: b.name,
+          meta: [fileTypeLabel(b.ext), formatFileSize(b.size)].filter(Boolean).join(' · '), ...canMove('file') } };
+    }
+    if (t.kind === 'video') {
+      const b = c.videos?.[t.index];
+      if (!b) return null;
+      return { name: b.caption?.trim() || (b.videoId ? `${b.provider === 'youtube' ? 'YouTube' : 'Vimeo'} video` : 'New video'),
+        inspector: inspectorModel(t), releases: [],
+        video: { caption: b.caption ?? '', url: b.url, hasCover: !!images[`${d.id}/${b.id}-cover`], ...canMove('video') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
@@ -2168,6 +2250,60 @@ const panel = createPanel({
     renderControls();
     reloadPreview();
   },
+  async replaceDownload(index, file) {
+    const d = current();
+    const b = d?.content?.files?.[index];
+    if (!d || !b) return 'Nothing to replace.';
+    if (fileTooLarge(file.size)) return fileTooLargeMessage(file.name, file.size);
+    const res = setFileMeta(d.content!, index, { name: file.name, size: file.size });
+    if (res.error) return res.error;
+    const stored = await storeDownloadFile(`${d.id}/${b.id}`, file);
+    if (stored) return stored;
+    commitContent(res.page);
+    reloadPreview();
+    return undefined;
+  },
+  removeDownload(index) {
+    const d = current();
+    const b = d?.content?.files?.[index];
+    if (!d || !b) return;
+    const res = setFileMeta(d.content!, index, null);
+    discardImageFile(`${d.id}/${b.id}`);
+    if (!res.error) commitContent(res.page);
+    renderControls();
+    reloadPreview();
+  },
+  setMediaCaption(kind, index, value) {
+    const d = current();
+    if (!d?.content) return;
+    const res = setMediaCaption(d.content, kind, index, value);
+    if (!res.error) { commitContent(res.page); reloadPreviewSoon(); }
+  },
+  setVideoUrl(index, url) {
+    const d = current();
+    if (!d?.content) return 'Nothing to change.';
+    const res = setVideoUrl(d.content, index, url);
+    if (res.error) return res.error;
+    commitContent(res.page);
+    reloadPreview();
+    return undefined;
+  },
+  async replaceCover(index, file) {
+    const d = current();
+    const b = d?.content?.videos?.[index];
+    if (!d || !b) return;
+    await storeImageFile(`${d.id}/${b.id}-cover`, file);
+    persist();
+    reloadPreview();
+  },
+  removeCover(index) {
+    const d = current();
+    const b = d?.content?.videos?.[index];
+    if (!d || !b) return;
+    discardImageFile(`${d.id}/${b.id}-cover`);
+    persist();
+    reloadPreview();
+  },
   setCardField(slug, field, value) {
     const target = cardDraft(slug);
     if (!target) return;
@@ -2201,9 +2337,14 @@ const panel = createPanel({
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to remove.';
-    const res = t.kind === 'image' ? removeImage(c, t.index) : removeSection(c, t.index);
+    const res = t.kind === 'image' ? removeImage(c, t.index)
+      : t.kind === 'file' ? removeFileBlock(c, t.index)
+      : t.kind === 'video' ? removeVideoBlock(c, t.index)
+      : removeSection(c, t.index);
     if (res.error || !res.removal) return res.error;
     if (t.kind === 'image') discardImageFile(`${d.id}/${c.images[t.index].id}`);
+    if (t.kind === 'file') discardImageFile(`${d.id}/${c.files![t.index].id}`);
+    if (t.kind === 'video') discardImageFile(`${d.id}/${c.videos![t.index].id}-cover`);
     const goneId = overrideIdFor(t);
     if (goneId) purgeElementOverrides(project, [goneId]);
     d.content = res.page;
@@ -2219,20 +2360,20 @@ const panel = createPanel({
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to move.';
-    if (t.kind === 'image') {
+    if (t.kind === 'image' || t.kind === 'file' || t.kind === 'video') {
       const blocks = pageBlocks(c);
-      const at = blocks.findIndex((b) => b.kind === 'image' && b.imageIndex === t.index);
+      const at = blocks.findIndex((b) => b.kind === t.kind
+        && mediaIndex(b as Exclude<BlockRef, { kind: 'text' }>) === t.index);
       const neighbor = blocks[at + (direction === 'up' ? -1 : 1)];
-      if (!neighbor) return 'That image is already at the end.';
-      const target = neighbor.kind === 'text'
-        ? { kind: 'text' as const, sectionIndex: neighbor.sectionIndex }
-        : { kind: 'image' as const, imageIndex: neighbor.imageIndex };
-      const res = moveBlock(c, { kind: 'image', imageIndex: t.index }, target, direction === 'up' ? 'before' : 'after');
+      if (!neighbor) return `That ${t.kind} is already at the end.`;
+      const ref: BlockRef = t.kind === 'image' ? { kind: 'image', imageIndex: t.index }
+        : t.kind === 'file' ? { kind: 'file', fileIndex: t.index } : { kind: 'video', videoIndex: t.index };
+      const res = moveBlock(c, ref, neighbor, direction === 'up' ? 'before' : 'after');
       if (res.error) return res.error;
       d.content = res.page;
       saveEdited(d);
-      const idx = res.ref.kind === 'image' ? res.ref.imageIndex : t.index;
-      previewRefocus = `[data-pc-block="image"][data-pc-image="${idx}"]`;
+      const idx = res.ref.kind === 'text' ? t.index : mediaIndex(res.ref);
+      previewRefocus = `[data-pc-block="${t.kind}"][data-pc-${t.kind}="${idx}"]`;
       reloadPreview();
       return idx;
     }
@@ -2254,7 +2395,7 @@ const panel = createPanel({
     const sel = t.kind === 'card' ? `[data-pc-card="${t.slug}"]`
       : t.kind === 'head' ? `[data-pc-inspect="${t.field}"]`
       : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
-      : `[data-pc-figure="${t.index}"][tabindex], [data-pc-block="image"][data-pc-image="${t.index}"]`;
+      : `[data-pc-block="${t.kind}"][data-pc-${t.kind}="${t.index}"]`;
     doc?.querySelector<HTMLElement>(sel)?.focus();
   },
 });
@@ -2267,6 +2408,22 @@ async function storeImageFile(key: string, file: File): Promise<void> {
   URL.revokeObjectURL(objectUrls[key] ?? '');
   delete objectUrls[key];
   await imageDb.put(key, f).catch(() => {});
+}
+
+/** Store a download's bytes. Returns a plain refusal when the browser
+ *  cannot keep them (storage full), leaving nothing half-stored. */
+async function storeDownloadFile(key: string, file: File): Promise<string | undefined> {
+  const ext = (file.name.split('.').pop() || 'bin').toLowerCase();
+  const f: ImageFile = { ext, data: new Uint8Array(await file.arrayBuffer()) };
+  try {
+    await imageDb.put(key, f);
+  } catch {
+    return 'This browser could not store that file. Its storage may be full. Nothing was changed.';
+  }
+  images[key] = f;
+  URL.revokeObjectURL(objectUrls[key] ?? '');
+  delete objectUrls[key];
+  return undefined;
 }
 
 function discardImageFile(key: string): void {
@@ -2283,7 +2440,17 @@ function objectUrl(key: string): string {
   }
   return objectUrls[key];
 }
-const mime = (ext: string) => ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' } as Record<string, string>)[ext] ?? 'application/octet-stream';
+const mime = (ext: string) => ({
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  svg: 'image/svg+xml', avif: 'image/avif', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown',
+  csv: 'text/csv', doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4', epub: 'application/epub+zip',
+} as Record<string, string>)[ext] ?? 'application/octet-stream';
 
 /** Apply one Page settings control to the page. Returns the error text, if any. */
 function applyEditKey(d: PageDraft, key: string, value: string | boolean): string | undefined {
@@ -2545,7 +2712,7 @@ function refreshPreviewCss(): void {
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (!frame) return;
   const resolved = resolvedDesign(project, designPreview ?? undefined);
-  const css = `${siteCss(resolved.style, resolved.preset.id)}${EDIT_CSS}`;
+  const css = `${siteCss(resolved.style, resolved.preset.id, { media: projectHasMedia(project) })}${EDIT_CSS}`;
   const tag = frame.contentDocument?.querySelector('style');
   if (tag) tag.textContent = css;
   else if (current()?.content) frame.srcdoc = previewHtml(current()!);

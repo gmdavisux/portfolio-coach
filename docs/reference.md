@@ -44,6 +44,15 @@ The **preview** shows the real page, at desktop width (or "Phone").
      or **remove** the image. Enter opens it from the keyboard; Escape, the X, or a click outside
      closes it. Changes show in the preview straight away and are the same hand edits you can
      make in Page settings.
+   - The insert menu between rows adds a text block, an image, a **file download**, or a **video**.
+     A file block is a download card (name, type, size, Download) for a PDF or document up to
+     10 MB; the bytes are stored in this browser and copied into the published site under
+     `files/<page>/`, and into the project file. A video block takes a YouTube or Vimeo address
+     and an optional cover image; visitors see the cover (or a plain field) and a play button,
+     and nothing loads from the provider, not even a thumbnail, until they press play, which
+     builds the player (youtube-nocookie; Vimeo with do-not-track). Both are added by hand only:
+     the AI never writes them, the revise prompt never shows them, and a revise leaves them
+     untouched. They move, resize, caption, and delete like images.
    - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
      For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
      Options also opens the drawer to that block's card in Page settings.
@@ -87,9 +96,12 @@ tabs: **Design** and **Fonts & colors**. **Design** switches between Classic (da
 grid; the original look), Editorial (serif, hairline rules, index of work, no band),
 Gallery (exhibition: huge statement, minimal corner nav, alternating offset work at
 varied widths, images field-backed by default, full-bleed image breaks on case studies),
-and Index (catalog: mono labels and table data, hard borders, spec-sheet intro, dense
+Index (catalog: mono labels and table data, hard borders, spec-sheet intro, dense
 table of work with the year shown only when the case study states one, sticky spec rail
-on case studies, oversized footer name).
+on case studies, oversized footer name), and iDesign (product page: slim frosted nav,
+centered statement intro, work as a two-column tile grid alternating white, light-gray,
+and black fields with "Learn more" pill actions and oversized images, no Work heading,
+home-page text centered, body text on other pages left-aligned, quiet gray footer).
 Picking a design previews it live on the current page and changes nothing until **Done**;
 Cancel, Escape, the ×, or a click outside backs out of everything since the drawer opened.
 A design first shows as it was designed, with its own fonts and colors; make it yours afterward
@@ -113,11 +125,12 @@ background, corner radius, and full-width bleed background (wide screens only; i
 away on phones). Images get radius, border, treatment (plain, framed, field-backed), and
 caption size/italic/alignment; the treatment control starts at the design's default
 (Gallery: field-backed, so an explicit Plain is a real override there). Home cards,
-Editorial index rows, Gallery exhibits, and Index table rows share one override per
+Editorial index rows, Gallery exhibits, Index table rows, and iDesign tiles share one override per
 case study. Edits apply live and save at once, like hand edits; there is no Done. A dot
 marks each changed value, with a per-property **Reset** and a per-element **Reset all**.
 Overrides are absolute values stored in the active design's stash
-(`designs[active].elements`, keyed `text:<sectionId>`, `image:<imageId>`, `card:<slug>`,
+(`designs[active].elements`, keyed `text:<sectionId>`, `image:<imageId>`, `file:<fileId>`,
+`video:<videoId>`, `card:<slug>`,
 `head:<pageId>:<field>`), so switching designs sets them aside and switching back restores
 them. AI revise never touches them, Undo Edits does not reset them, and deleting a block
 deletes its overrides in every design. Values are clamped to sane ranges (tracking no
@@ -236,7 +249,7 @@ src/core/            pure, unit-tested logic (no DOM)
   remove.ts          removing an image or text block, and keeping it removed through a revise
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
   design.ts          presets as data, per-design stash, switching
-  site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial + Gallery + Index, no framework)
+  site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial + Gallery + Index + iDesign, no framework)
   style.ts           Site style presets, contrast check, and the generated stylesheet
   inspector.ts       Per-element style overrides: sanitize, stash, reset, inline styles
   zip.ts             dependency-free zip writer

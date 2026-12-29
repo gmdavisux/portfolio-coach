@@ -24,7 +24,10 @@ if (!CHROME) throw new Error('No Chrome found; set CHROME_PATH.');
 if (!existsSync('dist/index.html')) throw new Error('Run `npm run build` first.');
 
 const PORT = 4179;
-const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
+// Detached on POSIX so the whole group can be killed at the end: npx
+// leaves the vite grandchild holding the stdio pipes, and killing npx
+// alone leaves this process hanging after the last step.
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: process.platform !== 'win32' });
 const step = (m: string) => console.log(`✓ ${m}`);
 function assert(cond: unknown, msg: string): asserts cond { if (!cond) throw new Error(`FAILED: ${msg}`); }
 const widthValue = async (loc: { getAttribute: (name: string) => Promise<string | null> }) => (await loc.getAttribute('aria-valuenow')) ?? '';
@@ -1011,6 +1014,55 @@ try {
   assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Index');
   step('design switching: Index catalog table preview, Done commits, switch back restores stash');
 
+  // iDesign: preview shows the tile listing and its own colors before
+  // committing; Done commits; switching back restores Classic's stash.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-idesign').click();
+  await frame.locator('.pc-id-tile').first().waitFor();
+  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-idesign'), 'preview shows iDesign before committing');
+  assert((await savedDesign()).active === 'classic', 'previewing iDesign does not commit it');
+  look = await previewStyle();
+  assert(look.primary === '#0071e3', `iDesign shows its own colors, not Classic's custom primary (${look.primary})`);
+  assert(await frame.locator('.pc-id-pill').first().isVisible(), 'iDesign tile shows its pill action');
+  assert((await frame.locator('.pc-id-pill').first().textContent())?.trim() === 'Learn more', 'iDesign pill says Learn more');
+  assert((await frame.locator('[data-pc-field="work-heading"]').count()) === 0, 'iDesign hides the Work heading');
+  const idGrid = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const tiles = doc?.body?.querySelector('.pc-id-tiles');
+    return tiles ? getComputedStyle(tiles).gridTemplateColumns.split(' ').length : -1;
+  });
+  assert(idGrid === 2, `iDesign tiles form a two-column grid (${idGrid})`);
+  const idHomeAlign = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const body = doc?.body?.querySelector('.pc-content .pc-body') ?? doc?.body?.querySelector('.pc-content');
+    return body ? getComputedStyle(body).textAlign : '';
+  });
+  assert(idHomeAlign === 'center', `iDesign home text is centered (${idHomeAlign})`);
+  assert((await frame.locator('.pc-id-num').count()) === 0, 'iDesign listing has no decorative numbers');
+  const idNav = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const header = doc?.body?.querySelector('.header');
+    return header ? Math.round(header.getBoundingClientRect().height) : -1;
+  });
+  assert(idNav === 44, `iDesign nav bar is 44px (${idNav})`);
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('.pc-id-tile').first().waitFor();
+  assert((await savedDesign()).active === 'idesign', 'Done commits iDesign');
+  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after iDesign');
+  assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after iDesign');
+  step('design switching: iDesign tile preview, Done commits, switch back restores stash');
 
   // Inspector: selecting a text block replaces the left panel; size and
   // color apply live and persist in Classic's stash; Editorial does not
@@ -2082,9 +2134,97 @@ try {
   await page.getByTestId('project-import-cancel').click();
   step('export as editable: password gates download, encrypted copy reopens');
 
+  // Slice B: file download and click-to-play video blocks, inserted from
+  // the preview like text and images. Home carries them into the zip.
+  await goPage('home');
+  await buildMode();
+  const mediaFrame = page.frameLocator('[data-testid=preview]');
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.querySelectorAll('[data-pc-insert]').length > 0;
+  });
+  const addMedia = async (kind: 'file' | 'video') => {
+    const zone = mediaFrame.locator('[data-pc-insert]').last();
+    await zone.hover();
+    await zone.locator('[data-pc-insert-btn]').click();
+    assert(await zone.locator(`[data-pc-add="${kind}"]`).isVisible(), `insert menu offers Add ${kind}`);
+    await zone.locator(`[data-pc-add="${kind}"]`).click();
+    await page.getByTestId('image-panel').waitFor();
+  };
+  await addMedia('file');
+  await page.getByTestId('panel-download-file').setInputFiles({
+    name: 'Capability Sheet.pdf', mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 smoke fixture\n'),
+  });
+  await mediaFrame.locator('.pc-file-card', { hasText: 'Capability Sheet.pdf' }).waitFor();
+  assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('PDF'), 'preview download card shows the type');
+  assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('Download'), 'preview download card shows the action');
+  // Over the 10 MB limit: refused plainly, the good file stays.
+  await page.getByTestId('panel-download-file').setInputFiles({
+    name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(11 * 1024 * 1024, 37),
+  });
+  await page.waitForFunction(() => document.querySelector('[data-err-for="download"]')?.textContent?.includes('limited to 10 MB'));
+  assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('Capability Sheet.pdf'), 'oversize file refused, card unchanged');
+  await page.getByTestId('panel-file-caption').fill('The one-page version');
+  await page.getByTestId('panel-back').click();
+  step('insert a file block, pick a PDF, oversize refused plainly');
+
+  await addMedia('video');
+  const urlBox = page.getByTestId('panel-video-url');
+  await urlBox.fill('https://example.com/not-a-video');
+  await urlBox.press('Tab');
+  await page.waitForFunction(() => document.querySelector('[data-err-for="video-url"]')?.textContent?.includes('not a YouTube or Vimeo'));
+  await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await urlBox.press('Tab');
+  await page.getByTestId('panel-video-cover').setInputFiles('scripts/fixtures/hero.png');
+  await mediaFrame.locator('.pc-video-cover').waitFor();
+  await mediaFrame.locator('.pc-video-play').waitFor();
+  assert(await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.querySelectorAll('iframe').length === 0
+      && !doc.body.innerHTML.includes('ytimg');
+  }), 'preview video is cover plus play button, no iframe, no provider thumbnail');
+  await page.getByTestId('panel-video-caption').fill('The work in motion');
+  await page.screenshot({ path: join(ART, 'file-video-panel.png') });
+  await page.getByTestId('panel-back').click();
+  await mediaFrame.locator('.pc-video-figure .pc-caption', { hasText: 'The work in motion' }).waitFor();
+  await page.screenshot({ path: join(ART, 'file-video-preview.png'), fullPage: true });
+  step('insert a video block, bad address refused, cover plus play button in preview');
+
+  await publishMode();
+  if (await page.getByTestId('export-editable').isChecked()) await page.getByTestId('export-editable').uncheck();
+  const [mdl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('zip').click()]);
+  const mediaZip = join(ART, 'portfolio-site-file-video.zip');
+  await mdl.saveAs(mediaZip);
+  const mlist = execFileSync('unzip', ['-Z1', mediaZip]).toString();
+  assert(mlist.includes('site/files/index/Capability-Sheet.pdf'), 'zip contains the download file');
+  assert(/site\/images\/index\/video-[a-z0-9]+-cover\.png/.test(mlist), 'zip contains the video cover');
+  execFileSync('unzip', ['-q', '-o', mediaZip, '-d', join(ART, 'file-video')]);
+  const mediaHome = readFileSync(join(ART, 'file-video/site/index.html'), 'utf8');
+  assert(mediaHome.includes('download="Capability Sheet.pdf"'), 'published card downloads under the original name');
+  assert(mediaHome.includes('data-pc-video-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0"'), 'published video embeds through youtube-nocookie');
+  assert(!mediaHome.includes('<iframe'), 'published page has no iframe before play is pressed');
+  assert(!mediaHome.includes('ytimg'), 'published page fetches no provider thumbnail');
+  // Open the published page from disk; the provider is route-blocked, so
+  // pressing play proves the iframe is built on click without any network.
+  const mediaSite = await ctx.newPage();
+  await mediaSite.route('https://www.youtube-nocookie.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<title>player</title>' }));
+  await mediaSite.goto(`file://${join(ART, 'file-video/site/index.html')}`);
+  await mediaSite.locator('.pc-file-card').scrollIntoViewIfNeeded();
+  await mediaSite.screenshot({ path: join(ART, 'file-video-published.png'), fullPage: true });
+  await mediaSite.locator('.pc-video-play').click();
+  await mediaSite.locator('.pc-video iframe').waitFor();
+  assert(((await mediaSite.locator('.pc-video iframe').getAttribute('src')) ?? '').startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1'), 'pressing play builds the nocookie player');
+  await mediaSite.close();
+  step('publish zip carries the file and cover; play builds the player on click only');
+
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);
 } finally {
   await browser.close();
-  server.kill();
+  try {
+    if (server.pid && process.platform !== 'win32') process.kill(-server.pid);
+    else server.kill();
+  } catch { server.kill(); }
 }

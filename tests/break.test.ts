@@ -19,7 +19,7 @@ const rawReply = () => JSON.parse(/```portfolio-page\n([\s\S]*?)\n```/.exec(EXAM
 const wrap = (o: unknown) => '```portfolio-page\n' + JSON.stringify(o) + '\n```';
 const exported = (p: PortfolioPageV1) => renderPage(project, p);
 const preview = (p: PortfolioPageV1) => renderPage(project, p, {}, { inlineCss: true, editable: true });
-const rows = (p: PortfolioPageV1) => packRows(pageBlocks(p)).map((r) => r.map((b) => (b.kind === 'text' ? `t${b.sectionIndex}` : `i${p.images[b.imageIndex].id}`)));
+const rows = (p: PortfolioPageV1) => packRows(pageBlocks(p)).map((r) => r.map((b) => (b.kind === 'text' ? `t${b.sectionIndex}` : b.kind === 'image' ? `i${p.images[b.imageIndex].id}` : b.kind)));
 const add = (c: PortfolioPageV1, ref: Parameters<typeof setBlockBreak>[1]) => setBlockBreak(c, ref, true).page;
 
 describe('break: layout and markup', () => {

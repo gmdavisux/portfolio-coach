@@ -1,8 +1,9 @@
 // Pure edit operations on a page's validated content. Each returns a NEW page, or the same page
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
-import { hasLede, maxHeadingLevel, pageBlocks } from './blocks.ts';
+import { blockSectionIndex, hasLede, maxHeadingLevel, mediaAt, mediaIndex, mediaList, mediaRef, nextMediaSeq, pageBlocks, type MediaKind } from './blocks.ts';
+import { VIDEO_URL_ERROR, extOf, fileTooLarge, fileTooLargeMessage, parseVideoUrl } from './file-video.ts';
 import type { BlockRef } from './blocks.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type HeadingLevel, type PageType, type ImageCrop, type PortfolioPageV1, type Removal, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeadingLevel, type PageType, type ImageCrop, type PortfolioPageV1, type Removal, type VideoBlock, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -55,8 +56,9 @@ export function setBlockWidth(page: PortfolioPageV1, ref: BlockRef, width: Width
     if (!p.sections[ref.sectionIndex]) return { page, error: 'No such section.' };
     p.sections[ref.sectionIndex].width = width;
   } else {
-    if (!p.images[ref.imageIndex]) return { page, error: 'No such image.' };
-    p.images[ref.imageIndex].width = width;
+    const b = mediaAt(p, ref);
+    if (!b) return { page, error: `No such ${ref.kind}.` };
+    b.width = width;
   }
   return { page: p };
 }
@@ -73,10 +75,10 @@ export function setBlockBreak(page: PortfolioPageV1, ref: BlockRef, on: boolean)
     if (on) p.sections[ref.sectionIndex].breakBefore = true;
     else delete p.sections[ref.sectionIndex].breakBefore;
   } else {
-    const im = p.images[ref.imageIndex];
-    if (!im) return { page, error: 'No such image.' };
-    if (on) im.breakBefore = true;
-    else delete im.breakBefore;
+    const b = mediaAt(p, ref);
+    if (!b) return { page, error: `No such ${ref.kind}.` };
+    if (on) b.breakBefore = true;
+    else delete b.breakBefore;
   }
   return { page: p };
 }
@@ -156,6 +158,55 @@ export function setImageField(page: PortfolioPageV1, index: number, field: 'alt'
     if (v) p.images[index][field] = v;
     else delete p.images[index][field];
   } else p.images[index][field] = v;
+  return { page: p };
+}
+
+/** Caption under a file card or a video. Empty clears it. */
+export function setMediaCaption(page: PortfolioPageV1, kind: 'file' | 'video', index: number, value: string): EditResult {
+  const list = kind === 'file' ? page.files : page.videos;
+  if (!list?.[index]) return { page, error: `No such ${kind}.` };
+  const v = norm(value).trim();
+  const p = clone(page);
+  const b = (kind === 'file' ? p.files! : p.videos!)[index];
+  if (v) b.caption = v; else delete b.caption;
+  return { page: p };
+}
+
+/**
+ * Point a file block at a picked file (or clear it back to the placeholder
+ * with null, keeping the frame and caption). A file over the limit is
+ * refused plainly and nothing changes.
+ */
+export function setFileMeta(
+  page: PortfolioPageV1, index: number,
+  meta: { name: string; size: number } | null,
+): EditResult {
+  if (!page.files?.[index]) return { page, error: 'No such file.' };
+  if (meta && fileTooLarge(meta.size)) return { page, error: fileTooLargeMessage(meta.name, meta.size) };
+  const p = clone(page);
+  const b = p.files![index];
+  if (meta) { b.name = meta.name; b.ext = extOf(meta.name); b.size = meta.size; }
+  else { b.name = ''; b.ext = ''; b.size = 0; }
+  return { page: p };
+}
+
+/**
+ * Point a video block at a pasted YouTube/Vimeo address (or clear it with
+ * an empty string, keeping the frame, cover and caption). An address that
+ * is not an embeddable video is refused plainly and nothing changes.
+ */
+export function setVideoUrl(page: PortfolioPageV1, index: number, url: string): EditResult {
+  if (!page.videos?.[index]) return { page, error: 'No such video.' };
+  const text = url.trim();
+  const parsed = text ? parseVideoUrl(text) : null;
+  if (text && !parsed) return { page, error: VIDEO_URL_ERROR };
+  const p = clone(page);
+  const b = p.videos![index];
+  if (!parsed) { b.url = ''; b.videoId = ''; delete b.hash; }
+  else {
+    b.url = text; b.provider = parsed.provider; b.videoId = parsed.videoId;
+    if (parsed.hash) b.hash = parsed.hash; else delete b.hash;
+  }
   return { page: p };
 }
 
@@ -251,9 +302,11 @@ export function moveSection(page: PortfolioPageV1, index: number, direction: 'up
   const target = direction === 'up' ? index - 1 : index + 1;
   const p = clone(page);
   [p.sections[index], p.sections[target]] = [p.sections[target], p.sections[index]];
-  for (const im of p.images) {
-    if (im.sectionIndex === index) im.sectionIndex = target;
-    else if (im.sectionIndex === target) im.sectionIndex = index;
+  for (const kind of ['image', 'file', 'video'] as MediaKind[]) {
+    for (const b of mediaList(p, kind)) {
+      if (b.sectionIndex === index) b.sectionIndex = target;
+      else if (b.sectionIndex === target) b.sectionIndex = index;
+    }
   }
   return {
     page: p,
@@ -301,9 +354,9 @@ export function moveBlock(
   target: BlockRef | 'end',
   position: 'before' | 'after' = 'before',
 ): MoveBlockResult {
-  const same = (a: BlockRef, b: BlockRef) => a.kind === b.kind &&
-    (a.kind === 'text' ? a.sectionIndex === (b as { sectionIndex: number }).sectionIndex
-      : a.imageIndex === (b as { imageIndex: number }).imageIndex);
+  const same = (a: BlockRef, b: BlockRef) => a.kind === b.kind
+    && (a.kind === 'text' ? a.sectionIndex === (b as { sectionIndex: number }).sectionIndex
+      : mediaIndex(a) === mediaIndex(b as Exclude<BlockRef, { kind: 'text' }>));
   const blocks = pageBlocks(page);
   if (!blocks.some((b) => same(b, ref))) {
     return { page, ref, error: 'That block cannot move.', mapPath: (path) => path };
@@ -323,7 +376,7 @@ export function moveBlock(
     if (target === 'end') insertAt = p.sections.length;
     else if (target.kind === 'text') insertAt = target.sectionIndex + (position === 'after' ? 1 : 0);
     else {
-      const owner = p.images[target.imageIndex].sectionIndex;
+      const owner = blockSectionIndex(p, target);
       insertAt = position === 'after' ? owner + 1 : owner;
     }
     if (insertAt > from) insertAt -= 1;
@@ -341,7 +394,8 @@ export function moveBlock(
       else if (insertAt < from && i >= insertAt && i < from) n = i + 1;
       remap.set(i, n);
     });
-    for (const im of p.images) im.sectionIndex = remap.get(im.sectionIndex) ?? im.sectionIndex;
+    for (const kind of ['image', 'file', 'video'] as MediaKind[])
+      for (const b of mediaList(p, kind)) b.sectionIndex = remap.get(b.sectionIndex) ?? b.sectionIndex;
     return {
       page: p,
       ref: { kind: 'text', sectionIndex: insertAt },
@@ -354,40 +408,71 @@ export function moveBlock(
     };
   }
 
-  // Image: choose the owning section and the spot among its images.
-  const image = p.images[ref.imageIndex];
+  // Media (image, file or video): choose the owning section and the spot
+  // among its media. The block keeps the list spot the old image move gave
+  // it; the shared seq is then renumbered in rendered order with the moved
+  // block at its drop spot, so files and videos interleave with images
+  // exactly as dropped.
+  const kind = ref.kind;
+  const fromIndex = mediaIndex(ref);
+  // The target's id, captured before the splice shifts same-kind indexes.
+  const targetId = target !== 'end' && target.kind !== 'text' ? mediaAt(p, target)?.id : undefined;
+  const list = mediaList(p, kind);
   let owner: number;
-  let beforeImage: number | null; // image index to insert before in p.images; null = end of owner's images
-  if (target === 'end') { owner = p.sections.length - 1; beforeImage = null; }
-  else if (target.kind === 'image') {
-    owner = p.images[target.imageIndex].sectionIndex;
-    beforeImage = position === 'before' ? target.imageIndex : target.imageIndex + 1;
+  let beforeAt: number | null; // index in this kind's list to insert before; null = end of owner's
+  if (target === 'end') { owner = p.sections.length - 1; beforeAt = null; }
+  else if (target.kind !== 'text') {
+    owner = blockSectionIndex(p, target);
+    beforeAt = target.kind === kind
+      ? mediaIndex(target) + (position === 'after' ? 1 : 0)
+      : null;
   } else if (position === 'after') {
     owner = target.sectionIndex;
-    const first = p.images.findIndex((im, j) => j !== ref.imageIndex && im.sectionIndex === owner);
-    beforeImage = first === -1 ? null : first;
+    const first = list.findIndex((b, j) => j !== fromIndex && b.sectionIndex === owner);
+    beforeAt = first === -1 ? null : first;
   } else {
     owner = target.sectionIndex;
-    beforeImage = null;
+    beforeAt = null;
   }
   if (!p.sections[owner]) return { page, ref, error: 'That spot is not on the page.', mapPath: (path) => path };
-  const [movedImage] = p.images.splice(ref.imageIndex, 1);
-  movedImage.sectionIndex = owner;
-  if (target !== 'end' && target.kind === 'text' && position === 'before') movedImage.beforeSection = true;
-  else delete movedImage.beforeSection;
+  const [moved] = list.splice(fromIndex, 1);
+  moved.sectionIndex = owner;
+  if (target !== 'end' && target.kind === 'text' && position === 'before') moved.beforeSection = true;
+  else if (target !== 'end' && target.kind !== 'text' && mediaAt(p, target)?.beforeSection === true)
+    moved.beforeSection = true;
+  else delete moved.beforeSection;
   let at: number;
-  if (beforeImage === null) {
-    // End of the owner's images: after the last image attached to it, else at the list end.
-    at = p.images.length;
-    for (let j = p.images.length - 1; j >= 0; j--) {
-      if (p.images[j].sectionIndex === owner) { at = j + 1; break; }
+  if (beforeAt === null) {
+    at = list.length;
+    for (let j = list.length - 1; j >= 0; j--) {
+      if (list[j].sectionIndex === owner) { at = j + 1; break; }
     }
   } else {
-    at = beforeImage > ref.imageIndex ? beforeImage - 1 : beforeImage;
-    at = Math.max(0, Math.min(at, p.images.length));
+    at = beforeAt > fromIndex ? beforeAt - 1 : beforeAt;
+    at = Math.max(0, Math.min(at, list.length));
   }
-  p.images.splice(at, 0, movedImage);
-  return { page: p, ref: { kind: 'image', imageIndex: at }, mapPath: (path) => path };
+  list.splice(at, 0, moved);
+  const movedRef = mediaRef(kind, at);
+  const isMoved = (b: { kind: string }) => b.kind === kind
+    && mediaIndex(b as Exclude<BlockRef, { kind: 'text' }>) === at;
+  const without = pageBlocks(p).filter((b) => b.kind !== 'text' && !isMoved(b));
+  let insertPos = without.length;
+  if (target !== 'end' && target.kind === 'text') {
+    const side = without.map((b, i) => ({ b, i })).filter(({ b }) =>
+      blockSectionIndex(p, b) === target.sectionIndex
+      && (mediaAt(p, b as Exclude<BlockRef, { kind: 'text' }>)?.beforeSection === true) === (position === 'before'));
+    if (position === 'after') insertPos = side.length ? side[0].i : without.length;
+    else insertPos = side.length ? side[side.length - 1].i + 1
+      : without.findIndex((b) => blockSectionIndex(p, b) >= target.sectionIndex);
+    if (insertPos < 0) insertPos = without.length;
+  } else if (target !== 'end') {
+    const ti = without.findIndex((b) => b.kind === target.kind
+      && mediaAt(p, b as Exclude<BlockRef, { kind: 'text' }>)?.id === targetId);
+    if (ti >= 0) insertPos = position === 'before' ? ti : ti + 1;
+  }
+  [...without.slice(0, insertPos), movedRef, ...without.slice(insertPos)]
+    .forEach((b, i) => { const blk = mediaAt(p, b as Exclude<BlockRef, { kind: 'text' }>); if (blk) blk.seq = i; });
+  return { page: p, ref: movedRef, mapPath: (path) => path };
 }
 
 // ---------- adding blocks by hand (the preview's insert zones) ----------
@@ -419,7 +504,8 @@ export function insertSection(page: PortfolioPageV1, at: number): InsertResult {
     index = 1;
   }
   p.sections.splice(index, 0, { id: nextSectionId(p), heading: '', body: '', handAdded: true });
-  for (const im of p.images) if (im.sectionIndex >= index) im.sectionIndex += 1;
+  for (const kind of ['image', 'file', 'video'] as MediaKind[])
+    for (const b of mediaList(p, kind)) if (b.sectionIndex >= index) b.sectionIndex += 1;
   return {
     page: p,
     index,
@@ -447,11 +533,15 @@ export interface InsertImageResult {
   error?: string;
 }
 
-/** An id the AI would never write: "added-" plus a short random tag, unused on this page. */
-function nextImageId(page: PortfolioPageV1): string {
-  const used = new Set(page.images.map((im) => im.id));
+/** An id the AI would never write: a prefix plus a short random tag, unused
+ *  among every media block on this page (ids key the stored bytes, so an
+ *  image, a file and a video cover must never share one). */
+function nextMediaId(page: PortfolioPageV1, prefix: string): string {
+  const used = new Set<string>();
+  for (const kind of ['image', 'file', 'video'] as MediaKind[])
+    for (const b of mediaList(page, kind)) { used.add(b.id); used.add(`${b.id}-cover`); }
   let id = '';
-  do { id = `added-${Math.random().toString(36).slice(2, 8)}`; } while (used.has(id));
+  do { id = `${prefix}-${Math.random().toString(36).slice(2, 8)}`; } while (used.has(id) || used.has(`${id}-cover`));
   return id;
 }
 
@@ -471,7 +561,7 @@ export function insertImage(page: PortfolioPageV1, at: number): InsertImageResul
     createdSection = true;
   }
   const sectionIndex = createdSection ? 0 : clampIndex(at - 1, p.sections.length - 1);
-  const imageId = nextImageId(p);
+  const imageId = nextMediaId(p, 'added');
   p.images.push({
     id: imageId,
     suggestedShot: 'Add a photo',
@@ -480,6 +570,7 @@ export function insertImage(page: PortfolioPageV1, at: number): InsertImageResul
     alt: 'Photo',
     sectionIndex,
     optional: false,
+    seq: nextMediaSeq(p),
     handAdded: true,
   });
   return {
@@ -490,6 +581,59 @@ export function insertImage(page: PortfolioPageV1, at: number): InsertImageResul
     createdSection,
     mapPath: (path) => path,
   };
+}
+
+export interface InsertMediaResult {
+  page: PortfolioPageV1;
+  /** Index of the new block in page.files or page.videos. */
+  index: number;
+  id: string;
+  sectionIndex: number;
+  createdSection: boolean;
+  mapPath: (path: string) => string | null;
+  error?: string;
+}
+
+/** The section a hand-added media block attaches to, making a blank one
+ *  first when the page has none (the insertImage rule, shared). */
+function mediaHome(p: PortfolioPageV1, at: number): { sectionIndex: number; createdSection: boolean } {
+  if (p.sections.length === 0) {
+    p.sections.push({ id: nextSectionId(p), heading: '', body: '', handAdded: true });
+    return { sectionIndex: 0, createdSection: true };
+  }
+  return { sectionIndex: clampIndex(at - 1, p.sections.length - 1), createdSection: false };
+}
+
+/**
+ * Add a download card to the section above the insert point, like an image.
+ * It starts empty ("File needed") until a file is picked in its panel.
+ * Marked handAdded so a revised AI reply cannot drop it.
+ */
+export function insertFile(page: PortfolioPageV1, at: number): InsertMediaResult {
+  const p = clone(page);
+  const { sectionIndex, createdSection } = mediaHome(p, at);
+  const block: FileBlock = {
+    id: nextMediaId(p, 'file'), name: '', ext: '', size: 0, width: 12,
+    sectionIndex, seq: nextMediaSeq(p), handAdded: true,
+  };
+  p.files = [...(p.files ?? []), block];
+  return { page: p, index: p.files.length - 1, id: block.id, sectionIndex, createdSection, mapPath: (path) => path };
+}
+
+/**
+ * Add a click-to-play video to the section above the insert point. It
+ * starts empty until a YouTube/Vimeo address is pasted in its panel.
+ * Marked handAdded so a revised AI reply cannot drop it.
+ */
+export function insertVideo(page: PortfolioPageV1, at: number): InsertMediaResult {
+  const p = clone(page);
+  const { sectionIndex, createdSection } = mediaHome(p, at);
+  const block: VideoBlock = {
+    id: nextMediaId(p, 'video'), provider: 'youtube', videoId: '', url: '', width: 12,
+    sectionIndex, seq: nextMediaSeq(p), handAdded: true,
+  };
+  p.videos = [...(p.videos ?? []), block];
+  return { page: p, index: p.videos.length - 1, id: block.id, sectionIndex, createdSection, mapPath: (path) => path };
 }
 
 /**
