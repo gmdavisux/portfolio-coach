@@ -916,7 +916,7 @@ try {
   await page.getByTestId('design-editorial').click();
   await frame.locator('.pc-index-row').first().waitFor();
   assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-editorial'), 'preview shows Editorial before committing');
-  assert((await frame.locator('.pc-index-num').first().innerText()) === '01', 'Editorial listing is a numbered index');
+  assert((await frame.locator('.pc-index-num').count()) === 0, 'Editorial listing has no decorative numbers');
   assert((await savedDesign()).active === 'classic', 'previewing Editorial does not commit it');
   look = await previewStyle();
   assert(look.primary === '#9a3412', `Editorial shows its own colors, not Classic's custom primary (${look.primary})`);
@@ -1792,6 +1792,22 @@ try {
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled').content;
   }) as Stored;
   assert(blankSaved.title === 'New case study', 'the new page keeps its name as the title');
+  // The first block on a blank page must be typeable, not an invisible intro.
+  const firstBody = frame.locator('[data-pc-field="body"][data-pc-section="0"]');
+  await firstBody.waitFor();
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>('[data-testid=preview]');
+    const el = f?.contentDocument?.body?.querySelector('[data-pc-field="body"][data-pc-section="0"]') as HTMLElement | null;
+    return !!el && el.isContentEditable;
+  });
+  await firstBody.fill('First words on a blank page.');
+  await firstBody.blur();
+  await page.waitForFunction(() => {
+    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+    const c = p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled')?.content;
+    return c?.sections?.[0]?.body === 'First words on a blank page.';
+  });
+  assert((await firstBody.innerText()).includes('First words on a blank page.'), 'the first text block on a blank page is editable and renders the typed text');
   step('a new case study starts with the empty message, and a block added by hand creates it');
 
   // Setting a title on the new page renames it in the menu and the address too,
@@ -1804,6 +1820,9 @@ try {
     return !!el && el.isContentEditable;
   });
   await newTitle.fill('Acme Redesign');
+  // The rename is live: menu button and stage title follow before any re-render.
+  assert((await page.getByTestId('page-menu').innerText()).includes('Acme Redesign'), 'typing a title renames the page-menu button live');
+  assert((await page.locator('.stage-title').innerText()).includes('Acme Redesign'), 'typing a title renames the stage title live');
   await newTitle.press('Enter');
   await page.waitForFunction(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);

@@ -603,3 +603,16 @@ describe('headings and the page header', () => {
     expect(page(site(p), 'index.html')).toContain('<h3 class="pc-card-title">Pocket Loop</h3>');
   });
 });
+
+describe('empty intro', () => {
+  it('renders an editable placeholder in preview and nothing when built', () => {
+    const project = filledExample();
+    const page = blankPage('about', [], 'About');
+    page.sections = [{ heading: null, body: '' }];
+    const preview = renderPage(project, page, {}, { editable: true, inlineCss: true });
+    expect(preview).toContain('data-pc-field="body" data-pc-section="0" data-placeholder="Add intro text"');
+    const built = renderPage(project, page);
+    expect(built).not.toContain('pc-lede');
+    expect(built).not.toContain('Add intro text');
+  });
+});

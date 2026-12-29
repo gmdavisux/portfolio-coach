@@ -84,7 +84,7 @@ border is used in the preview, the downloaded zip, and GitHub publish.
 
 **Site style.** **Site style**, in the bar above the preview, slides in from the right, with two
 tabs: **Design** and **Fonts & colors**. **Design** switches between Classic (dark band, card
-grid; the original look), Editorial (serif, hairline rules, numbered index of work, no band),
+grid; the original look), Editorial (serif, hairline rules, index of work, no band),
 Gallery (exhibition: huge statement, minimal corner nav, alternating offset work at
 varied widths, images field-backed by default, full-bleed image breaks on case studies),
 and Index (catalog: mono labels and table data, hard borders, spec-sheet intro, dense

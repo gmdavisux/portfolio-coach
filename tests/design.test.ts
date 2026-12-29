@@ -122,8 +122,8 @@ describe('design data and switching', () => {
     expect(ed).toContain('pc-ed-head');
     expect(ed).not.toContain('pc-container-fluid pc-hero');
     expect(ed).toContain('pc-index-list');
-    expect(ed).toContain('pc-index-num');
-    expect(ed).toContain('>01</span>');
+    expect(ed).not.toContain('pc-index-num');
+    expect(ed).not.toContain('>01</span>');
     expect(ed).not.toContain('<div class="pc-cards">');
     // Editing hooks survive: card fields, insert zones, block controls.
     expect(ed).toContain('data-pc-card=');
@@ -242,7 +242,9 @@ describe('design data and switching', () => {
     expect(cat).not.toContain('pc-container-fluid pc-hero');
     expect(cat).toContain('pc-cat-table');
     expect(cat).toContain('pc-cat-row');
-    expect(cat).toContain('>01</span>');
+    expect(cat).not.toContain('pc-cat-num');
+    expect(cat).not.toContain('>01</span>');
+    expect(cat).not.toContain('<span>No.</span>');
     expect(cat).toContain('pc-cat-footer-name');
     expect(cat).not.toContain('<div class="pc-cards">');
     expect(cat).not.toContain('pc-gal-item');

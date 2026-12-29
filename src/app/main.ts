@@ -1819,10 +1819,22 @@ function commitContent(page: PortfolioPageV1, d: PageDraft = current()!): void {
     page count, which has no data-page-name hook, so it is left alone. */
 function refreshTitles(d: PageDraft): void {
   if (d.id !== view) return;
+  const label = pageName(d);
   const name = app.querySelector('[data-page-name]');
-  if (name) name.textContent = pageName(d);
+  if (name) name.textContent = label;
   const t = app.querySelector('[data-stage-name]');
-  if (t) t.textContent = pageName(d);
+  if (t) t.textContent = label;
+  // The page-menu button names the current page too; without this it lags
+  // behind typing until the next full render. Same for its open menu item.
+  const btn = app.querySelector<HTMLElement>('[data-testid="page-menu"]');
+  const btnName = btn?.querySelector('.pname');
+  if (btnName) btnName.textContent = label;
+  else if (btn) {
+    btn.setAttribute('aria-label', `Switch page, current: ${label}`);
+    btn.title = `Switch page, current: ${label}`;
+  }
+  const item = app.querySelector(`[data-go="${d.id}"] .pname`);
+  if (item) item.textContent = label;
 }
 
 /** Add a text or image block at an insert zone, and keep the page saved. On a page with no

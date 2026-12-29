@@ -416,8 +416,11 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
     : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
   const headlineHtml = ctx.opts.editable ? `<span class="pc-head-field">${headlineRaw}${inspectBtn('headline', 'headline')}</span>` : headlineRaw;
-  const ledeRaw = lede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${styleAttr(textOverrideStyle(headOv('lede'), 1.25))}${ed(ctx, 'data-pc-field="body" data-pc-section="0"')}>${markdownToHtml(lede)}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
-  const ledeHtml = lede && ctx.opts.editable ? `<span class="pc-head-field">${ledeRaw}${inspectBtn('lede', 'intro')}</span>` : ledeRaw;
+  // An empty intro still renders in the preview, with a placeholder, so it
+  // can be typed in; the built site shows nothing until it has words.
+  const showLede = lede !== null && (lede !== '' || ctx.opts.editable);
+  const ledeRaw = showLede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${styleAttr(textOverrideStyle(headOv('lede'), 1.25))}${ed(ctx, 'data-pc-field="body" data-pc-section="0" data-placeholder="Add intro text"')}>${markdownToHtml(lede ?? '')}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
+  const ledeHtml = showLede && ctx.opts.editable ? `<span class="pc-head-field">${ledeRaw}${inspectBtn('lede', 'intro')}</span>` : ledeRaw;
   const inner = `
             ${headlineHtml}
             ${sub}
@@ -573,16 +576,15 @@ function workCards(ctx: Ctx, prefix: string): string {
 function workIndex(ctx: Ctx, prefix: string): string {
   const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
   if (!work.length) return '';
-  const rows = work.map((p, i) => {
+  const rows = work.map((p) => {
     const hero = p.images[cardImageIndex(p)];
     const photo = cardPhoto(ctx, p, prefix);
     const line = outlineClass(hero);
     const media = photo
       ? `<img src="${esc(photo.src)}" class="pc-index-thumb${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
       : `<span class="pc-index-ph${line}" aria-hidden="true">${esc(p.navLabel)}</span>`;
-    const num = String(i + 1).padStart(2, '0');
     const ov = overrideOf(ctx, `card:${p.slug}`);
-    return `<li><a class="pc-index-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-index-num" aria-hidden="true">${num}</span><span class="pc-index-main">${releaseWrap(ctx, `<h3 class="pc-index-title"${styleAttr(textOverrideStyle(ov, 1.6))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-index-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span>${media}</a></li>`;
+    return `<li><a class="pc-index-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-index-main">${releaseWrap(ctx, `<h3 class="pc-index-title"${styleAttr(textOverrideStyle(ov, 1.6))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-index-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span>${media}</a></li>`;
   }).join('\n        ');
   return `    <section class="pc-container pc-section pc-index" id="work">
       ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
@@ -617,7 +619,7 @@ function workGallery(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
-/** Index listing: a dense catalog table, number / project / description /
+/** Index listing: a dense catalog table, project / description /
  *  year. Grid rows, not a <table>: the whole row is one link holding the
  *  editable card title and text fields, which table markup cannot wrap
  *  honestly, so no table roles are claimed either; it reads as a list of
@@ -631,15 +633,13 @@ function workCatalog(ctx: Ctx, prefix: string): string {
   const years = work.map((p) => derivedYear(ctx, p));
   const hasYear = years.some(Boolean);
   const rows = work.map((p, i) => {
-    const num = String(i + 1).padStart(2, '0');
     const ov = overrideOf(ctx, `card:${p.slug}`);
-    return `<li><a class="pc-cat-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-cat-num" aria-hidden="true">${num}</span>${releaseWrap(ctx, `<h3 class="pc-cat-title"${styleAttr(textOverrideStyle(ov, 1.25))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-cat-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}${hasYear ? `<span class="pc-cat-year">${esc(years[i])}</span>` : ''}</a></li>`;
+    return `<li><a class="pc-cat-row${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}>${releaseWrap(ctx, `<h3 class="pc-cat-title"${styleAttr(textOverrideStyle(ov, 1.25))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-cat-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}${hasYear ? `<span class="pc-cat-year">${esc(years[i])}</span>` : ''}</a></li>`;
   }).join('\n        ');
-  const count = String(work.length).padStart(2, '0');
   return `    <section class="pc-container pc-section pc-cat-work" id="work">
-      <h2>${siteReleaseWrap(ctx, `<span${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</span>`, 'workHeading', 'work heading')}<span class="pc-cat-count" aria-hidden="true">(${count})</span></h2>
+      <h2>${siteReleaseWrap(ctx, `<span${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</span>`, 'workHeading', 'work heading')}</h2>
       <div class="pc-cat-table${hasYear ? '' : ' pc-cat-no-year'}">
-        <div class="pc-cat-cols" aria-hidden="true"><span>No.</span><span>Project</span><span class="pc-cat-col-desc">Description</span>${hasYear ? '<span class="pc-cat-col-year">Year</span>' : ''}</div>
+        <div class="pc-cat-cols" aria-hidden="true"><span>Project</span><span class="pc-cat-col-desc">Description</span>${hasYear ? '<span class="pc-cat-col-year">Year</span>' : ''}</div>
         <ol class="pc-cat-list">
         ${rows}
         </ol>

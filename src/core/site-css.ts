@@ -118,7 +118,7 @@ button{font-family:inherit;font-size:inherit;line-height:inherit}
 
 
 /** Editorial preset: the portfolio as a magazine. Serif display, warm paper,
- *  hairline rules instead of cards and bands, numbered index listing.
+ *  hairline rules instead of cards and bands, index listing.
  *  Layered over the Classic base; every rule is scoped to the design class
  *  on <body>, so Classic output is byte-identical with or without it.
  *  Deliberate breaks, earned by the premise: listing numbers (curated order
@@ -158,9 +158,8 @@ export const EDITORIAL_CSS = `
 .pc-design-editorial .pc-index{max-width:960px}
 .pc-design-editorial .pc-index h2{border-bottom:2px solid var(--pc-ink);padding-bottom:.75rem;margin-bottom:0}
 .pc-design-editorial .pc-index-list{list-style:none;margin:0;padding:0}
-.pc-design-editorial .pc-index-row{display:grid;grid-template-columns:3rem 1fr;column-gap:1.25rem;align-items:start;padding:1.4rem 0;border-bottom:1px solid var(--pc-rule);color:inherit;text-decoration:none}
-@media (min-width:768px){.pc-design-editorial .pc-index-row{grid-template-columns:3.5rem 1fr 10rem;column-gap:2rem}}
-.pc-design-editorial .pc-index-num{color:var(--pc-primary);font-size:1rem;padding-top:.45rem;font-variant-numeric:tabular-nums}
+.pc-design-editorial .pc-index-row{display:grid;grid-template-columns:1fr;column-gap:1.25rem;align-items:start;padding:1.4rem 0;border-bottom:1px solid var(--pc-rule);color:inherit;text-decoration:none}
+@media (min-width:768px){.pc-design-editorial .pc-index-row{grid-template-columns:1fr 10rem;column-gap:2rem}}
 .pc-design-editorial .pc-index-title{font-size:clamp(1.5rem,1.2rem + 1.2vw,2.1rem);font-weight:400;letter-spacing:-.015em;line-height:1.15;margin-bottom:.35rem}
 .pc-design-editorial .pc-index-row:hover .pc-index-title,.pc-design-editorial .pc-index-row:focus-visible .pc-index-title{color:var(--pc-primary)}
 .pc-design-editorial .pc-index-text{color:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));margin-bottom:0;max-width:56ch}
@@ -306,16 +305,14 @@ export const INDEX_CSS = `
 .pc-design-index .pc-placeholder{background:transparent;border:1px dashed var(--pc-rule);color:var(--pc-cat-muted)}
 .pc-design-index .pc-section{margin:3rem auto}
 .pc-design-index .pc-cat-work h2{display:flex;align-items:baseline;gap:1rem}
-.pc-design-index .pc-cat-count{font-family:var(--pc-mono);font-size:.85rem;font-weight:400;color:var(--pc-cat-muted);font-variant-numeric:tabular-nums}
 .pc-design-index .pc-cat-table{border-top:2px solid var(--pc-ink)}
-.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{display:grid;grid-template-columns:3.5rem minmax(0,1fr) minmax(0,1.4fr) 5rem;column-gap:1.25rem;align-items:start}
-.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:3.5rem minmax(0,1fr) minmax(0,1.4fr)}
+.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 5rem;column-gap:1.25rem;align-items:start}
+.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
 .pc-design-index .pc-cat-cols{font-family:var(--pc-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--pc-cat-muted);padding:.55rem .75rem;border-bottom:1px solid var(--pc-ink)}
 .pc-design-index .pc-cat-list{list-style:none;margin:0;padding:0}
 .pc-design-index .pc-cat-row{padding:.95rem .75rem;border-bottom:1px solid var(--pc-rule);color:inherit;text-decoration:none}
 .pc-design-index .pc-cat-row:hover,.pc-design-index .pc-cat-row:focus-visible{background:color-mix(in srgb,var(--pc-primary) 6%,var(--pc-paper))}
-.pc-design-index .pc-cat-num,.pc-design-index .pc-cat-year{font-family:var(--pc-mono);font-size:.9rem;font-variant-numeric:tabular-nums;padding-top:.3rem}
-.pc-design-index .pc-cat-num{color:var(--pc-primary);font-weight:700}
+.pc-design-index .pc-cat-year{font-family:var(--pc-mono);font-size:.9rem;font-variant-numeric:tabular-nums;padding-top:.3rem}
 .pc-design-index .pc-cat-year{color:var(--pc-cat-muted);text-align:right}
 .pc-design-index .pc-cat-cols .pc-cat-col-year{text-align:right}
 .pc-design-index .pc-cat-title{font-size:1.3rem;font-weight:700;letter-spacing:-.015em;line-height:1.15;margin-bottom:0;overflow-wrap:anywhere}
@@ -337,11 +334,11 @@ export const INDEX_CSS = `
 .pc-design-index .pc-nav-item{display:block}
 .pc-design-index .pc-nav-link{border-left:0;border-top:1px solid var(--pc-rule);padding:.7rem 0}
 .pc-design-index .pc-cat-head{padding-top:2rem}
-.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{grid-template-columns:2.5rem minmax(0,1fr) auto;column-gap:.9rem}
-.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:2.5rem minmax(0,1fr)}
+.pc-design-index .pc-cat-cols,.pc-design-index .pc-cat-row{grid-template-columns:minmax(0,1fr) auto;column-gap:.9rem}
+.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-cols,.pc-design-index .pc-cat-table.pc-cat-no-year .pc-cat-row{grid-template-columns:minmax(0,1fr)}
 .pc-design-index .pc-cat-cols .pc-cat-col-desc{display:none}
-.pc-design-index .pc-cat-text{grid-column:2/-1;margin-top:.35rem}
-.pc-design-index .pc-cat-year{grid-column:3;grid-row:1}
+.pc-design-index .pc-cat-text{grid-column:1/-1;margin-top:.35rem}
+.pc-design-index .pc-cat-year{grid-column:2;grid-row:1}
 .pc-design-index .pc-cat-spec-row{grid-template-columns:7rem 1fr}
 }
 @media print{.pc-design-index .pc-cat-head{padding-top:0}.pc-design-index .pc-cat-rail{position:static}}
