@@ -957,6 +957,33 @@ try {
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after switching designs');
   step('design switching: Editorial own look, Done commits, Cancel discards, switch back restores stash');
 
+  // Gallery: preview shows the offset listing and its own colors before
+  // committing; Done commits; switching back restores Classic's stash.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-gallery').click();
+  await frame.locator('.pc-gal-item').first().waitFor();
+  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-gallery'), 'preview shows Gallery before committing');
+  assert((await savedDesign()).active === 'classic', 'previewing Gallery does not commit it');
+  look = await previewStyle();
+  assert(look.primary === '#b3401e', `Gallery shows its own colors, not Classic's custom primary (${look.primary})`);
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await frame.locator('.pc-gal-item').first().waitFor();
+  assert((await savedDesign()).active === 'gallery', 'Done commits Gallery');
+  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-tab-design').click();
+  await page.getByTestId('design-classic').click();
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Gallery');
+  step('design switching: Gallery offset listing preview, Done commits, switch back restores stash');
+
 
   // Inspector: selecting a text block replaces the left panel; size and
   // color apply live and persist in Classic's stash; Editorial does not
@@ -1842,7 +1869,7 @@ try {
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
     const doc = f?.contentDocument;
-    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
   });
   assert(await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
@@ -1856,7 +1883,7 @@ try {
   await page.waitForFunction(() => {
     const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
     const doc = f?.contentDocument;
-    return !!doc && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
+    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
   });
   step('New site removes the old case studies from the work list, even after reload');
 

@@ -177,6 +177,84 @@ export const EDITORIAL_CSS = `
 @media print{.pc-design-editorial .pc-ed-head{padding-top:0}}
 `;
 
+
+/** Gallery preset: the portfolio as an exhibition. Pictures carry it, text
+ *  gets out of the way. Warm-white field, near-black ink, minimal corner
+ *  nav with no bar, one huge uppercase statement, alternating offset
+ *  exhibits at varied widths, full-bleed image breaks on case studies,
+ *  captions small and quiet. Layered over the Classic base; every rule is
+ *  scoped to the design class on <body>, so Classic and Editorial output
+ *  are byte-identical with or without it. Deliberate breaks, earned by the
+ *  premise: oversized display type (capped at 6rem, tracking no tighter
+ *  than -0.03em) and offset/bleed composition. Offset is CSS only and
+ *  derives away on phones; reading order never changes. No kickers, no
+ *  gradient text, no glass, no icon-card grid. */
+export const GALLERY_CSS = `
+.pc-design-gallery{overflow-x:clip;--pc-rule:color-mix(in srgb,var(--pc-ink) 18%,transparent);--pc-gal-muted:color-mix(in srgb,var(--pc-ink) 72%,var(--pc-paper));padding-top:0;line-height:1.6}
+.pc-design-gallery .header{position:static;background:var(--pc-paper)}
+.pc-design-gallery .pc-navbar{padding:1.25rem 0}
+.pc-design-gallery .pc-navbar-inner{flex-wrap:nowrap}
+.pc-design-gallery .pc-brand{flex:1 1 auto;min-width:0}
+.pc-design-gallery .pc-brand-studio{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-design-gallery .pc-brand{color:var(--pc-ink);font-size:.95rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.pc-design-gallery .pc-brand:hover,.pc-design-gallery .pc-brand:focus{color:var(--pc-primary)}
+.pc-design-gallery .pc-brand-studio{opacity:.55}
+.pc-design-gallery .pc-nav-link{color:var(--pc-gal-muted);font-size:.85rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.pc-design-gallery .pc-nav-link:hover,.pc-design-gallery .pc-nav-link:focus{color:var(--pc-primary)}
+.pc-design-gallery .pc-nav-link.active{color:var(--pc-ink);text-decoration:underline;text-underline-offset:.35em}
+.pc-design-gallery .pc-nav-toggler{color:var(--pc-ink);border-color:var(--pc-rule);border-radius:0}
+.pc-design-gallery .pc-nav-toggler-icon{filter:invert(1)}
+.pc-design-gallery .pc-dropdown-menu{background:var(--pc-paper);border:1px solid var(--pc-rule);border-radius:0;box-shadow:none}
+.pc-design-gallery .pc-dropdown-item{color:var(--pc-ink)}
+.pc-design-gallery .pc-dropdown-item:hover,.pc-design-gallery .pc-dropdown-item:focus{background:color-mix(in srgb,var(--pc-ink) 6%,var(--pc-paper));color:var(--pc-primary)}
+.pc-design-gallery .pc-dropdown-item.active{background:transparent;color:var(--pc-primary)}
+.pc-design-gallery .pc-gal-head{padding-top:4rem;padding-bottom:2rem}
+.pc-design-gallery .pc-headline{text-transform:uppercase;font-weight:800;letter-spacing:-.03em;line-height:.98;max-width:14ch;margin-bottom:2rem}
+.pc-design-gallery .pc-display-home{font-size:clamp(2.8rem,1.8rem + 6vw,6rem)}
+.pc-design-gallery .pc-display-page{font-size:clamp(2.2rem,1.6rem + 3.5vw,4rem)}
+.pc-design-gallery .pc-gal-meta{max-width:36rem;margin-left:auto}
+.pc-design-gallery .pc-subtitle{font-size:1.05rem;font-weight:600;color:var(--pc-gal-muted);margin-bottom:.75rem}
+.pc-design-gallery .pc-lede{font-size:1.25rem;line-height:1.55}
+.pc-design-gallery .pc-content{max-width:1100px}
+.pc-design-gallery .pc-row{row-gap:2rem}
+.pc-design-gallery .pc-text h2,.pc-design-gallery .pc-section h2{font-size:2rem;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin-top:1rem;margin-bottom:1rem}
+.pc-design-gallery .pc-h5{font-size:1.25rem;font-weight:700;letter-spacing:-.01em}
+.pc-design-gallery .pc-h6{font-size:.85rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.pc-design-gallery .pc-body{max-width:62ch}
+.pc-design-gallery .pc-caption{font-size:.85rem;opacity:1;color:var(--pc-gal-muted)}
+.pc-design-gallery .pc-img,.pc-design-gallery .pc-crop,.pc-design-gallery .pc-placeholder{border-radius:0}
+.pc-design-gallery .pc-placeholder{background:transparent;border:1px dashed var(--pc-rule);color:var(--pc-gal-muted)}
+.pc-design-gallery .pc-section{margin:4.5rem auto}
+.pc-design-gallery .pc-gal-work h2{margin-bottom:2.5rem}
+.pc-design-gallery .pc-gal-list{display:grid;grid-template-columns:repeat(12,1fr);column-gap:1.5rem;row-gap:4rem}
+.pc-design-gallery .pc-gal-item{grid-column:1/-1;display:block;color:inherit;text-decoration:none;min-width:0}
+@media (min-width:768px){
+.pc-design-gallery .pc-gal-item:nth-child(3n+1){grid-column:1/span 8}
+.pc-design-gallery .pc-gal-item:nth-child(3n+2){grid-column:6/span 7}
+.pc-design-gallery .pc-gal-item:nth-child(3n){grid-column:3/span 9}
+}
+.pc-design-gallery .pc-gal-media{display:block;padding:clamp(1rem,3vw,2.5rem);background:color-mix(in srgb,var(--pc-primary) 12%,var(--pc-paper))}
+.pc-design-gallery .pc-gal-img{display:block;width:100%;aspect-ratio:16/10}
+.pc-design-gallery .pc-gal-ph{display:flex;align-items:center;justify-content:center;aspect-ratio:16/10;color:var(--pc-gal-muted);font-weight:600;padding:1rem;text-align:center}
+.pc-design-gallery .pc-gal-main{display:block;padding-top:1.25rem}
+.pc-design-gallery .pc-gal-title{font-size:clamp(1.6rem,1.3rem + 1.4vw,2.4rem);font-weight:800;letter-spacing:-.02em;line-height:1.08;margin-bottom:.5rem}
+.pc-design-gallery .pc-gal-item:hover .pc-gal-title,.pc-design-gallery .pc-gal-item:focus-visible .pc-gal-title{color:var(--pc-primary)}
+.pc-design-gallery .pc-gal-text{color:var(--pc-gal-muted);margin-bottom:0;max-width:56ch}
+@media (min-width:768px){
+.pc-design-gallery .pc-gal-break{width:100vw;margin-left:calc(50% - 50vw);position:relative}
+.pc-design-gallery .pc-gal-break .pc-figure{margin:0}
+.pc-design-gallery .pc-gal-break .pc-img,.pc-design-gallery .pc-gal-break .pc-crop,.pc-design-gallery .pc-gal-break .pc-placeholder{width:100%}
+.pc-design-gallery .pc-gal-break .pc-caption{padding-left:max(1.5rem,calc((100vw - 1100px)/2));padding-right:max(1.5rem,calc((100vw - 1100px)/2))}
+}
+.pc-design-gallery .pc-btn{border-radius:0}
+.pc-design-gallery .pc-pager{max-width:1100px;border-top:1px solid var(--pc-rule);padding-top:1.5rem}
+.pc-design-gallery .pc-pager .pc-btn{border-color:transparent;color:var(--pc-ink);font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:.85rem;padding-left:0;padding-right:0}
+.pc-design-gallery .pc-pager .pc-btn:hover{background:transparent;color:var(--pc-primary)}
+.pc-design-gallery .site-footer{background:var(--pc-paper);color:var(--pc-gal-muted);border-top:1px solid var(--pc-rule)}
+@media (max-width:767px){.pc-design-gallery .pc-gal-head{padding-top:2.5rem}.pc-design-gallery .pc-gal-meta{margin-left:0}.pc-design-gallery .pc-gal-list{row-gap:3rem}}
+@media print{.pc-design-gallery .pc-gal-head{padding-top:0}}
+`;
+
 /** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
 [data-pc-field]{cursor:text;border-radius:3px}

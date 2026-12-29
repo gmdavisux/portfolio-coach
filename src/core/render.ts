@@ -13,7 +13,7 @@ import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
-import type { ImageSlot, ImageStore, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
+import type { ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 /** Nav behavior for generated sites: mobile collapse plus the Work dropdown.
  *  Small vanilla script, no framework. Without it the Work link still jumps
@@ -73,7 +73,10 @@ function outlineClass(slot: ImageSlot | undefined): string {
   return slot?.outline === false ? '' : ' pc-img-outline';
 }
 
-function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls = '', focusable = false): string {
+function figure(
+  ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls = '', focusable = false,
+  defaultTreatment: ImageTreatment = ctx.design.preset.imageTreatment,
+): string {
   const slot = p.images[index];
   const ov = overrideOf(ctx, `image:${slot.id}`);
   const src = imgSrc(ctx, p.slug, slot, prefix);
@@ -96,10 +99,10 @@ function figure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string, cls
     const img = c
       ? `<span class="pc-crop${line}" style="aspect-ratio:${(c.w * c.ratio / c.h).toFixed(4)}${imgStyle ? `;${imgStyle}` : ''}"><img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" style="width:${(100 / c.w).toFixed(2)}%;left:${(-100 * c.x / c.w).toFixed(2)}%;top:${(-100 * c.y / c.h).toFixed(2)}%"></span>`
       : `<img src="${esc(src)}" alt="${esc(slot.alt)}" loading="lazy" class="pc-img${line}"${styleAttr(imgStyle)}>`;
-    return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov))}${edit}>${img}${cropBtn}${caption}</figure>`;
+    return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov, defaultTreatment))}${edit}>${img}${cropBtn}${caption}</figure>`;
   }
   if (slot.optional && !ctx.opts.editable) return '';
-  return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov))}${edit}><div class="pc-placeholder${line}"${styleAttr(imageOverrideStyle(ov))} role="img" aria-label="${esc(slot.alt)}">` +
+  return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov, defaultTreatment))}${edit}><div class="pc-placeholder${line}"${styleAttr(imageOverrideStyle(ov))} role="img" aria-label="${esc(slot.alt)}">` +
     `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
 }
 
@@ -301,7 +304,12 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
       </div>`;
   }
   const iov = overrideOf(ctx, `image:${p.images[b.imageIndex].id}`);
-  return `      <div class="${cls}${bleedClass(iov)}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix)}</div>`;
+  // Gallery case studies: a full-width image breaks edge to edge between
+  // text bursts. The break is plain by default (the image itself bleeds);
+  // an explicit framed/field override still wins. Narrower images keep the
+  // design's field-backed default and their place in the row.
+  const galBreak = ctx.design.slots.caseStudy === 'bleed-breaks' && p.pageType === 'caseStudy' && b.width >= 12;
+  return `      <div class="${cls}${bleedClass(iov)}${galBreak ? ' pc-gal-break' : ''}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix, '', false, galBreak ? 'plain' : ctx.design.preset.imageTreatment)}</div>`;
 }
 
 /** Preview only: a hover target between rows that adds a block here. Never exported.
@@ -407,6 +415,15 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
             ${headlineHtml}
             ${sub}
             ${ledeHtml}`;
+  if (ctx.design.slots.intro === 'exhibition') {
+    return `    <div class="pc-container pc-gal-head">
+            ${headlineHtml}
+            <div class="pc-gal-meta">
+            ${sub}
+            ${ledeHtml}
+            </div>
+    </div>`;
+  }
   if (ctx.design.slots.intro === 'statement') {
     return `    <div class="pc-container pc-content pc-ed-head">
             ${headlineHtml}
@@ -504,8 +521,35 @@ function workIndex(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
+/** Gallery listing: alternating offset exhibits at varied widths, never a
+ *  uniform grid. Visual offset is CSS only; DOM and reading order stay the
+ *  curated order, and the offset derives away on phones. The image sits
+ *  field-backed, the template's answer to gray enterprise screenshots. */
+function workGallery(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const items = work.map((p) => {
+    const hero = p.images[cardImageIndex(p)];
+    const photo = cardPhoto(ctx, p, prefix);
+    const line = outlineClass(hero);
+    const media = photo
+      ? `<img src="${esc(photo.src)}" class="pc-gal-img${line}" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
+      : `<span class="pc-gal-ph${line}" aria-hidden="true">${esc(p.navLabel)}</span>`;
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    return `<a class="pc-gal-item${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}><span class="pc-gal-media">${media}</span><span class="pc-gal-main">${releaseWrap(ctx, `<h3 class="pc-gal-title"${styleAttr(textOverrideStyle(ov, 1.6))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-gal-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span></a>`;
+  }).join('\n        ');
+  return `    <section class="pc-container pc-section pc-gal-work" id="work">
+      ${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}
+      <div class="pc-gal-list">
+        ${items}
+      </div>
+    </section>`;
+}
+
 function workListing(ctx: Ctx, prefix: string): string {
-  return ctx.design.slots.listing === 'index' ? workIndex(ctx, prefix) : workCards(ctx, prefix);
+  if (ctx.design.slots.listing === 'index') return workIndex(ctx, prefix);
+  if (ctx.design.slots.listing === 'offset') return workGallery(ctx, prefix);
+  return workCards(ctx, prefix);
 }
 
 function contactDetails(draft: PageDraft | undefined): string {
@@ -547,7 +591,9 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
-  const head = ctx.design.slots.intro === 'statement'
+  const head = ctx.design.slots.intro === 'exhibition'
+    ? `    <div class="pc-container pc-gal-head">${siteReleaseWrap(ctx, `<h1 class="pc-display-home pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
+    : ctx.design.slots.intro === 'statement'
     ? `    <div class="pc-container pc-content pc-ed-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>`;
   const main = `${head}\n${workListing(ctx, '')}\n`;

@@ -7,7 +7,7 @@
 import { DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
 import { sanitizeElements } from './inspector.ts';
 import {
-  PRESET_IDS, type DesignStash, type DesignTokens, type PresetId, type SiteProject,
+  PRESET_IDS, type DesignStash, type DesignTokens, type ImageTreatment, type PresetId, type SiteProject,
   type SiteStyle, type SlotChoices,
 } from './types.ts';
 
@@ -18,6 +18,8 @@ export interface Preset {
   /** The preset's own fonts and colors, before its stash tokens. */
   style: SiteStyle;
   slots: SlotChoices;
+  /** Image treatment the design applies when an element has no override. */
+  imageTreatment: ImageTreatment;
 }
 
 export const PRESETS: readonly Preset[] = [
@@ -27,6 +29,7 @@ export const PRESETS: readonly Preset[] = [
     version: 1,
     style: { ...DEFAULT_SITE_STYLE },
     slots: { nav: 'top-bar', intro: 'band', listing: 'cards', caseStudy: 'reading-column' },
+    imageTreatment: 'plain',
   },
   {
     id: 'editorial',
@@ -45,6 +48,29 @@ export const PRESETS: readonly Preset[] = [
       radius: 'square',
     },
     slots: { nav: 'quiet-ruled', intro: 'statement', listing: 'index', caseStudy: 'reading-column' },
+    imageTreatment: 'plain',
+  },
+  {
+    id: 'gallery',
+    label: 'Gallery',
+    version: 1,
+    // Exhibition: warm-white field, near-black ink, one burnt-orange signal
+    // used sparingly, square corners. System sans for display and body: the
+    // grotesque voice comes from size, weight, uppercase, and tight
+    // tracking, and the published site stays self-contained with no CDN.
+    // Images sit field-backed by default, so gray enterprise screenshots
+    // read as exhibits on a mat instead of raw UI at large sizes.
+    style: {
+      primary: '#b3401e',
+      background: '#f7f6f2',
+      text: '#161513',
+      header: '#f7f6f2',
+      headingFont: 'system',
+      bodyFont: 'system',
+      radius: 'square',
+    },
+    slots: { nav: 'minimal-corner', intro: 'exhibition', listing: 'offset', caseStudy: 'bleed-breaks' },
+    imageTreatment: 'field',
   },
 ];
 
@@ -94,7 +120,7 @@ function resolveStash(id: PresetId, input: unknown): DesignStash | null {
       ? Math.floor(input.presetVersion) : preset.version,
     tokens,
     slots: { ...preset.slots },
-    elements: sanitizeElements(input.elements),
+    elements: sanitizeElements(input.elements, preset.imageTreatment),
   };
 }
 

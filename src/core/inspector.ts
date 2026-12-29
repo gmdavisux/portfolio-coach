@@ -7,7 +7,7 @@
 // them as inline styles without trusting stored data.
 import { canonicalHex, contrastRatio } from './style.ts';
 import { ensureDesignState, resolvedDesign } from './design.ts';
-import type { ElementOverride, ElementOverrideKey, SiteProject } from './types.ts';
+import type { ElementOverride, ElementOverrideKey, ImageTreatment, SiteProject } from './types.ts';
 
 /** Sane ranges. Tracking keeps the Impeccable floor of -0.04em. */
 export const OVERRIDE_RANGES: Partial<Record<ElementOverrideKey, [number, number]>> = {
@@ -36,7 +36,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Clean one stored override. Unknown keys and invalid values drop out;
  *  numbers clamp to their sane range. Empty result means no override. */
-export function sanitizeOverride(input: unknown): ElementOverride {
+export function sanitizeOverride(input: unknown, defaultTreatment: ImageTreatment = 'plain'): ElementOverride {
   if (!isRecord(input)) return {};
   const out: ElementOverride = {};
   for (const key of NUMERIC) {
@@ -54,16 +54,19 @@ export function sanitizeOverride(input: unknown): ElementOverride {
   if ((TREATMENTS as readonly unknown[]).includes(input.treatment)) out.treatment = input.treatment as ElementOverride['treatment'];
   if (input.bleed === true) out.bleed = true;
   if (typeof input.captionItalic === 'boolean') out.captionItalic = input.captionItalic;
-  // A plain treatment with no other image fiddle is the design default.
-  if (out.treatment === 'plain') delete out.treatment;
+  // A treatment equal to the design's default is not a fiddle. In Gallery
+  // (field-backed by default) an explicit plain is a real override and stays.
+  if (out.treatment === defaultTreatment) delete out.treatment;
   return out;
 }
 
-export const sanitizeElements = (input: unknown): Record<string, ElementOverride> => {
+export const sanitizeElements = (
+  input: unknown, defaultTreatment: ImageTreatment = 'plain',
+): Record<string, ElementOverride> => {
   if (!isRecord(input)) return {};
   const out: Record<string, ElementOverride> = {};
   for (const [id, v] of Object.entries(input)) {
-    const clean = sanitizeOverride(v);
+    const clean = sanitizeOverride(v, defaultTreatment);
     if (Object.keys(clean).length) out[id] = clean;
   }
   return out;
@@ -87,7 +90,7 @@ export function setElementOverride(
     if (value === undefined || value === null || value === '') delete next[key];
     else next[key] = value;
   }
-  const clean = sanitizeOverride(next);
+  const clean = sanitizeOverride(next, resolvedDesign(project).preset.imageTreatment);
   if (Object.keys(clean).length) stash.elements[id] = clean;
   else delete stash.elements[id];
   return clean;
@@ -166,16 +169,18 @@ export function imageOverrideStyle(o: ElementOverride): string {
   return parts.join(';');
 }
 
-/** Treatment fiddles for the figure: framed and field-backed sit the
- *  image on a mat. Plain is the design default and emits nothing. */
-export function figureOverrideStyle(o: ElementOverride): string {
-  if (o.treatment === 'framed') {
+/** Treatment for the figure: framed and field-backed sit the image on a
+ *  mat. The design names the default (Gallery: field-backed); an override
+ *  that differs wins, including an explicit plain over a field default. */
+export function figureOverrideStyle(o: ElementOverride, defaultTreatment: ImageTreatment = 'plain'): string {
+  const treatment = o.treatment ?? defaultTreatment;
+  if (treatment === 'framed') {
     return 'padding:.75rem;background:#fff;border:1px solid var(--pc-border)';
   }
-  if (o.treatment === 'field') {
+  if (treatment === 'field') {
     return 'padding:1.5rem;background:color-mix(in srgb,var(--pc-primary) 14%,var(--pc-paper))';
   }
-  return '';
+  return defaultTreatment === 'plain' ? '' : 'padding:0;background:transparent;border:none';
 }
 
 export function captionOverrideStyle(o: ElementOverride): string {

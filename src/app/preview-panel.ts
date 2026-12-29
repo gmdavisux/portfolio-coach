@@ -3,7 +3,7 @@
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
 import { icon } from '../core/icons.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel } from '../core/types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel, type ImageTreatment } from '../core/types.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
 export type Target = { kind: 'image' | 'text'; index: number } | { kind: 'card'; slug: string } | { kind: 'head'; field: 'headline' | 'subtitle' | 'lede' };
@@ -34,7 +34,7 @@ export interface PanelModel {
     kind: 'text' | 'image' | 'card' | 'head';
     override: ElementOverride;
     /** Design values shown as placeholders / starting points. */
-    defaults: { fontSize: number; color: string; background: string; radius: number; captionSize: number; captionItalic: boolean };
+    defaults: { fontSize: number; color: string; background: string; radius: number; captionSize: number; captionItalic: boolean; treatment: ImageTreatment };
     contrastWarning: string | null;
     designLabel: string;
   };
@@ -245,7 +245,7 @@ export function createPanel(actions: PanelActions) {
         + colorRow(o, 'borderColor', 'Border color', '#dee2e6')
         + `<fieldset class="pcp-field${o.treatment ? ' insp-fiddled' : ''}" data-insp-row="treatment"><legend class="pcp-label">Treatment<span class="insp-dot" title="Changed from the design" aria-label="changed"></span></legend>
             <div class="pcp-choices">${(['plain', 'framed', 'field'] as const).map((v) =>
-              `<label class="check"><input type="radio" name="insp-treatment" value="${v}" data-insp-key="treatment" data-testid="insp-treatment-${v}"${(o.treatment ?? 'plain') === v ? ' checked' : ''}> ${v === 'field' ? 'Field-backed' : v[0].toUpperCase() + v.slice(1)}</label>`).join('')}
+              `<label class="check"><input type="radio" name="insp-treatment" value="${v}" data-insp-key="treatment" data-testid="insp-treatment-${v}"${(o.treatment ?? d.treatment) === v ? ' checked' : ''}> ${v === 'field' ? 'Field-backed' : v[0].toUpperCase() + v.slice(1)}</label>`).join('')}
             <button type="button" class="ghost small insp-reset" data-insp-reset="treatment" data-testid="insp-reset-treatment" aria-label="Reset treatment to the design value" title="Reset to the design value"${o.treatment ? '' : ' disabled'}>Reset</button></div></fieldset>`
         + group('Caption', numRow(o, { key: 'captionSize', label: 'Caption size', unit: 'px', step: 1, def: d.captionSize })
           + checkRow(o, 'captionItalic', 'Caption italic', d.captionItalic)

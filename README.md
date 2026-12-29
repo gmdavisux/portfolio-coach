@@ -38,8 +38,8 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    tracked and protected: when the AI revises, your words stay yours, and
    where the AI disagreed you choose. Changed your mind about an edit?
    Un-edit restores the AI's original wording.
-5. **Style the site.** **Site style** has two tabs: **Design** (Classic or
-   Editorial, previewed live on your own pages; **Done** commits) and
+5. **Style the site.** **Site style** has two tabs: **Design** (Classic,
+   Editorial, or Gallery, previewed live on your own pages; **Done** commits) and
    **Fonts & colors**. It sets colors,
    fonts, and corners for the whole site, with a contrast check that warns
    when text would be hard to read. Each design keeps its own fonts, colors,

@@ -84,7 +84,9 @@ border is used in the preview, the downloaded zip, and GitHub publish.
 
 **Site style.** **Site style**, in the bar above the preview, slides in from the right, with two
 tabs: **Design** and **Fonts & colors**. **Design** switches between Classic (dark band, card
-grid; the original look) and Editorial (serif, hairline rules, numbered index of work, no band).
+grid; the original look), Editorial (serif, hairline rules, numbered index of work, no band),
+and Gallery (exhibition: huge statement, minimal corner nav, alternating offset work at
+varied widths, images field-backed by default, full-bleed image breaks on case studies).
 Picking a design previews it live on the current page and changes nothing until **Done**;
 Cancel, Escape, the ×, or a click outside backs out of everything since the drawer opened.
 A design first shows as it was designed, with its own fonts and colors; make it yours afterward
@@ -106,7 +108,9 @@ click outside restores the panel as it was. Style controls sit above the block's
 Options. Text gets size, tracking, leading, alignment, color, space before/after, padding,
 background, corner radius, and full-width bleed background (wide screens only; it derives
 away on phones). Images get radius, border, treatment (plain, framed, field-backed), and
-caption size/italic/alignment. Home cards and Editorial index rows share one override per
+caption size/italic/alignment; the treatment control starts at the design's default
+(Gallery: field-backed, so an explicit Plain is a real override there). Home cards,
+Editorial index rows, and Gallery exhibits share one override per
 case study. Edits apply live and save at once, like hand edits; there is no Done. A dot
 marks each changed value, with a per-property **Reset** and a per-element **Reset all**.
 Overrides are absolute values stored in the active design's stash
@@ -229,7 +233,7 @@ src/core/            pure, unit-tested logic (no DOM)
   remove.ts          removing an image or text block, and keeping it removed through a revise
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
   design.ts          presets as data, per-design stash, switching
-  site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial, no framework)
+  site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial + Gallery, no framework)
   style.ts           Site style presets, contrast check, and the generated stylesheet
   inspector.ts       Per-element style overrides: sanitize, stash, reset, inline styles
   zip.ts             dependency-free zip writer

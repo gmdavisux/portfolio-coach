@@ -2002,6 +2002,7 @@ function inspectorModel(t: Target): PanelModel['inspector'] {
       radius: style.radius === 'square' ? 0 : style.radius === 'round' ? 16 : 6,
       captionSize: 14,
       captionItalic: design.preset.id === 'editorial',
+      treatment: design.preset.imageTreatment,
     },
     contrastWarning: overrideContrastWarning(override.color, background, override.fontSize),
     designLabel: design.preset.label,

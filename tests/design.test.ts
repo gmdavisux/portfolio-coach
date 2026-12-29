@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyDesignChoice, recordStyleEdit, resolvedDesign } from '../src/core/design.ts';
+import { setElementOverride } from '../src/core/inspector.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { buildSite, renderPage, MANIFEST_PATH } from '../src/core/render.ts';
 import { DEFAULT_SITE_STYLE, siteCss } from '../src/core/style.ts';
@@ -140,6 +141,88 @@ describe('design data and switching', () => {
     const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
     expect(manifest.design).toEqual({ presetId: 'editorial', presetVersion: 1 });
     expect(manifest.project.activeDesignId).toBe('editorial');
+  });
+
+
+  it('Gallery renders exhibition intro and offset listing, Classic and Editorial unchanged', () => {
+    const p = migrateProject(filledExample());
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    const classicBefore = renderPage(p, home, {}, { inlineCss: true });
+    applyDesignChoice(p, { id: 'editorial' });
+    const editorialBefore = renderPage(p, home, {}, { inlineCss: true });
+    applyDesignChoice(p, { id: 'gallery' });
+    const gal = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(gal).toContain('body class="pc-design-gallery"');
+    expect(gal).toContain('pc-gal-head');
+    expect(gal).not.toContain('pc-container-fluid pc-hero');
+    expect(gal).toContain('pc-gal-list');
+    expect(gal).toContain('pc-gal-item');
+    expect(gal).not.toContain('<div class="pc-cards">');
+    expect(gal).not.toContain('pc-index-row');
+    // Editing hooks survive: card fields, insert zones, block controls.
+    expect(gal).toContain('data-pc-card=');
+    expect(gal).toContain('data-pc-field="card-title"');
+    expect(gal).toContain('data-pc-field="card-text"');
+    expect(gal).toContain('data-pc-insert=');
+    expect(gal).toContain('data-pc-open');
+    const css = siteCss(resolvedDesign(p).style, 'gallery');
+    expect(css).toContain('.pc-design-gallery .pc-gal-item:nth-child(3n+2)');
+    expect(css).toContain('--pc-paper:#f7f6f2');
+    expect(css).not.toContain('fonts.googleapis.com');
+    // Switching away renders Classic and Editorial exactly as before Gallery existed in the stash.
+    applyDesignChoice(p, { id: 'classic' });
+    expect(renderPage(p, home, {}, { inlineCss: true })).toBe(classicBefore);
+    applyDesignChoice(p, { id: 'editorial' });
+    expect(renderPage(p, home, {}, { inlineCss: true })).toBe(editorialBefore);
+  });
+
+  it('Gallery images are field-backed by default; an explicit plain override wins', () => {
+    const p = migrateProject(filledExample());
+    const about = p.pages.find((d) => d.pageType === 'about')!.content!;
+    applyDesignChoice(p, { id: 'gallery' });
+    const field = renderPage(p, about, {}, { editable: true });
+    expect(field).toContain('background:color-mix(in srgb,var(--pc-primary) 14%,var(--pc-paper))');
+    // Choosing the design default again is not a fiddle.
+    setElementOverride(p, 'image:headshot', { treatment: 'field' });
+    expect(p.designs?.gallery?.elements['image:headshot']).toBeUndefined();
+    setElementOverride(p, 'image:headshot', { treatment: 'plain' });
+    expect(p.designs?.gallery?.elements['image:headshot']?.treatment).toBe('plain');
+    const plain = renderPage(p, about, {}, { editable: true });
+    expect(plain).toContain('padding:0;background:transparent;border:none');
+    // The plain fiddle belongs to Gallery; Classic never sees it.
+    applyDesignChoice(p, { id: 'classic' });
+    expect(renderPage(p, about, {}, { editable: true })).not.toContain('padding:0;background:transparent');
+    applyDesignChoice(p, { id: 'gallery' });
+    expect(p.designs?.gallery?.elements['image:headshot']?.treatment).toBe('plain');
+  });
+
+  it('Gallery case studies break full-width images edge to edge', () => {
+    const p = migrateProject(filledExample());
+    const cs = p.pages.find((d) => d.pageType === 'caseStudy')!.content!;
+    applyDesignChoice(p, { id: 'gallery' });
+    const html = renderPage(p, cs, {}, { inlineCss: true, editable: true });
+    expect(html).toContain('pc-gal-break');
+    expect(html).toContain('.pc-design-gallery .pc-gal-break{width:100vw');
+    // Editing hooks survive on the break block.
+    expect(html).toContain('data-pc-block="image"');
+    expect(html).toContain('data-pc-figure=');
+  });
+
+  it('Gallery stash round-trips and the manifest pins gallery v1', () => {
+    const p = migrateProject(filledExample());
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
+    applyDesignChoice(p, { id: 'gallery' });
+    expect(resolvedDesign(p).style.primary).toBe('#b3401e');
+    expect(resolvedDesign(p).preset.imageTreatment).toBe('field');
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#123456', radius: 'round' });
+    const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
+    expect(manifest.design).toEqual({ presetId: 'gallery', presetVersion: 1 });
+    expect(manifest.project.activeDesignId).toBe('gallery');
+    applyDesignChoice(p, { id: 'classic' });
+    expect(resolvedDesign(p).style.primary).toBe('#0b6e4f');
+    applyDesignChoice(p, { id: 'gallery' });
+    expect(resolvedDesign(p).style.primary).toBe('#123456');
+    expect(resolvedDesign(p).style.radius).toBe('round');
   });
 
   it('content and hand edits are untouched by switching', () => {
