@@ -348,6 +348,17 @@ export interface SiteStyle {
   radius: CornerRadius;
 }
 
+export const COLOR_MODES = ['light', 'dark'] as const;
+export type ColorMode = (typeof COLOR_MODES)[number];
+
+/** The four colors a design's Light/Dark palette sets. Nothing else moves. */
+export interface ColorPalette {
+  primary: string;
+  background: string;
+  text: string;
+  header: string;
+}
+
 export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index', 'idesign'] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
@@ -396,6 +407,9 @@ export interface DesignStash {
   presetId: PresetId;
   /** Pinned preset version this site was built with. */
   presetVersion: number;
+  /** Light or dark colors for this design. Absent on older saves; inferred
+   *  from the saved background so nothing changes visually on load. */
+  mode?: ColorMode;
   tokens: DesignTokens;
   slots: SlotChoices;
   /** Per-element overrides by stable block id (see inspector.ts). They

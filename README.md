@@ -54,7 +54,7 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    design you made them in, apply at once, and reset per property or all
    at once; the AI never touches them.
 
-   ![Site style panel: presets, colors, fonts, corners](docs/screenshots/site-style.png)
+   ![Site style panel: light/dark, colors, fonts, corners](docs/screenshots/site-style.png)
 
 6. **Publish.** **Publish Site** downloads the finished site as a zip, or
    publishes it straight to GitHub Pages. Tick **Export as editable** to

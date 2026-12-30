@@ -151,54 +151,6 @@ export const DEFAULT_SITE_STYLE: SiteStyle = {
  *  meant this look, so migration pins it rather than recoloring the site. */
 export const LEGACY_DEFAULT_SITE_STYLE: SiteStyle = { ...DEFAULT_SITE_STYLE, primary: '#e8590c', header: '#16181b' };
 
-export interface StylePreset {
-  id: 'classic' | 'light' | 'warm' | 'bold';
-  label: string;
-  style: SiteStyle;
-}
-
-export const STYLE_PRESETS: readonly StylePreset[] = [
-  { id: 'classic', label: 'Classic', style: { ...DEFAULT_SITE_STYLE } },
-  {
-    id: 'light',
-    label: 'Light',
-    style: {
-      primary: '#0b7285',
-      background: '#ffffff',
-      text: '#1a1d20',
-      header: '#e7ebee',
-      headingFont: 'source-sans',
-      bodyFont: 'source-sans',
-      radius: 'soft',
-    },
-  },
-  {
-    id: 'warm',
-    label: 'Warm',
-    style: {
-      primary: '#b45309',
-      background: '#fbf6ef',
-      text: '#3f2e22',
-      header: '#f0e2d0',
-      headingFont: 'source-serif',
-      bodyFont: 'source-serif',
-      radius: 'soft',
-    },
-  },
-  {
-    id: 'bold',
-    label: 'Bold',
-    style: {
-      primary: '#ffd43b',
-      background: '#121212',
-      text: '#f8f9fa',
-      header: '#121212',
-      headingFont: 'source-serif',
-      bodyFont: 'dm-sans',
-      radius: 'round',
-    },
-  },
-];
 
 export function isFontId(v: unknown): v is FontId {
   return typeof v === 'string' && (FONT_IDS as readonly string[]).includes(v);
@@ -253,7 +205,7 @@ export function resolveStyle(input?: unknown): SiteStyle {
 
 /**
  * Same look. The added-font library is not part of the look, so adding a font
- * without using it does not unlight the active preset.
+ * without using it does not count as a look change.
  */
 export function sameStyle(a: SiteStyle, b: SiteStyle): boolean {
   return sameHex(a.primary, b.primary)
@@ -269,10 +221,6 @@ export function isDefaultStyle(input?: unknown): boolean {
   return sameStyle(resolveStyle(input), DEFAULT_SITE_STYLE);
 }
 
-export function activePresetId(input?: unknown): StylePreset['id'] | null {
-  const s = resolveStyle(input);
-  return STYLE_PRESETS.find((p) => sameStyle(p.style, s))?.id ?? null;
-}
 
 export function fontStack(ref: FontRef, customFonts: readonly CustomFont[] = []): string {
   return fontChoice(ref, customFonts)?.stack ?? SYSTEM_STACK;
@@ -307,7 +255,7 @@ export function meetsAa(foreground: string, background: string): boolean {
 }
 
 /**
- * Color actually painted on the header band: the chosen text color when it already
+ * Letters actually painted on the brand field (Classic band, iDesign nav): the chosen text color when it already
  * meets AA, otherwise white or near-black, whichever is clearer.
  */
 export function headerInk(header: string, text: string): string {
@@ -315,29 +263,30 @@ export function headerInk(header: string, text: string): string {
   return contrastRatio(INK_LIGHT, header) >= contrastRatio(INK_DARK, header) ? INK_LIGHT : INK_DARK;
 }
 
-function inkIsDark(ink: string): boolean {
-  return contrastRatio(ink, '#ffffff') >= contrastRatio(ink, '#000000');
-}
-
 function formatRatio(ratio: number): string {
   return (Math.round(ratio * 10) / 10).toFixed(1);
 }
 
 /**
- * Plain warnings for the two pairs a person sets: text on the page background, and
- * the letters actually painted on the header band. A dark band gets light letters
+ * Plain warnings for the pairs a person sets: text on the page background, and
+ * the letters actually painted on the brand field. A dark band gets light letters
  * automatically, so it is not flagged for the dark text color it never shows.
  */
-export function styleContrastWarnings(input?: unknown): string[] {
+export function styleContrastWarnings(input?: unknown, presetId: PresetId = 'classic'): string[] {
   const s = resolveStyle(input);
   const warnings: string[] = [];
   const onPage = contrastRatio(s.text, s.background);
   if (onPage < AA_RATIO) {
     warnings.push(`Text is hard to read on the page background (${formatRatio(onPage)}:1). It needs at least 4.5:1.`);
   }
-  const onBand = contrastRatio(headerInk(s.header, s.text), s.header);
-  if (onBand < AA_RATIO) {
-    warnings.push(`Text is hard to read on the header band (${formatRatio(onBand)}:1). It needs at least 4.5:1.`);
+  // Classic and iDesign paint the brand color as a field with derived
+  // letters; the other designs paint it as ink, derived to AA, so only
+  // the field pair can strand the reader.
+  if (presetId === 'classic' || presetId === 'idesign') {
+    const onBand = contrastRatio(headerInk(s.header, s.text), s.header);
+    if (onBand < AA_RATIO) {
+      warnings.push(`Text is hard to read on the brand color (${formatRatio(onBand)}:1). It needs at least 4.5:1.`);
+    }
   }
   return warnings;
 }
@@ -386,36 +335,119 @@ function rgbChannels(hex: string): string {
 }
 
 /**
- * The whole primary family, derived from the one primary hex, plus the
- * header color as --pc-band. Benchdog's own CSS reads these: --pc-primary,
- * --pc-link for links, the --pc-btn-* variables for buttons, --pc-focus-ring
- * for focus rings, and the emphasis/subtle tints. Shade and tint weights
- * match the previous framework values (link hover 20%, button hover 15%,
- * button active 20%, emphasis 60% shade, subtle tints 80% and 60%), so
- * colors are unchanged. --pc-on-primary is the readable text color on a
- * primary background, for the preview chrome. Button text stays white
- * unless white is unreadable on a very light primary.
+ * Colors derived from the four palette colors, each adjusted until it
+ * meets WCAG AA (4.5:1) on the surface it actually sits on. The designed
+ * Light/Dark palettes already pass, so derivation leaves them alone; a
+ * hand-fiddled color that would strand muted text, links, or button
+ * letters below AA is pulled back toward readability instead. Body text
+ * itself is never adjusted: that pair is the person's, and the drawer
+ * warns instead of blocking.
  */
+export interface DerivedColors {
+  link: string;
+  linkHover: string;
+  btnInk: string;
+  btnHover: string;
+  btnActive: string;
+  muted: string;
+  surface: string;
+  /** Brand color as ink on the page (Editorial/Gallery/Index wordmark
+   *  and footer name), adjusted until AA on the background. Classic and
+   *  iDesign use the brand color as a field instead; see onBand. */
+  brand: string;
+  onBand: string;
+  onBandMuted: string;
+  border: string;
+  placeholderBg: string;
+  placeholderStripe: string;
+  tileDarkBg: string;
+  tileDarkInk: string;
+  tileDarkMuted: string;
+}
+
+/** Blend fg toward bg as far as `weight`, but no farther than AA allows. */
+function mutedToward(fg: string, bg: string, weight: number, alsoOn: string[] = []): string {
+  const surfaces = [bg, ...alsoOn];
+  let w = weight;
+  while (w > 0 && surfaces.some((surface) => contrastRatio(mixHex(fg, bg, w), surface) < AA_RATIO)) w -= 0.04;
+  return mixHex(fg, bg, Math.max(0, w));
+}
+
+/** Move a color toward black or white, whichever its background needs,
+ *  until it meets AA on that background. */
+function readableOn(color: string, bg: string, alsoOn: string[] = []): string {
+  const surfaces = [bg, ...alsoOn];
+  if (surfaces.every((surface) => meetsAa(color, surface))) return color;
+  const toward = luminance(bg) > 0.18 ? '#000000' : '#ffffff';
+  let w = 0.08;
+  while (w < 1 && !surfaces.every((surface) => meetsAa(mixHex(color, toward, w), surface))) w += 0.08;
+  return mixHex(color, toward, Math.min(1, w));
+}
+
+export function derivedColors(input?: unknown): DerivedColors {
+  const s = resolveStyle(input);
+  const darkPage = luminance(s.background) <= 0.18;
+  const surface = darkPage ? mixHex(s.background, '#ffffff', 0.07) : '#ffffff';
+  const placeholderStripe = mixHex(s.background, s.text, 0.09);
+  // Links and muted text also sit on the gray tile field, card surface,
+  // placeholder stripes, Gallery's field mat, and file-card tints, so
+  // they are held to AA on the worst of those, not just the page.
+  const tinted = [
+    surface,
+    mixHex(s.text, s.background, 0.955),
+    placeholderStripe,
+    mixHex(s.primary, s.background, 0.88),
+    mixHex(s.primary, s.background, 0.86),
+  ];
+  const link = readableOn(s.primary, s.background, tinted);
+  // Hover moves away from the background, so it can only gain contrast.
+  const linkHover = mixHex(link, darkPage ? '#ffffff' : '#000000', 0.18);
+  const btnInk = contrastRatio(INK_LIGHT, s.primary) >= contrastRatio(INK_DARK, s.primary)
+    ? INK_LIGHT : INK_DARK;
+  // Button hover/active move away from the button letters' opposite, so
+  // the letters keep or gain contrast in both modes.
+  const btnShift = btnInk === INK_LIGHT ? '#000000' : '#ffffff';
+  const onBand = headerInk(s.header, s.text);
+  return {
+    link,
+    linkHover,
+    btnInk,
+    btnHover: mixHex(s.primary, btnShift, 0.12),
+    btnActive: mixHex(s.primary, btnShift, 0.2),
+    muted: mutedToward(s.text, s.background, 0.34, tinted),
+    surface,
+    brand: readableOn(s.header, s.background),
+    onBand,
+    onBandMuted: mutedToward(onBand, s.header, 0.34),
+    border: mixHex(s.text, s.background, 0.82),
+    placeholderBg: mixHex(s.background, s.text, 0.04),
+    placeholderStripe,
+    // iDesign's third tile is the opposite field: black on a light page,
+    // light on a dark page, with its own ink and secondary.
+    tileDarkBg: darkPage ? '#f5f5f7' : '#000000',
+    tileDarkInk: darkPage ? '#1d1d1f' : '#f5f5f7',
+    tileDarkMuted: darkPage ? '#55565a' : '#a1a1a6',
+  };
+}
+
 function primaryCss(s: SiteStyle): string {
   const p = s.primary;
   const rgb = rgbChannels(p);
-  const linkHover = shadeHex(p, 0.2);
-  const btnHover = shadeHex(p, 0.15);
-  const btnHoverBorder = shadeHex(p, 0.2);
-  const btnActive = shadeHex(p, 0.2);
-  const btnActiveBorder = shadeHex(p, 0.25);
-  const ink = contrastRatio(INK_LIGHT, p) >= 2.5 ? INK_LIGHT : INK_DARK;
+  const d = derivedColors(s);
   return `:root{--pc-primary:${p};--pc-primary-rgb:${rgb};`
-    + `--pc-link:${p};--pc-link-hover:${linkHover};`
-    + `--pc-band:${s.header};`
+    + `--pc-link:${d.link};--pc-link-hover:${d.linkHover};`
+    + `--pc-band:${s.header};--pc-brand:${d.brand};--pc-on-band:${d.onBand};--pc-on-band-muted:${d.onBandMuted};`
+    + `--pc-muted:${d.muted};--pc-surface:${d.surface};--pc-border:${d.border};`
+    + `--pc-placeholder-bg:${d.placeholderBg};--pc-placeholder-stripe:${d.placeholderStripe};`
+    + `--pc-tile-dark-bg:${d.tileDarkBg};--pc-tile-dark-ink:${d.tileDarkInk};--pc-tile-dark-muted:${d.tileDarkMuted};`
     + `--pc-focus-ring:rgba(${rgb},.25);`
     + `--pc-primary-emphasis:${shadeHex(p, 0.6)};`
     + `--pc-primary-subtle:${tintHex(p, 0.8)};`
     + `--pc-primary-border-subtle:${tintHex(p, 0.6)};`
-    + `--pc-on-primary:${ink};--pc-paper:${s.background};--pc-ink:${s.text};`
-    + `--pc-btn-color:${ink};--pc-btn-bg:${p};--pc-btn-border:${p};`
-    + `--pc-btn-hover-bg:${btnHover};--pc-btn-hover-border:${btnHoverBorder};`
-    + `--pc-btn-active-bg:${btnActive};--pc-btn-active-border:${btnActiveBorder}}`;
+    + `--pc-on-primary:${d.btnInk};--pc-paper:${s.background};--pc-ink:${s.text};`
+    + `--pc-btn-color:${d.btnInk};--pc-btn-bg:${p};--pc-btn-border:${p};`
+    + `--pc-btn-hover-bg:${d.btnHover};--pc-btn-hover-border:${d.btnHover};`
+    + `--pc-btn-active-bg:${d.btnActive};--pc-btn-active-border:${d.btnActive}}`;
 }
 
 function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
@@ -427,22 +459,12 @@ function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
     css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
   }
   const extra: string[] = [];
-  // Muted text (subtitle, intro, small labels) is the text color blended
-  // toward the background, so it stays readable on dark styles too.
-  extra.push(`.pc-muted{color:${mixHex(s.text, s.background, 0.35)}}`);
-  const headerIsDefault = sameHex(s.header, DEFAULT_SITE_STYLE.header);
-  const textIsDefault = sameHex(s.text, '#222222');
-  if (presetId === 'classic' && (!headerIsDefault || !textIsDefault)) {
-    const ink = headerInk(s.header, s.text);
-    extra.push(`:root{--pc-on-header:${ink}}`);
-    extra.push('.pc-hero,.pc-hero h1,.pc-hero .pc-headline{color:var(--pc-on-header)!important}');
-    extra.push(`.pc-hero .pc-subtitle,.pc-hero .pc-lede{color:${mixHex(ink, s.header, 0.3)}!important}`);
-    extra.push('.pc-brand,.pc-nav-list .pc-nav-link{color:var(--pc-on-header)!important}');
-    extra.push('.site-footer{color:var(--pc-on-header)}');
-    if (inkIsDark(ink)) {
-      extra.push('.pc-nav-toggler{border-color:var(--pc-on-header)}');
-      extra.push('.pc-nav-toggler-icon{filter:invert(1)}');
-    }
+  // The nav toggler glyph ships white; on a light bar (Classic's band, or
+  // the other designs' paper) it inverts to dark. iDesign's bar is dark
+  // in both modes, so it never inverts.
+  const bar = presetId === 'classic' ? s.header : s.background;
+  if (presetId !== 'idesign' && luminance(bar) > 0.18) {
+    extra.push('.pc-nav-toggler-icon{filter:invert(1)}');
   }
   if (s.headingFont !== 'system' || s.headingFont !== s.bodyFont) {
     extra.push(`h1,h2,h3,.pc-brand,.pc-headline{font-family:${fontStack(s.headingFont, s.customFonts)}}`);
@@ -452,7 +474,6 @@ function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
     extra.push(`:root{--pc-radius:${r}}`);
     extra.push(`.pc-placeholder{border-radius:${r}}`);
   }
-  if (!meetsAa(s.text, '#ffffff')) extra.push('.pc-card{color:#222;background:#fff}');
   const imp = googleFontsImport(s);
   return `${imp ? `${imp}\n` : ''}${primaryCss(s)}${css}${extra.join('')}`;
 }

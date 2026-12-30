@@ -357,7 +357,7 @@ describe('design data and switching', () => {
     const css = siteCss(resolvedDesign(p).style, 'idesign');
     expect(css).toContain('.pc-design-idesign .pc-id-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}');
     expect(css).toContain('.pc-design-idesign .pc-id-tile:nth-child(3n+2)');
-    expect(css).toContain('.pc-design-idesign .pc-id-tile:nth-child(3n){background:#000');
+    expect(css).toContain('.pc-design-idesign .pc-id-tile:nth-child(3n){background:var(--pc-tile-dark-bg)');
     // Home-page text centers (the tile listing marks the home page);
     // other pages have no tile listing, so their body stays left-aligned.
     expect(css).toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-content{text-align:center}');

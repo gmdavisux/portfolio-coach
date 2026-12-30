@@ -4,19 +4,24 @@
 // brand fonts and colors are changed afterward, inside that design.
 // Content and structure live on the pages and travel everywhere; nothing
 // here touches them.
-import { DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
+import { DEFAULT_SITE_STYLE, contrastRatio, resolveStyle } from './style.ts';
 import { sanitizeElements } from './inspector.ts';
 import {
-  PRESET_IDS, type DesignStash, type DesignTokens, type ImageTreatment, type PresetId, type SiteProject,
-  type SiteStyle, type SlotChoices,
+  COLOR_MODES, PRESET_IDS, type ColorMode, type ColorPalette, type DesignStash, type DesignTokens,
+  type ImageTreatment, type PresetId, type SiteProject, type SiteStyle, type SlotChoices,
 } from './types.ts';
 
 export interface Preset {
   id: PresetId;
   label: string;
   version: number;
-  /** The preset's own fonts and colors, before its stash tokens. */
+  /** The preset's own fonts and light colors, before its stash tokens. */
   style: SiteStyle;
+  /** Light and dark colors. Switching mode changes these four and
+   *  nothing else: fonts, corners, and slots are the design's own.
+   *  Body text meets WCAG AAA in both; every other rendered pair
+   *  meets AA (asserted in tests/light-dark.test.ts). */
+  palettes: Record<ColorMode, ColorPalette>;
   slots: SlotChoices;
   /** Image treatment the design applies when an element has no override. */
   imageTreatment: ImageTreatment;
@@ -28,6 +33,10 @@ export const PRESETS: readonly Preset[] = [
     label: 'Classic',
     version: 1,
     style: { ...DEFAULT_SITE_STYLE },
+    palettes: {
+      light: { primary: '#0a58ca', background: '#ffffff', text: '#222222', header: '#001e57' },
+      dark: { primary: '#6ea8fe', background: '#10151d', text: '#f2f5f9', header: '#13233f' },
+    },
     slots: { nav: 'top-bar', intro: 'band', listing: 'cards', caseStudy: 'reading-column' },
     imageTreatment: 'plain',
   },
@@ -42,10 +51,14 @@ export const PRESETS: readonly Preset[] = [
       primary: '#9a3412',
       background: '#faf6ef',
       text: '#292524',
-      header: '#faf6ef',
+      header: '#7c2d12',
       headingFont: 'georgia',
       bodyFont: 'georgia',
       radius: 'square',
+    },
+    palettes: {
+      light: { primary: '#9a3412', background: '#faf6ef', text: '#292524', header: '#7c2d12' },
+      dark: { primary: '#f0a35e', background: '#1d1712', text: '#f3e9dc', header: '#e8a06a' },
     },
     slots: { nav: 'quiet-ruled', intro: 'statement', listing: 'index', caseStudy: 'reading-column' },
     imageTreatment: 'plain',
@@ -64,10 +77,14 @@ export const PRESETS: readonly Preset[] = [
       primary: '#b3401e',
       background: '#f7f6f2',
       text: '#161513',
-      header: '#f7f6f2',
+      header: '#a63a18',
       headingFont: 'system',
       bodyFont: 'system',
       radius: 'square',
+    },
+    palettes: {
+      light: { primary: '#b3401e', background: '#f7f6f2', text: '#161513', header: '#a63a18' },
+      dark: { primary: '#ff8a5c', background: '#141210', text: '#f5f1ea', header: '#ff8a5c' },
     },
     slots: { nav: 'minimal-corner', intro: 'exhibition', listing: 'offset', caseStudy: 'bleed-breaks' },
     imageTreatment: 'field',
@@ -85,10 +102,14 @@ export const PRESETS: readonly Preset[] = [
       primary: '#1d4ed8',
       background: '#f5f5f3',
       text: '#191919',
-      header: '#f5f5f3',
+      header: '#1d4ed8',
       headingFont: 'system',
       bodyFont: 'system',
       radius: 'square',
+    },
+    palettes: {
+      light: { primary: '#1d4ed8', background: '#f5f5f3', text: '#191919', header: '#1d4ed8' },
+      dark: { primary: '#7aa2ff', background: '#101114', text: '#f2f2f0', header: '#7aa2ff' },
     },
     slots: { nav: 'table-row', intro: 'spec-sheet', listing: 'table', caseStudy: 'spec-rail' },
     imageTreatment: 'plain',
@@ -103,16 +124,20 @@ export const PRESETS: readonly Preset[] = [
     // #0071e3 (text links shade it to #0066cc for AA on the gray field;
     // secondary text derives to about #6e6e73). System sans throughout,
     // so the published site stays self-contained with no CDN. The header
-    // token has no surface here, as in Editorial, Gallery, and Index:
-    // the nav field is the design's own frosted near-black.
+    // token is the frosted nav field, near-black in both modes, so the
+    // Site Style header field names the bar the user actually sees.
     style: {
       primary: '#0071e3',
       background: '#ffffff',
       text: '#1d1d1f',
-      header: '#ffffff',
+      header: '#161617',
       headingFont: 'system',
       bodyFont: 'system',
       radius: 'round',
+    },
+    palettes: {
+      light: { primary: '#0071e3', background: '#ffffff', text: '#1d1d1f', header: '#161617' },
+      dark: { primary: '#2997ff', background: '#000000', text: '#f5f5f7', header: '#161617' },
     },
     slots: { nav: 'frosted-slim', intro: 'centered-statement', listing: 'tiles', caseStudy: 'centered-column' },
     imageTreatment: 'plain',
@@ -128,14 +153,25 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const TOKEN_KEYS = ['primary', 'background', 'text', 'header', 'headingFont', 'bodyFont', 'radius'] as const;
 
-/** Token values that differ from the preset, so a stash stays a record of
- *  fiddles, not a copy of the preset. */
-function tokensDiffering(id: PresetId, style: SiteStyle): DesignTokens {
+export const isColorMode = (v: unknown): v is ColorMode =>
+  typeof v === 'string' && (COLOR_MODES as readonly string[]).includes(v);
+
+/** Which mode a saved look belongs to, when the stash does not say:
+ *  a dark page background is dark mode. Colors themselves are kept
+ *  either way, so an older save renders exactly as it did. */
+function inferMode(background: string): ColorMode {
+  return contrastRatio(background, '#000000') < contrastRatio(background, '#ffffff') ? 'dark' : 'light';
+}
+
+/** Token values that differ from the preset in this mode, so a stash
+ *  stays a record of fiddles, not a copy of the preset. */
+function tokensDiffering(id: PresetId, style: SiteStyle, mode: ColorMode = 'light'): DesignTokens {
   const preset = presetOf(id);
+  const base = { ...preset.style, ...preset.palettes[mode] };
   const s = resolveStyle(style);
   const kept: DesignTokens = {};
   for (const key of TOKEN_KEYS) {
-    if (s[key] !== preset.style[key]) (kept as Record<string, unknown>)[key] = s[key];
+    if (s[key] !== base[key]) (kept as Record<string, unknown>)[key] = s[key];
   }
   if (s.customFonts) kept.customFonts = s.customFonts;
   return kept;
@@ -146,6 +182,7 @@ function freshStash(id: PresetId): DesignStash {
   return {
     presetId: id,
     presetVersion: preset.version,
+    mode: 'light',
     tokens: {},
     slots: { ...preset.slots },
     elements: {},
@@ -156,11 +193,15 @@ function freshStash(id: PresetId): DesignStash {
 function resolveStash(id: PresetId, input: unknown): DesignStash | null {
   if (!isRecord(input) || input.presetId !== id) return null;
   const preset = presetOf(id);
-  const tokens = isRecord(input.tokens)
-    ? tokensDiffering(id, resolveStyle({ ...preset.style, ...input.tokens } as SiteStyle))
-    : {};
+  const rawTokens = isRecord(input.tokens) ? input.tokens : {};
+  const mode = isColorMode(input.mode)
+    ? input.mode
+    : inferMode(resolveStyle({ ...preset.style, ...rawTokens } as SiteStyle).background);
+  const tokens = tokensDiffering(
+    id, resolveStyle({ ...preset.style, ...preset.palettes[mode], ...rawTokens } as SiteStyle), mode);
   return {
     presetId: id,
+    mode,
     presetVersion: typeof input.presetVersion === 'number' && input.presetVersion >= 1
       ? Math.floor(input.presetVersion) : preset.version,
     tokens,
@@ -210,7 +251,8 @@ export function ensureDesignState(project: SiteProject): void {
   if (!designs.classic && !isPresetId(project.activeDesignId)) {
     // Pre-Slice-2 save: the whole site style is Classic's look.
     designs.classic = freshStash('classic');
-    designs.classic.tokens = tokensDiffering('classic', legacy);
+    designs.classic.mode = inferMode(legacy.background);
+    designs.classic.tokens = tokensDiffering('classic', legacy, designs.classic.mode);
   }
   project.designs = designs;
   project.activeDesignId = isPresetId(project.activeDesignId) && designs[project.activeDesignId]
@@ -225,7 +267,7 @@ export function ensureDesignState(project: SiteProject): void {
         // Identity was applied over this design, so its fonts and colors
         // were the effective ones; they become this design's tokens.
         const effective = resolveStyle({ ...presetOf(id).style, ...designs[id]!.tokens, ...identity.style, radius: designs[id]!.tokens.radius ?? presetOf(id).style.radius });
-        designs[id]!.tokens = tokensDiffering(id, effective);
+        designs[id]!.tokens = tokensDiffering(id, effective, designs[id]!.mode ?? 'light');
         folded = true;
       }
     }
@@ -246,6 +288,7 @@ export interface DesignChoice {
 export interface ResolvedDesign {
   preset: Preset;
   stash: DesignStash;
+  mode: ColorMode;
   slots: SlotChoices;
   /** Effective style: preset, then that design's stash tokens. */
   style: SiteStyle;
@@ -262,11 +305,13 @@ export function resolvedDesign(project: SiteProject, choice?: DesignChoice): Res
     if (id === 'classic' && !project.designs) {
       // Pre-Slice-2 project rendered without migration: its site style is
       // Classic's look, exactly as ensureDesignState would fold it.
-      stash.tokens = tokensDiffering('classic', resolveStyle(project.style));
+      stash.mode = inferMode(resolveStyle(project.style).background);
+      stash.tokens = tokensDiffering('classic', resolveStyle(project.style), stash.mode);
     }
   }
-  const style = resolveStyle({ ...preset.style, ...stash.tokens });
-  return { preset, stash, slots: stash.slots, style };
+  const mode = stash.mode ?? 'light';
+  const style = resolveStyle({ ...preset.style, ...preset.palettes[mode], ...stash.tokens });
+  return { preset, stash, mode, slots: stash.slots, style };
 }
 
 /** Commit a design choice: the old design's stash stays as it was, the new
@@ -288,7 +333,32 @@ export function recordStyleEdit(project: SiteProject, next: SiteStyle, choice?: 
   ensureDesignState(project);
   const id = choice?.id ?? (isPresetId(project.activeDesignId) ? project.activeDesignId : 'classic');
   const stash = project.designs![id] ?? freshStash(id);
-  stash.tokens = tokensDiffering(id, next);
+  stash.tokens = tokensDiffering(id, next, stash.mode ?? 'light');
+  project.designs![id] = stash;
+  project.style = resolvedDesign(project).style;
+}
+
+/** The active design's color mode. */
+export function colorModeOf(project: SiteProject): ColorMode {
+  return resolvedDesign(project).mode;
+}
+
+const COLOR_KEYS = ['primary', 'background', 'text', 'header'] as const;
+
+/**
+ * Switch the active design between its Light and Dark palettes. Only
+ * colors change: fonts, corners, custom fonts, slots, and element
+ * fiddles are untouched. Color fiddles made in the old mode are set
+ * aside with it, so the new palette starts exactly as designed (and
+ * at its designed contrast); fiddling colors afterward works as
+ * before, with warnings that never block.
+ */
+export function applyColorMode(project: SiteProject, mode: ColorMode): void {
+  ensureDesignState(project);
+  const id = isPresetId(project.activeDesignId) ? project.activeDesignId : 'classic';
+  const stash = project.designs![id] ?? freshStash(id);
+  stash.mode = mode;
+  for (const key of COLOR_KEYS) delete stash.tokens[key];
   project.designs![id] = stash;
   project.style = resolvedDesign(project).style;
 }

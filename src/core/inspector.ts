@@ -175,7 +175,7 @@ export function imageOverrideStyle(o: ElementOverride): string {
 export function figureOverrideStyle(o: ElementOverride, defaultTreatment: ImageTreatment = 'plain'): string {
   const treatment = o.treatment ?? defaultTreatment;
   if (treatment === 'framed') {
-    return 'padding:.75rem;background:#fff;border:1px solid var(--pc-border)';
+    return 'padding:.75rem;background:var(--pc-surface);border:1px solid var(--pc-border)';
   }
   if (treatment === 'field') {
     return 'padding:1.5rem;background:color-mix(in srgb,var(--pc-primary) 14%,var(--pc-paper))';

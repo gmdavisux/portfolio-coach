@@ -20,10 +20,10 @@ import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
 import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
-import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
+import { DEFAULT_SITE_STYLE, FONT_OPTIONS, builderGoogleFontsUrl, derivedColors, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
-import { PRESETS, applyDesignChoice, ensureDesignState, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type ColorMode, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
+import { PRESETS, applyColorMode, applyDesignChoice, colorModeOf, ensureDesignState, isColorMode, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
 import { elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
@@ -69,6 +69,8 @@ let adviceOpen = false;
  *  session is removed again. Done is the one commit for fonts and colors;
  *  the design itself is picked in the theme gallery, not here. */
 let styleSnapshot: SiteStyle | null = null;
+/** Color mode as it was when the drawer opened; Cancel restores it too. */
+let styleModeSnapshot: ColorMode | null = null;
 /** Which font picker list is open in the style drawer, if any. */
 let openFontPicker: 'headingFont' | 'bodyFont' | null = null;
 /** Feedback under the add-a-font field, kept across drawer re-renders. */
@@ -2169,16 +2171,18 @@ function inspectorModel(t: Target): PanelModel['inspector'] {
   const tileIndex = t.kind === 'card' && design.preset.id === 'idesign'
     ? project.pages.filter((x) => x.pageType === 'caseStudy' && x.content).findIndex((x) => x.content!.slug === t.slug)
     : -1;
+  const derived = derivedColors(style);
   const tileField = tileIndex < 0 ? null
-    : tileIndex % 3 === 2 ? '#000000' : tileIndex % 3 === 1 ? '#f5f5f7' : style.background;
+    : tileIndex % 3 === 2 ? derived.tileDarkBg
+    : tileIndex % 3 === 1 ? (design.mode === 'dark' ? '#1d1d1f' : '#f5f5f5') : style.background;
   const background = override.background ?? (onBand ? style.header : tileField ?? style.background);
   return {
     kind: t.kind,
     override,
     defaults: {
       fontSize: 16,
-      color: onBand ? '#ffffff' : tileField === '#000000' ? '#f5f5f7' : style.text,
-      background: t.kind === 'card' && design.preset.id === 'classic' ? '#ffffff' : tileField ?? style.background,
+      color: onBand ? derived.onBand : tileField === derived.tileDarkBg && tileIndex % 3 === 2 ? derived.tileDarkInk : style.text,
+      background: t.kind === 'card' && design.preset.id === 'classic' ? derived.surface : tileField ?? style.background,
       radius: style.radius === 'square' ? 0 : style.radius === 'round' ? 16 : 6,
       captionSize: 14,
       captionItalic: design.preset.id === 'editorial',
@@ -2713,10 +2717,8 @@ function ensureBuilderFonts(): void {
 function styleDrawer(): string {
   if (!styleOpen) return '';
   const s = currentStyle();
-  const designLabel = PRESETS.find((x) => x.id === resolvedDesign(project).preset.id)?.label ?? '';
-  const fontsNote = `<p class="warn-small">These are ${esc(designLabel)}'s fonts and colors. Editing them tweaks this design only. Pick a different design with the Design button; each design keeps its own fonts, colors, and tweaks.</p>`;
-  const active = activePresetId(s);
-  const warnings = styleContrastWarnings(s);
+  const mode = colorModeOf(project);
+  const warnings = styleContrastWarnings(s, resolvedDesign(project).preset.id);
   const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
     `<label class="style-field"><span>${label}</span><input type="text" class="style-hex" data-style-hex="${key}" value="${canonicalHex(s[key])}" data-testid="style-hex-${key}" aria-label="${label} hex value" spellcheck="false" autocomplete="off"><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
   const radiusBtn = (id: CornerRadius, label: string) =>
@@ -2729,16 +2731,16 @@ function styleDrawer(): string {
         <h2 id="style-drawer-title">Site style</h2>
         <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">${icon('x')}</button>
       </div>
-      <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
       <div data-testid="style-panel-fonts">
-      ${fontsNote}
-      <span class="btn-group" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
-        `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</span>
+      <div class="style-label">Colors</div>
+      <span class="btn-group style-mode-group" role="group" aria-label="Color mode">
+        <button type="button" class="ghost small" data-act="style-mode" data-color-mode="light" data-testid="mode-light" aria-pressed="${mode === 'light'}" aria-label="Light colors">${icon('sun')} Light</button>
+        <button type="button" class="ghost small" data-act="style-mode" data-color-mode="dark" data-testid="mode-dark" aria-pressed="${mode === 'dark'}" aria-label="Dark colors">${icon('moon')} Dark</button>
+      </span>
       ${color('primary', 'Primary color')}
       ${color('background', 'Page background')}
       ${color('text', 'Text color')}
-      ${color('header', 'Header band color')}
-      <p class="warn-small">The header band is the top bar, the home page band, and the footer.</p>
+      ${color('header', 'Brand color')}
       <div class="style-field"><span>Heading font</span>${fontPickerHtml('headingFont', s.headingFont, s.customFonts)}</div>
       <div class="style-field"><span>Body font</span>${fontPickerHtml('bodyFont', s.bodyFont, s.customFonts)}</div>
       <details class="style-add-font">
@@ -2826,7 +2828,7 @@ function setStyle(next: SiteStyle): void {
 
 function syncStyleControls(): void {
   const s = currentStyle();
-  const active = activePresetId(s);
+  const mode = colorModeOf(project);
   for (const key of ['primary', 'background', 'text', 'header'] as const) {
     const input = app.querySelector<HTMLInputElement>(`[data-style="${key}"]`);
     const hex = canonicalHex(s[key]);
@@ -2835,15 +2837,15 @@ function syncStyleControls(): void {
     if (hexInput && hex && document.activeElement !== hexInput) hexInput.value = hex;
   }
   syncFontPickers();
-  app.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.preset === active));
+  app.querySelectorAll<HTMLButtonElement>('[data-color-mode]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.colorMode === mode));
   });
   app.querySelectorAll<HTMLButtonElement>('[data-radius]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.radius === s.radius));
   });
   const box = app.querySelector<HTMLElement>('[data-testid=style-contrast]');
   if (box) {
-    const warnings = styleContrastWarnings(s);
+    const warnings = styleContrastWarnings(s, resolvedDesign(project).preset.id);
     box.hidden = warnings.length === 0;
     box.textContent = warnings.join(' ');
   }
@@ -2907,8 +2909,12 @@ function closeStyle(commit = false): void {
   if (commit) {
     // Done keeps the font and color edits (already recorded as made).
     persist();
-  } else if (styleSnapshot) setStyle(styleSnapshot);
+  } else if (styleSnapshot) {
+    if (styleModeSnapshot) applyColorMode(project, styleModeSnapshot);
+    setStyle(styleSnapshot);
+  }
   styleSnapshot = null;
+  styleModeSnapshot = null;
   styleOpen = false;
   openFontPicker = null;
   render();
@@ -3428,6 +3434,7 @@ app.addEventListener('click', async (e) => {
     ensureDesignState(project);
     const cur = currentStyle();
     styleSnapshot = { ...cur, ...(cur.customFonts ? { customFonts: cur.customFonts.map((f) => ({ ...f })) } : {}) };
+    styleModeSnapshot = colorModeOf(project);
     styleOpen = true;
     openFontPicker = null;
     ensureBuilderFonts();
@@ -3463,11 +3470,12 @@ app.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (el.dataset.act === 'style-preset') {
-    const preset = STYLE_PRESETS.find((p) => p.id === el.dataset.preset);
-    if (preset) {
-      const { customFonts } = currentStyle();
-      setStyle({ ...preset.style, ...(customFonts ? { customFonts } : {}) });
+  if (el.dataset.act === 'style-mode') {
+    if (isColorMode(el.dataset.colorMode)) {
+      applyColorMode(project, el.dataset.colorMode);
+      persist();
+      refreshPreviewCss();
+      if (styleOpen) syncStyleControls();
     }
     return;
   }
@@ -3478,7 +3486,9 @@ app.addEventListener('click', async (e) => {
   if (el.dataset.act === 'style-add-font') { void addCustomFont(); return; }
   if (el.dataset.act === 'style-reset') {
     const { customFonts } = currentStyle();
-    setStyle({ ...DEFAULT_SITE_STYLE, ...(customFonts ? { customFonts } : {}) });
+    const preset = resolvedDesign(project).preset;
+    applyColorMode(project, 'light');
+    setStyle({ ...preset.style, ...(customFonts ? { customFonts } : {}) });
     return;
   }
   if (el.dataset.act === 'page-menu') { pageMenuOpen = !pageMenuOpen; addMenuOpen = false; render(); return; }

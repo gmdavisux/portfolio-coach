@@ -114,13 +114,13 @@ A design first shows as it was designed, with its own fonts and colors; make it 
 in **Site style**. Each design keeps its own fonts, colors, and tweaks, so switching back
 restores them. Text, layout, images, hand edits, and the formatting inside your writing are
 shared by every design and never move. **Site style**, beside **Design**, slides in from the
-right with fonts and colors only. Color presets (Classic, Light, Warm,
-Bold) set a starting palette. You can also set the primary color, page
-background, text color, header band (top bar, home band, and footer), heading font, body font,
+right with fonts and colors only. Light and Dark icon buttons switch the design's colors only, never its fonts or corners; each design remembers its mode, and both palettes meet WCAG AA contrast (body text AAA). You can also set the primary color, page
+background, text color, brand color (the band and footer in Classic, the nav bar in
+iDesign, the wordmark, footer name, and rules in Editorial, Gallery, and Index), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.
 Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
 contact Google. System fonts and Georgia don't. If the text color is hard to read on the
-page background, or on the header band, the drawer says so (WCAG AA, 4.5:1). **Done** keeps
+page background, or on the brand color where it is a field, the drawer says so (WCAG AA, 4.5:1). **Done** keeps
 everything; ×, Escape, Cancel, or a click outside discards it.
 
 **Inspector.** Selecting a block (its **Options** button, clicking an image or a home
@@ -257,7 +257,7 @@ src/core/            pure, unit-tested logic (no DOM)
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
   design.ts          presets as data, per-design stash, switching
   site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial + Gallery + Index + iDesign, no framework)
-  style.ts           Site style presets, contrast check, and the generated stylesheet
+  style.ts           Derived contrast-safe colors and the generated stylesheet
   inspector.ts       Per-element style overrides: sanitize, stash, reset, inline styles
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
@@ -301,7 +301,8 @@ these fields existed still load. The Notion spec has not been updated with these
   of work and the prompt will use it, but photographers and builders do not have their own
   questions yet. Site style is one look for the whole site (not per page),
   with a short list of fonts and no way to upload your own.
-- The contrast note checks your text color against the page background and the header band
+- The contrast note checks your text color against the page background and the brand color
+  where it paints a field (Classic, iDesign); where brand is ink it is derived to AA
   (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
 - Source Sans, Source Serif and DM Sans load from Google Fonts when you choose them, so visitors'
   browsers will contact Google. System fonts and Georgia don't, and work offline.

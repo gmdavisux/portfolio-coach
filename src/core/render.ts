@@ -267,12 +267,12 @@ ${main}
     <div class="pc-container">
       <div class="pc-cat-footer-name" aria-hidden="true">${esc(ctx.ownerName)}</div>
       <div class="pc-footer-inner">
-        <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
+        <span class="pc-footer-name"${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
         ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
       </div>
     </div>` : `
     <div class="pc-container pc-footer-inner">
-      <span${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
+      <span class="pc-footer-name"${ed(ctx, 'data-pc-owner-name')}>&copy; ${new Date().getFullYear()} ${esc(ctx.ownerName)}</span>
       ${ctx.project.settings.showCredit === false ? '' : '<span>Built with Benchdog Works</span>'}
     </div>`}
   </footer>

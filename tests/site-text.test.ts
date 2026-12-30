@@ -136,7 +136,7 @@ describe('site-word overrides', () => {
     expect(html).toContain('.pc-brand{display:flex;flex-wrap:wrap');
     expect(html).toContain('max-width:calc(100% - 3.5rem)');
     expect(html).toContain('.pc-brand-owner,.pc-brand-studio{overflow-wrap:anywhere}');
-    expect(html).toContain('.pc-brand-studio{color:inherit;opacity:.68');
+    expect(html).toContain('.pc-brand-studio{color:var(--pc-on-band-muted);');
   });
 
   it('the fallback home hero shows the site name, editable in the preview', () => {

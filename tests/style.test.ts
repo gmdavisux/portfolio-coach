@@ -4,7 +4,7 @@ import { SITE_CSS } from '../src/core/site-css.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import { loadProject, saveProject } from '../src/app/store.ts';
 import {
-  DEFAULT_SITE_STYLE, FONT_OPTIONS, LEGACY_DEFAULT_SITE_STYLE, STYLE_PRESETS, activePresetId,
+  DEFAULT_SITE_STYLE, FONT_OPTIONS, LEGACY_DEFAULT_SITE_STYLE,
   builderGoogleFontsUrl, canonicalHex, contrastRatio, customFontCssUrl, customFontId,
   fontOptionsFor, meetsAa, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings,
   styleUsesGoogleFont,
@@ -27,7 +27,7 @@ describe('site style', () => {
     expect(css).toContain('--pc-primary:#0a58ca');
     expect(css).toContain('--pc-primary-rgb:10, 88, 202');
     expect(css).toContain('--pc-link:#0a58ca');
-    expect(css).toContain('--pc-link-hover:#0846a2');
+    expect(css).toContain('--pc-link-hover:#0848a6');
     // Link color must not override button text: the Contact Email button is an
     // <a class="pc-btn pc-btn-primary"> inside .pc-content, and .pc-content a beat .pc-btn.
     // No hero-figure rule; card images are cropped square.
@@ -37,7 +37,7 @@ describe('site style', () => {
     expect(css).toContain('.pc-body a:not(.pc-btn),.pc-content a:not(.pc-btn){color:var(--pc-link)}');
     expect(css).toContain('.pc-body a:not(.pc-btn):hover,.pc-content a:not(.pc-btn):hover{color:var(--pc-link-hover)}');
     expect(css).toContain('--pc-btn-bg:#0a58ca');
-    expect(css).toContain('--pc-btn-hover-bg:#094bac');
+    expect(css).toContain('--pc-btn-hover-bg:#094db2');
     expect(css).toContain('--pc-btn-active-bg:#0846a2');
     expect(css).toContain('--pc-focus-ring:rgba(10, 88, 202,.25)');
     expect(css).toContain('--pc-primary-emphasis:#042351');
@@ -50,7 +50,6 @@ describe('site style', () => {
     expect(css).not.toContain('#e8590c');
     expect(siteCss(null)).toBe(css);
     expect(siteCss(DEFAULT_SITE_STYLE)).toBe(css);
-    expect(siteCss(STYLE_PRESETS.find((p) => p.id === 'classic')!.style)).toBe(css);
 
     const built = buildSite(project);
     expect(text(built.files, 'assets/site.css')).toBe(css);
@@ -170,13 +169,12 @@ describe('site style', () => {
     expect(low.some((w) => /page background/.test(w) && w.includes('4.5'))).toBe(true);
 
     const lowBand = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#777777' });
-    expect(lowBand.some((w) => /header band/.test(w) && w.includes('4.5'))).toBe(true);
+    expect(lowBand.some((w) => /brand color/.test(w) && w.includes('4.5'))).toBe(true);
 
     expect(styleContrastWarnings(DEFAULT_SITE_STYLE)).toEqual([]);
     expect(styleContrastWarnings({
       ...DEFAULT_SITE_STYLE, text: '#112233', background: '#ffffff', header: '#ffffff',
     })).toEqual([]);
-    for (const preset of STYLE_PRESETS) expect(styleContrastWarnings(preset.style), preset.id).toEqual([]);
   });
 
   it('persists style and reloads it', () => {
@@ -349,12 +347,6 @@ describe('added Google fonts', () => {
     expect(migrateProject(old).style).not.toHaveProperty('customFonts');
   });
 
-  it('an unused added font does not unlight the active preset', () => {
-    expect(activePresetId({ ...DEFAULT_SITE_STYLE, customFonts: custom })).toBe('classic');
-    expect(activePresetId({
-      ...DEFAULT_SITE_STYLE, headingFont: customFontId('Libre Baskerville'), customFonts: custom,
-    })).toBeNull();
-  });
 
   it('persists added fonts through save, load, and migration', () => {
     const mem = new Map<string, string>();

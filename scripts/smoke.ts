@@ -867,14 +867,22 @@ try {
     const b = f?.contentDocument?.body;
     return !!b && getComputedStyle(b).getPropertyValue('--pc-primary').trim() === h;
   }, hex);
-  const previewStyle = () => page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
-    const doc = frame.contentDocument;
-    return {
-      css: doc?.querySelector('style')?.textContent ?? '',
-      bg: doc?.body ? getComputedStyle(doc.body).backgroundColor : '',
-      primary: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--pc-primary').trim() : '',
-    };
-  });
+  // Style changes reload the preview via srcdoc, so wait for the whole
+  // document (footer is last) before reading computed styles from it.
+  const previewStyle = async () => {
+    await page.waitForFunction(() => {
+      const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+      return !!doc?.body && !!doc.querySelector('.pc-footer-name') && !!doc.querySelector('style')?.textContent;
+    });
+    return page.locator('[data-testid=preview]').evaluate((frame: HTMLIFrameElement) => {
+      const doc = frame.contentDocument;
+      return {
+        css: doc?.querySelector('style')?.textContent ?? '',
+        bg: doc?.body ? getComputedStyle(doc.body).backgroundColor : '',
+        primary: doc?.body ? getComputedStyle(doc.body).getPropertyValue('--pc-primary').trim() : '',
+      };
+    });
+  };
   await page.getByTestId('site-style').click();
   await page.getByTestId('style-drawer').waitFor();
   await page.waitForFunction(() => {
@@ -909,10 +917,16 @@ try {
 
   look = await previewStyle();
   assert(look.primary === '#0a58ca', `a new project starts on the blue primary (${look.primary})`);
-  await page.getByTestId('preset-warm').click();
+  assert((await page.getByTestId('mode-light').getAttribute('aria-pressed')) === 'true', 'Light starts pressed');
+  await page.getByTestId('mode-dark').click();
   look = await previewStyle();
-  assert(look.css.includes('#fbf6ef') && look.bg === 'rgb(251, 246, 239)', `warm preset updates the preview (${look.bg})`);
-  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#b45309', 'preset updates the hex field beside the swatch');
+  assert(look.bg === 'rgb(16, 21, 29)' && look.primary === '#6ea8fe', `Dark applies the design's dark palette (${look.bg}, ${look.primary})`);
+  assert(look.css.includes('Fraunces'), 'Dark changes only colors, the heading font stays');
+  assert((await page.getByTestId('mode-dark').getAttribute('aria-pressed')) === 'true', 'Dark reads pressed');
+  assert((await page.getByTestId('style-hex-primary').inputValue()) === '#6ea8fe', 'Dark updates the hex field beside the swatch');
+  await page.getByTestId('mode-light').click();
+  look = await previewStyle();
+  assert(look.primary === '#0a58ca' && look.css.includes('Fraunces'), 'Light restores the light palette, fonts untouched');
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f' && look.css.includes('#0b6e4f'), `primary color updates the preview (${look.primary})`);
@@ -938,7 +952,7 @@ try {
   step('drawer: hex field beside the swatch applies, normalizes, and reverts');
   await page.getByTestId('style-reset').click();
   look = await previewStyle();
-  assert(look.css.includes('--pc-primary:#0a58ca') && !look.css.includes('#0b6e4f') && !look.css.includes('#fbf6ef'), 'reset restores the default look');
+  assert(look.css.includes('--pc-primary:#0a58ca') && !look.css.includes('#0b6e4f'), 'reset restores the design light look');
   await page.getByTestId('style-primary').fill('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'chosen primary is applied again for the download');
@@ -951,14 +965,14 @@ try {
   // Cancel reverts everything changed since the drawer opened.
   await page.getByTestId('site-style').click();
   await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('preset-warm').click();
+  await page.getByTestId('mode-dark').click();
   look = await previewStyle();
-  assert(look.primary === '#b45309', 'warm preset applies before cancel');
+  assert(look.primary === '#6ea8fe', 'Dark applies before cancel');
   await page.getByTestId('style-cancel').click();
   await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
   await waitPrimary('#0b6e4f');
   look = await previewStyle();
-  assert(look.primary === '#0b6e4f' && !look.css.includes('#fbf6ef'), 'Cancel reverts to the style at open');
+  assert(look.primary === '#0b6e4f' && look.bg !== 'rgb(16, 21, 29)', 'Cancel reverts mode and style at open');
   // Escape reverts too.
   await page.getByTestId('site-style').click();
   await page.getByTestId('style-drawer').waitFor();
@@ -968,7 +982,7 @@ try {
   await waitPrimary('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'Escape reverts to the style at open');
-  step('drawer: preset, primary, reset, Done keeps, Cancel and Escape revert');
+  step('drawer: light/dark, primary, reset, Done keeps, Cancel and Escape revert');
 
   // Design picking: the gallery is the picker on a started site too.
   // Miniatures keep sample content; clicking applies at once (no
@@ -1061,12 +1075,74 @@ try {
     return header ? Math.round(header.getBoundingClientRect().height) : -1;
   });
   assert(idNav === 44, `iDesign nav bar is 44px (${idNav})`);
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#161617', 'iDesign header hex names the near-black nav, not #ffffff');
+  assert((await page.getByTestId('style-header').inputValue()) === '#161617', 'iDesign header swatch matches the hex');
+  assert((await page.getByTestId('radius-round').getAttribute('aria-pressed')) === 'true', 'iDesign corners read round on open');
+  await page.getByTestId('mode-dark').click();
+  look = await previewStyle();
+  assert(look.bg === 'rgb(0, 0, 0)' && look.css.includes('--pc-tile-dark-bg:#f5f5f7'), 'iDesign Dark inverts page and tile fields');
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#161617', 'iDesign Dark header hex still names the nav');
+  await page.getByTestId('mode-light').click();
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#161617', 'iDesign Light header hex still names the nav');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
   await pickDesign('classic');
   await waitPrimary('#0b6e4f');
   assert((await savedDesign()).active === 'classic', 'switching back restores Classic after iDesign');
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after iDesign');
   step('design gallery: iDesign tiles, switch back restores stash');
 
+  // Brand color shows in every design and paints something in each:
+  // Classic band value here, Editorial wordmark below.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  assert(await page.getByTestId('style-drawer').getByText('Brand color').isVisible(), 'Classic Site Style labels it Brand color');
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#001e57', 'Classic brand hex is the band navy');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  for (const id of ['editorial', 'gallery', 'index'] as const) {
+    await pickDesign(id);
+    await page.getByTestId('site-style').click();
+    await page.getByTestId('style-drawer').waitFor();
+    assert(await page.getByTestId('style-drawer').getByText('Brand color').isVisible(), `${id} Site Style shows Brand color`);
+    assert(await page.getByTestId('style-hex-header').isVisible(), `${id} brand field is present`);
+    if (id === 'editorial') {
+      assert((await page.getByTestId('style-hex-header').inputValue()) === '#7c2d12', 'Editorial brand defaults to deep rust-brown');
+      await page.getByTestId('style-hex-header').fill('#14532d');
+      await page.getByTestId('style-hex-header').press('Enter');
+      // Enter reloads the preview via srcdoc; the wordmark parses first
+      // and the footer last, so wait until both paint the new brand color
+      // instead of reading a half-parsed document.
+      await page.waitForFunction(() => {
+        const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+        const brand = doc?.body?.querySelector('.pc-brand');
+        const footer = doc?.body?.querySelector('.pc-footer-name');
+        return !!brand && !!footer
+          && getComputedStyle(brand).color === 'rgb(20, 83, 45)'
+          && getComputedStyle(footer).color === 'rgb(20, 83, 45)';
+      });
+      const brandPaint = await page.evaluate(() => {
+        const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+        const brand = doc?.body?.querySelector('.pc-brand');
+        const footer = doc?.body?.querySelector('.pc-footer-name');
+        return {
+          brand: brand ? getComputedStyle(brand).color : '',
+          footer: footer ? getComputedStyle(footer).color : '',
+        };
+      });
+      assert(brandPaint.brand === 'rgb(20, 83, 45)', `Editorial brand color paints the wordmark (${brandPaint.brand})`);
+      assert(brandPaint.footer === 'rgb(20, 83, 45)', `Editorial brand color paints the footer name (${brandPaint.footer})`);
+      await page.getByTestId('style-reset').click();
+      assert((await page.getByTestId('style-hex-header').inputValue()) === '#7c2d12', 'Editorial reset restores brand default');
+    }
+    await page.getByTestId('style-done').click();
+    await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  }
+  await pickDesign('classic');
+  await waitPrimary('#0b6e4f');
+  step('site style: Brand color in every design, paints wordmark and footer name');
 
   // Inspector: selecting a text block replaces the left panel; size and
   // color apply live and persist in Classic's stash; Editorial does not
@@ -1727,6 +1803,7 @@ try {
   const lastZone = frame.locator('[data-pc-insert]').last();
   await lastZone.hover();
   await lastZone.locator('[data-pc-insert-btn]').click();
+  await lastZone.locator('[data-pc-add="text"]').waitFor({ state: 'visible' });
   assert(await lastZone.locator('[data-pc-add="text"]').isVisible(), 'clicking the insert button opens the menu');
   await lastZone.locator('[data-pc-add="text"]').click();
   await page.waitForFunction((n) => JSON.parse(localStorage.getItem('benchdog-works.project.v1')!).pages.find((d: { pageType: string; content?: unknown }) => d.pageType === 'caseStudy' && d.content).content.sections.length === n, sectionsBefore + 1);
@@ -2132,6 +2209,7 @@ try {
     const zone = mediaFrame.locator('[data-pc-insert]').last();
     await zone.hover();
     await zone.locator('[data-pc-insert-btn]').click();
+    await zone.locator(`[data-pc-add="${kind}"]`).waitFor({ state: 'visible' });
     assert(await zone.locator(`[data-pc-add="${kind}"]`).isVisible(), `insert menu offers Add ${kind}`);
     await zone.locator(`[data-pc-add="${kind}"]`).click();
     await page.getByTestId('image-panel').waitFor();
