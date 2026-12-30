@@ -10,7 +10,8 @@ import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headingLevels, maxHeadingLevel, mediaIndex, pageBlocks, type BlockRef, type MediaKind } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
-import { effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
+import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
+import { sampleImageUrl, sampleImages, sampleProject, siteNotStarted } from '../core/sample-site.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeFileBlock, removeImage, removeSection, removeVideoBlock } from '../core/remove.ts';
 import { blankPage, canMoveSection, insertFile, insertImage, insertSection, insertVideo, isLedeSection, moveBlock, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setFileMeta, setImageCrop, setImageField, setImageOutline, setMediaCaption, setPageField, setSectionField, setBodyStyle, setHeadingLevel, setVideoUrl, type EditResult } from '../core/edit.ts';
@@ -22,7 +23,7 @@ import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, STYLE_PRESETS, activePresetId, builderGoogleFontsUrl, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
 import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
-import { PRESETS, applyDesignChoice, ensureDesignState, isPresetId, recordStyleEdit, resolvedDesign, type DesignChoice } from '../core/design.ts';
+import { PRESETS, applyDesignChoice, ensureDesignState, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
 import { elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
@@ -65,17 +66,9 @@ let addMenuOpen = false;
 let adviceOpen = false;
 /** Style as it was when the drawer opened. Everything except Done restores
  *  it exactly, including the added-font library, so a font added during the
- *  session is removed again. Done is the one commit: it keeps the style
- *  edits and the previewed design choice together. */
+ *  session is removed again. Done is the one commit for fonts and colors;
+ *  the design itself is picked in the theme gallery, not here. */
 let styleSnapshot: SiteStyle | null = null;
-/** Design state as it was when the drawer opened; Cancel restores it whole. */
-let designSnapshot: string | null = null;
-/** Design being previewed in the drawer, not yet committed. The preview
- *  iframe renders it; the project still holds the active design. */
-let designPreview: DesignChoice | null = null;
-/** Which Site style tab is showing. Remembered across openings in a session;
- *  Design first, since it is the headline choice. */
-let styleTab: 'design' | 'fonts' = 'design';
 /** Which font picker list is open in the style drawer, if any. */
 let openFontPicker: 'headingFont' | 'bodyFont' | null = null;
 /** Feedback under the add-a-font field, kept across drawer re-renders. */
@@ -89,14 +82,18 @@ const objectUrls: Record<string, string> = {};
  *  closed once it has copy. A successful check closes it; removing the copy
  *  opens it again. */
 const questionsOpen = new Map<string, boolean>();
-/** Pages whose empty-state message has done its job this session, by
- *  draft id: a mode was saved while the page was empty. Starting the
- *  page clears it, so a page emptied again shows the message afresh. */
-const emptyMessageDone = new Set<string>();
-/** Once per site: the first Got it (or first answer typed on an empty
- *  page) dismisses the empty-state message for every page, not just
- *  this one. Session only; a new site shows it afresh. */
-let emptyMessageDoneSite = false;
+/** Theme-gallery empty state, session only. While the site has not
+ *  started, the preview shows the five designs with sample content;
+ *  picking one shows it full size (still sample). The first answer, or
+ *  choosing a blank page, dismisses the gallery for the session. A new
+ *  site shows it afresh. */
+let themeGalleryPick: PresetId | null = null;
+let themeGalleryDismissed = false;
+/** Gallery opened on purpose from the Design button, session only. On a
+ *  started site it is the design picker: miniatures keep sample content
+ *  (cheap to render), clicking applies at once and returns to the real
+ *  page in the new design. Escape or Close leaves it unchanged. */
+let themeGalleryOpen = false;
 /** The shared work-type setting as it was when a page's answers were unlocked,
  *  so Cancel Edit can put it back. Keyed by draft id, session only. */
 const workTypeAtUnlock = new Map<string, string>();
@@ -312,8 +309,11 @@ function render(): void {
   }
   const pages = app.querySelector('.pages-scroll');
   if (pages) pages.scrollTop = pagesTop;
+  fitThemeThumbs();
+  wireThemeThumbs();
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (frame) {
+    if (frame.dataset.sample !== undefined) { guardSampleLinks(frame); fitPreview(); return; }
     // srcdoc can parse before or after we get here, and the load event waits on the CDN CSS.
     // Keep trying until the editable fields exist so typing works as soon as the page is visible.
     const kick = () => wirePreview(frame);
@@ -431,18 +431,127 @@ function removeCaseButton(): string {
 }
 
 // ---------- the right side: always the preview ----------
+function designButton(): string {
+  return `<button type="button" class="ghost small" data-act="open-designs" data-testid="designs" aria-expanded="${themeGalleryOpen || showThemeGallery()}">Design</button>`;
+}
 function stageBar(d: PageDraft | undefined): string {
-  if (!d) return `<span class="stage-title">Page</span><span class="spacer"></span>${styleButton()}`;
+  if (!d) return `<span class="stage-title">Page</span><span class="spacer"></span>${designButton()}${styleButton()}`;
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d, project).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${styleButton()}`;
+  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d, project).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${designButton()}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
+  if (showThemeGallery()) return themeGalleryPick ? samplePanel(themeGalleryPick) : themeGalleryHtml();
   // Even a page with no content yet shows its shell in the preview (header
   // and footer), so the user can start editing it directly.
   return previewPanel(d);
+}
+
+const showThemeGallery = (): boolean => themeGalleryOpen || (!themeGalleryDismissed && siteNotStarted(project));
+
+/** Sample home page rendered in one design. Transient: built from the
+ *  fictional sample project, never from (or into) the real one. The
+ *  design stash copies over, so the miniature matches what picking
+ *  the design would actually show. */
+function sampleHtml(id: PresetId): string {
+  const sample = sampleProject(project);
+  const home = sample.pages.find((d) => d.pageType === 'home')!.content!;
+  return renderPage(sample, home, sampleImages(), { inlineCss: true, design: { id }, imageUrl: sampleImageUrl });
+}
+
+/** The gallery: five live miniature home pages, one per design. The
+ *  miniature is a scaled iframe inside a real button, so picking is
+ *  keyboard accessible and the sample can never be edited. The iframe
+ *  takes pointer events so the miniature scrolls in place (Gary,
+ *  Dec 29: Gallery and Index would not); a plain click inside it is
+ *  forwarded to the button, a scroll drag is not a pick. */
+function themeGalleryHtml(): string {
+  const w = previewMode === 'phone' ? PHONE_W : DESKTOP_W;
+  const cards = PRESETS.map((preset) => `
+    <button type="button" class="theme-card" data-act="theme-pick" data-theme="${preset.id}" data-testid="theme-${preset.id}"
+      aria-label="Use the ${esc(preset.label)} design" aria-pressed="${project.activeDesignId === preset.id}">
+      <span class="theme-thumb${previewMode === 'phone' ? ' phone' : ''}"><iframe class="theme-thumb-frame" data-w="${w}" title="" aria-hidden="true" tabindex="-1" srcdoc="${esc(sampleHtml(preset.id))}"></iframe></span>
+      <span class="theme-card-label">${esc(preset.label)}${project.activeDesignId === preset.id ? '<span class="theme-current">Current</span>' : ''}</span>
+    </button>`).join('');
+  const started = !siteNotStarted(project);
+  return `<div class="theme-gallery" data-testid="theme-gallery-empty">
+    <div class="theme-gallery-head">
+      <h2>${started ? 'Pick a design' : 'Pick a look to start'}</h2>
+      <p>${started
+        ? 'Five designs, shown with sample content. Picking one applies it to your site at once. You can always change back here.'
+        : 'Five designs, shown with sample content. Pick one to see it full size. Answer the questions on the left and the sample becomes your site. You can change designs anytime with the Design button.'}</p>
+      ${started || themeGalleryDismissed
+        ? '<button type="button" class="ghost small" data-act="theme-close" data-testid="theme-close">Close</button>'
+        : '<button type="button" class="ghost small" data-act="theme-blank" data-testid="theme-blank">Start with a blank page instead</button>'}
+    </div>
+    <div class="theme-grid">${cards}</div>
+  </div>`;
+}
+
+/** Scale each miniature iframe to its card. The iframe keeps desktop
+ *  (or phone) width inside, so the design lays out as it really would. */
+function fitThemeThumbs(): void {
+  app.querySelectorAll<HTMLIFrameElement>('.theme-thumb-frame').forEach((frame) => {
+    const thumb = frame.parentElement;
+    if (!thumb) return;
+    const w = Number(frame.dataset.w) || DESKTOP_W;
+    const scale = thumb.clientWidth / w;
+    frame.style.cssText = `width:${w}px;height:${thumb.clientHeight / scale}px;transform:scale(${scale})`;
+  });
+}
+window.addEventListener('resize', fitThemeThumbs);
+
+/** Let each miniature scroll, and forward a plain click inside it to
+ *  the card's pick button. Sample links never navigate, nothing in
+ *  the miniature is tabbable (the button is the keyboard path), and a
+ *  press that moved or scrolled is a scroll, not a pick. */
+const wiredThumbs = new WeakSet<Document>();
+function wireThemeThumbs(): void {
+  app.querySelectorAll<HTMLIFrameElement>('.theme-thumb-frame').forEach((frame) => {
+    const wire = () => {
+      const doc = frame.contentDocument;
+      if (!doc?.body || wiredThumbs.has(doc)) return;
+      wiredThumbs.add(doc);
+      doc.querySelectorAll<HTMLElement>('a, button, input, select, textarea, [tabindex]')
+        .forEach((el) => { el.tabIndex = -1; });
+      let down: { x: number; y: number; top: number } | null = null;
+      doc.addEventListener('pointerdown', (e) => {
+        down = { x: e.clientX, y: e.clientY, top: doc.scrollingElement?.scrollTop ?? 0 };
+      });
+      doc.addEventListener('click', (e) => {
+        e.preventDefault();
+        const top = doc.scrollingElement?.scrollTop ?? 0;
+        const dragged = down !== null
+          && (Math.abs(e.clientX - down.x) > 6 || Math.abs(e.clientY - down.y) > 6 || Math.abs(top - down.top) > 2);
+        down = null;
+        if (!dragged) frame.closest<HTMLButtonElement>('.theme-card')?.click();
+      });
+    };
+    frame.addEventListener('load', wire);
+    wire();
+  });
+}
+
+/** A picked design at full size, still sample content. No secondary
+ *  header (Gary, Dec 29): the Design button reopens the gallery, where
+ *  the blank-page path also lives. Not editable: the sample is a
+ *  picture of a site, not the person's page. */
+function samplePanel(id: PresetId): string {
+  const label = PRESETS.find((p) => p.id === id)?.label ?? id;
+  return `<div class="preview-shell sample-shell">
+    <iframe class="preview ${previewMode}" title="Sample home page in the ${esc(label)} design" data-testid="preview" data-sample srcdoc="${esc(sampleHtml(id))}"></iframe>
+  </div>`;
+}
+
+/** Sample links go nowhere: the sample pages are not real pages. */
+function guardSampleLinks(frame: HTMLIFrameElement): void {
+  const guard = () => frame.contentDocument?.addEventListener('click', (e) => {
+    if ((e.target as Element).closest?.('a')) e.preventDefault();
+  });
+  frame.addEventListener('load', guard);
+  guard();
 }
 
 const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string }[] = [
@@ -756,8 +865,6 @@ function saveDraftMode(mode: DraftMode): void {
     return;
   }
   if (mode !== effectiveMode()) clearConnections(mode);
-  const d = current();
-  if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
   project.settings.draftMode = mode;
   pendingDraftMode = mode;
   draftCardOpen = false;
@@ -787,8 +894,6 @@ function cancelConnect(): void {
 
 /** A connected mode finished setup: save the mode, close dialog and card. */
 function finishConnect(mode: DraftMode): void {
-  const d = current();
-  if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
   clearConnections(mode);
   project.settings.draftMode = mode;
   pendingDraftMode = mode;
@@ -979,34 +1084,35 @@ function aiNotes(d: PageDraft): string {
 
 // ---------- the preview ----------
 function previewPanel(d: PageDraft): string {
-  return `<div class="preview-shell"><iframe class="preview ${previewMode}" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe>${emptyStateMessage(d)}</div>`;
+  return `<div class="preview-shell"><iframe class="preview ${previewMode}" title="Page preview (editable)" data-testid="preview" srcdoc="${esc(previewHtml(d))}"></iframe></div>`;
 }
 
-/** The empty-state message over a not-started page: a blurred mask over
- *  the preview only, naming the current draft mode and pointing at the
- *  panel. The overlay blocks the preview (no hover, no editing, no
- *  scroll) until it is dismissed with Got it, an answer is typed, a
- *  block is added, or a mode is saved. Dismissing is per page for the
- *  session; a page emptied again, or a new site, shows it afresh. */
-function emptyStateMessage(d: PageDraft): string {
-  if (!pageNotStarted(d)) { emptyMessageDone.delete(d.id); return ''; }
-  if (emptyMessageDoneSite || emptyMessageDone.has(d.id)) return '';
-  const text = emptyStateText(effectiveMode());
-  return `<div class="empty-overlay" data-testid="empty-overlay">
-    <div class="empty-mask" data-testid="empty-mask"></div>
-    <div class="pcm empty-message" role="note" aria-label="How to start this page" data-testid="empty-message">
-      ${text.lead.map((x) => `<p>${esc(x)}</p>`).join('')}
-      <ul>${text.also.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      <button type="button" class="ghost small empty-dismiss" data-act="empty-dismiss" data-testid="empty-dismiss">Got it</button>
-    </div>
-  </div>`;
-}
-
-/** The page just started, so its empty-state message goes away at once,
- *  without a re-render that would lose the typist's place. */
-function hideEmptyMessage(): void {
-  emptyMessageDoneSite = true;
-  app.querySelector('[data-testid=empty-overlay]')?.remove();
+/** The site just started (first answer, pasted writing, kind of work):
+ *  the gallery gives way to the real preview at once, swapping only the
+ *  stage so the typist keeps their place in the left panel. */
+function startRealPreview(): void {
+  // The answer that started the site is already saved by now, so check
+  // the stage itself rather than siteNotStarted.
+  if ((themeGalleryDismissed && !themeGalleryOpen) || !app.querySelector('[data-testid=theme-gallery-empty], iframe[data-sample]')) return;
+  themeGalleryDismissed = true;
+  themeGalleryOpen = false;
+  themeGalleryPick = null;
+  const stage = app.querySelector<HTMLElement>('.stage');
+  const d = current();
+  if (!stage || !d) return;
+  stage.innerHTML = previewPanel(d);
+  const frame = stage.querySelector<HTMLIFrameElement>('iframe.preview');
+  if (frame) {
+    const kick = () => wirePreview(frame);
+    frame.addEventListener('load', kick);
+    const watch = () => {
+      if (!frame.isConnected) return;
+      kick();
+      if (frame.contentDocument !== wiredPreview) requestAnimationFrame(watch);
+    };
+    watch();
+    fitPreview();
+  }
 }
 
 function previewHtml(d: PageDraft): string {
@@ -1029,7 +1135,7 @@ function previewHtml(d: PageDraft): string {
     }
   }
   const page = previewPage(d);
-  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k], design: designPreview ?? undefined });
+  return renderPage(project, page, imagesBySlug(), { inlineCss: true, editable: true, imageUrl: (k) => byDraft[k] });
 }
 
 function fitPreview(): void {
@@ -1060,6 +1166,7 @@ function reloadPreview(): void {
   const d = current();
   if (!frame || !d) return;
   // A page still loading reports scroll 0, so only trust the one the user has been scrolling.
+  if (frame.dataset.sample !== undefined && themeGalleryPick) { frame.srcdoc = sampleHtml(themeGalleryPick); return; }
   if (frame.contentDocument === wiredPreview) previewScroll = frame.contentWindow?.scrollY ?? previewScroll;
   frame.srcdoc = previewHtml(d);
 }
@@ -2531,10 +2638,9 @@ function publishPanel(): string {
 }
 
 // ---------- site style drawer ----------
-/** Style on screen: the previewed design's effective style while a design
- *  preview is up, otherwise the active design's. */
-const currentStyle = (): SiteStyle => resolvedDesign(project, designPreview ?? undefined).style;
-const designChoiceNow = (): DesignChoice => designPreview ?? { id: resolvedDesign(project).preset.id };
+/** Style on screen: the active design's effective style. Fonts and
+ *  colors in Site style edit this design's tokens. */
+const currentStyle = (): SiteStyle => resolvedDesign(project).style;
 function styleButton(): string {
   return `<button type="button" class="ghost small" data-act="open-style" data-testid="site-style" aria-haspopup="dialog" aria-expanded="${styleOpen}">Site style</button>`;
 }
@@ -2607,14 +2713,8 @@ function ensureBuilderFonts(): void {
 function styleDrawer(): string {
   if (!styleOpen) return '';
   const s = currentStyle();
-  const choice = designChoiceNow();
-  const tabBtn = (id: 'design' | 'fonts', label: string) =>
-    `<button type="button" role="tab" id="style-tab-${id}" data-act="style-tab" data-tab="${id}" data-testid="style-tab-${id}" aria-selected="${styleTab === id}" aria-controls="style-panel-${id}" tabindex="${styleTab === id ? '0' : '-1'}">${label}</button>`;
-  const designPanel = `
-      <span class="btn-group" role="group" aria-label="Design">${PRESETS.map((preset) =>
-        `<button type="button" class="ghost small" data-act="design-preview" data-design="${preset.id}" data-testid="design-${preset.id}" aria-pressed="${choice.id === preset.id}">${esc(preset.label)}</button>`).join('')}</span>
-      <p class="warn-small">Previewing changes nothing until Done. Your text, layout, and the formatting inside your writing always stay. Each design keeps its own fonts, colors, and tweaks, and they come back when you switch back. See a design as it was designed first, then make it yours in Fonts &amp; colors.</p>`;
-  const fontsNote = `<p class="warn-small">These are ${esc(PRESETS.find((x) => x.id === choice.id)?.label ?? '')}'s fonts and colors. Editing them tweaks this design only.</p>`;
+  const designLabel = PRESETS.find((x) => x.id === resolvedDesign(project).preset.id)?.label ?? '';
+  const fontsNote = `<p class="warn-small">These are ${esc(designLabel)}'s fonts and colors. Editing them tweaks this design only. Pick a different design with the Design button; each design keeps its own fonts, colors, and tweaks.</p>`;
   const active = activePresetId(s);
   const warnings = styleContrastWarnings(s);
   const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
@@ -2630,10 +2730,7 @@ function styleDrawer(): string {
         <button type="button" class="ghost small" data-act="close-style" aria-label="Close" data-testid="style-close">${icon('x')}</button>
       </div>
       <p class="lead">This look is used everywhere: the preview, the downloaded zip, and GitHub publish.</p>
-      <div class="seg style-tabs" role="tablist" aria-label="Site style">${tabBtn('design', 'Design')}${tabBtn('fonts', 'Fonts &amp; colors')}</div>
-      <div role="tabpanel" id="style-panel-design" aria-labelledby="style-tab-design" data-testid="style-panel-design"${styleTab === 'design' ? '' : ' hidden'}>${designPanel}
-      </div>
-      <div role="tabpanel" id="style-panel-fonts" aria-labelledby="style-tab-fonts" data-testid="style-panel-fonts"${styleTab === 'fonts' ? '' : ' hidden'}>
+      <div data-testid="style-panel-fonts">
       ${fontsNote}
       <span class="btn-group" role="group" aria-label="Presets">${STYLE_PRESETS.map((p) =>
         `<button type="button" class="ghost small" data-act="style-preset" data-preset="${p.id}" data-testid="preset-${p.id}" aria-pressed="${active === p.id}">${esc(p.label)}</button>`).join('')}</span>
@@ -2711,7 +2808,7 @@ function commitStyleHex(target: EventTarget | null): boolean {
 function refreshPreviewCss(): void {
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (!frame) return;
-  const resolved = resolvedDesign(project, designPreview ?? undefined);
+  const resolved = resolvedDesign(project);
   const css = `${siteCss(resolved.style, resolved.preset.id, { media: projectHasMedia(project) })}${EDIT_CSS}`;
   const tag = frame.contentDocument?.querySelector('style');
   if (tag) tag.textContent = css;
@@ -2721,7 +2818,7 @@ function refreshPreviewCss(): void {
 function setStyle(next: SiteStyle): void {
   // Fonts, colors, and corners are tokens of the design on screen.
   // See recordStyleEdit.
-  recordStyleEdit(project, next, designPreview ?? undefined);
+  recordStyleEdit(project, next);
   persist();
   refreshPreviewCss();
   if (styleOpen) syncStyleControls();
@@ -2808,20 +2905,10 @@ async function addCustomFont(): Promise<void> {
 function closeStyle(commit = false): void {
   if (!styleOpen) return;
   if (commit) {
-    // Done commits everything showing: the previewed design choice plus
-    // any style edits (already recorded as made).
-    if (designPreview) applyDesignChoice(project, designPreview);
-    persist();
-  } else if (designSnapshot) {
-    const snap = JSON.parse(designSnapshot) as Pick<SiteProject, 'style' | 'activeDesignId' | 'designs'>;
-    project.style = snap.style;
-    project.activeDesignId = snap.activeDesignId;
-    project.designs = snap.designs;
+    // Done keeps the font and color edits (already recorded as made).
     persist();
   } else if (styleSnapshot) setStyle(styleSnapshot);
   styleSnapshot = null;
-  designSnapshot = null;
-  designPreview = null;
   styleOpen = false;
   openFontPicker = null;
   render();
@@ -2855,7 +2942,7 @@ app.addEventListener('input', (e) => {
   const form = el.closest('[data-form]');
   if (form && d) {
     d.answers[el.name] = el.value;
-    if (!pageNotStarted(d)) hideEmptyMessage();
+    if (!pageNotStarted(d)) startRealPreview();
     persist();
     refreshPromptAndNav(d);
     // The unedited page's header comes from the answers (projectName), so
@@ -2872,14 +2959,14 @@ app.addEventListener('input', (e) => {
     if (!err) { reloadPreviewSoon(); refreshTitles(d); }
   } else if (el.dataset.source !== undefined && d) {
     d.sourceText = el.value;
-    if (el.value.trim()) hideEmptyMessage();
+    if (el.value.trim()) startRealPreview();
     persist();
     const rerun = app.querySelector<HTMLButtonElement>('[data-testid=source-rerun]');
     if (rerun) rerun.disabled = !el.value.trim() || el.value === (d.acceptedSourceText ?? '');
     refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'workType') {
     project.settings.workType = el.value;
-    if (el.value.trim()) hideEmptyMessage();
+    if (el.value.trim()) startRealPreview();
     persist();
     if (d) refreshPromptAndNav(d);
   } else if (el.dataset.setting === 'siteUrl') {
@@ -3037,22 +3124,19 @@ app.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
+  if (e.key === 'Escape' && themeGalleryOpen && !styleOpen) {
+    e.preventDefault();
+    themeGalleryOpen = false;
+    themeGalleryPick = null;
+    render();
+    requestAnimationFrame(fitPreview);
+    app.querySelector<HTMLElement>('[data-testid=designs]')?.focus();
+    return;
+  }
   if (styleOpen) {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (openFontPicker) closeFontPicker(true); else closeStyle();
-      return;
-    }
-    const tabBtnEl = (e.target as HTMLElement).closest?.('[role=tab]') as HTMLElement | null;
-    if (tabBtnEl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End')) {
-      e.preventDefault();
-      const tabs: Array<'design' | 'fonts'> = ['design', 'fonts'];
-      const i = tabs.indexOf(styleTab);
-      styleTab = e.key === 'Home' ? 'design' : e.key === 'End' ? 'fonts'
-        : tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-      render();
-      requestAnimationFrame(fitPreview);
-      app.querySelector<HTMLElement>(`[data-testid=style-tab-${styleTab}]`)?.focus();
       return;
     }
     const pickerBtn = (e.target as HTMLElement).closest?.('[data-act=font-picker]') as HTMLElement | null;
@@ -3270,7 +3354,7 @@ app.addEventListener('submit', (e) => {
 function loadExample(): void {
 countEvent('example-loaded');
 styleOpen = false;
-questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false; draftCardOpen = false; pendingDraftMode = 'paste';
+questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false; draftCardOpen = false; pendingDraftMode = 'paste';
 project = migrateProject(exampleProject());
 const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
 cs.rawReply = EXAMPLE_REPLIES.caseStudy;
@@ -3340,24 +3424,10 @@ app.addEventListener('click', async (e) => {
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
   if (el.dataset.act === 'cancel-style') { closeStyle(); return; }
   if (el.dataset.act === 'done-style') { closeStyle(true); return; }
-  if (el.dataset.act === 'style-tab') {
-    if (el.dataset.tab === 'design' || el.dataset.tab === 'fonts') {
-      styleTab = el.dataset.tab;
-      render();
-      requestAnimationFrame(fitPreview);
-      app.querySelector<HTMLElement>(`[data-testid=style-tab-${styleTab}]`)?.focus();
-    }
-    return;
-  }
   if (el.dataset.act === 'open-style') {
     ensureDesignState(project);
     const cur = currentStyle();
     styleSnapshot = { ...cur, ...(cur.customFonts ? { customFonts: cur.customFonts.map((f) => ({ ...f })) } : {}) };
-    designSnapshot = JSON.stringify({
-      style: project.style,
-      activeDesignId: project.activeDesignId, designs: project.designs,
-    });
-    designPreview = null;
     styleOpen = true;
     openFontPicker = null;
     ensureBuilderFonts();
@@ -3366,13 +3436,30 @@ app.addEventListener('click', async (e) => {
     app.querySelector<HTMLElement>('[data-testid=style-drawer]')?.focus();
     return;
   }
-  if (el.dataset.act === 'design-preview') {
-    if (isPresetId(el.dataset.design)) {
-      const id = el.dataset.design as PresetId;
-      designPreview = { id };
+  if (el.dataset.act === 'open-designs') {
+    // The gallery is the design picker. Opening it on a started site
+    // shows sample miniatures; picking applies at once. On an unstarted
+    // site it is the empty state, same as before.
+    if (themeGalleryPick) {
+      // Full-size sample on an unstarted site: Design reopens the
+      // gallery. (This used to only focus a gallery card, which is
+      // not on screen in the sample view, so the click did nothing.)
+      themeGalleryPick = null;
+      render();
+      app.querySelector<HTMLElement>(`[data-testid=theme-${project.activeDesignId}]`)?.focus();
+    } else if (!themeGalleryOpen && showThemeGallery()) {
+      app.querySelector<HTMLElement>(`[data-testid=theme-${project.activeDesignId}]`)?.focus();
+    } else if (themeGalleryOpen) {
+      themeGalleryOpen = false;
+      themeGalleryPick = null;
       render();
       requestAnimationFrame(fitPreview);
-      app.querySelector<HTMLElement>(`[data-testid=design-${id}]`)?.focus();
+      app.querySelector<HTMLElement>('[data-testid=designs]')?.focus();
+    } else {
+      themeGalleryOpen = true;
+      themeGalleryPick = null;
+      render();
+      app.querySelector<HTMLElement>(`[data-testid=theme-${project.activeDesignId}]`)?.focus();
     }
     return;
   }
@@ -3497,17 +3584,45 @@ app.addEventListener('click', async (e) => {
       resetConfirm = false;
       render();
       break;
-    case 'empty-dismiss': {
-      const cur = current();
-      if (cur) emptyMessageDone.add(cur.id);
-      emptyMessageDoneSite = true;
-      hideEmptyMessage();
+    case 'theme-pick': {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-theme]')?.dataset.theme;
+      if (!id || !isPresetId(id)) break;
+      applyDesignChoice(project, { id });
+      persist();
+      if (siteNotStarted(project)) {
+        // Empty state: show the pick full size, still sample content.
+        themeGalleryPick = id;
+        render();
+        app.querySelector<HTMLElement>('[data-testid=designs]')?.focus();
+      } else {
+        // Started site: no see-before-committing step. The pick applies
+        // at once and the real page returns in the new design; changing
+        // back is the same gallery.
+        themeGalleryOpen = false;
+        themeGalleryPick = null;
+        render();
+        requestAnimationFrame(fitPreview);
+        app.querySelector<HTMLElement>('[data-testid=designs]')?.focus();
+      }
       break;
     }
+    case 'theme-close':
+      themeGalleryOpen = false;
+      themeGalleryPick = null;
+      render();
+      requestAnimationFrame(fitPreview);
+      app.querySelector<HTMLElement>('[data-testid=designs]')?.focus();
+      break;
+    case 'theme-blank':
+      themeGalleryDismissed = true;
+      themeGalleryOpen = false;
+      themeGalleryPick = null;
+      render();
+      break;
     case 'reset-confirm':
       resetConfirm = false;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false; draftCardOpen = false; pendingDraftMode = 'paste';
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false; draftCardOpen = false; pendingDraftMode = 'paste';
       project = blank();
       images = {};
       for (const k of Object.keys(results)) delete results[k];
@@ -3555,7 +3670,7 @@ app.addEventListener('click', async (e) => {
           purgeElementOverrides(project, pageOverrideIds(page));
           page.content = undefined; page.manualEdits = false; page.editedFields = undefined; page.conflicts = undefined; page.removed = undefined;
           page.acceptedAnswers = undefined; page.acceptedPresentAs = undefined; page.answersUnlocked = undefined; page.notesReviewed = undefined; delete results[page.id];
-          questionsOpen.set(page.id, true); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
+          questionsOpen.set(page.id, true); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); 
           mode = 'build'; persist(); render();
         },
         onCancel: () => { render(); },
@@ -3572,7 +3687,7 @@ app.addEventListener('click', async (e) => {
         danger: true,
         onConfirm: () => {
           purgeElementOverrides(project, pageOverrideIds(page));
-          questionsOpen.delete(page.id); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); emptyMessageDone.delete(page.id);
+          questionsOpen.delete(page.id); workTypeAtUnlock.delete(page.id); presentAsAtUnlock.delete(page.id); 
           project.pages = project.pages.filter((p) => p.id !== page.id);
           for (const k of Object.keys(images)) if (k.startsWith(`${page.id}/`)) { delete images[k]; imageDb.del(k).catch(() => {}); }
           persist();
@@ -3650,7 +3765,6 @@ app.addEventListener('click', async (e) => {
       if (d) await runAiDraft(d);
       break;
     case 'fallback-paste':
-      if (d && pageNotStarted(d)) emptyMessageDone.add(d.id);
       clearConnections();
       project.settings.draftMode = 'paste';
       pendingDraftMode = 'paste';
@@ -3819,7 +3933,7 @@ app.addEventListener('click', async (e) => {
       importError = '';
       styleOpen = false;
       connectModal = null;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); emptyMessageDone.clear(); emptyMessageDoneSite = false;
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false;
       draftCardOpen = false;
       project = incoming.project;
       pendingDraftMode = effectiveMode();

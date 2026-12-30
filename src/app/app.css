@@ -181,8 +181,6 @@ button .pc-icon{vertical-align:-.2em}
 .style-drawer input[type=color]{width:3rem;height:2.1rem;flex:none;padding:.15rem;background:var(--surface);cursor:pointer}
 .style-hex{width:5.4rem;flex:none;padding:.5rem .6rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem}
 .style-label{font-weight:600;margin:.4rem 0 .5rem}
-.style-tabs{margin:.6rem 0 .8rem}
-.style-tabs button[aria-selected=true]{background:var(--surface);color:var(--primary-d);box-shadow:0 1px 3px rgba(20,30,45,.14)}
 .style-drawer [role=tabpanel][hidden]{display:none}
 /* Font picker: custom listbox so each name previews in its own font */
 .font-picker{position:relative;flex:none;width:11rem}
@@ -502,20 +500,26 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 
 .brand .version{font-size:.75rem;font-weight:600;color:rgba(255,255,255,.55);margin-left:.35rem;letter-spacing:.02em}
 
-/* Empty-state message: blurred mask over the preview only (Gary, Dec 23).
-   The shell wraps the preview iframe, so the mask never covers the
-   sidebar. No buttons, no choice required, and pointer-events none so
-   the preview underneath stays usable for writing by hand. */
+/* Theme-gallery empty state (Gary, Dec 29): a new site's preview shows
+   the five designs as live miniature home pages with sample content,
+   instead of a blurred placeholder. Picking one shows it full size,
+   still sample. The first answer swaps in the real
+   preview. Miniatures are scaled, scrollable iframes inside real
+   buttons; a plain click inside one picks that design. */
 .preview-shell{position:relative}
-.stage:has(.empty-overlay){overflow:hidden}
-.stage:has(.empty-overlay) .preview-shell{height:100%;overflow:hidden}
-.empty-overlay{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;z-index:5}
-.empty-mask{position:absolute;inset:0;background:rgba(128,128,128,.4);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
-.empty-message{position:relative;width:min(26rem,100%);background:var(--surface);padding:1rem 1.25rem}
-.empty-message p{margin:0}
-.empty-message p+p{margin-top:.5rem}
-.empty-message ul{margin:.5rem 0 0;padding-left:1.25rem}
-.empty-message .empty-dismiss{margin-top:.75rem}
+.theme-gallery{padding:1.25rem;max-width:72rem;margin:0 auto}
+.theme-gallery-head{max-width:42rem;margin-bottom:1.25rem}
+.theme-gallery-head h2{margin:0 0 .4rem;font-size:1.5rem;letter-spacing:-.01em}
+.theme-gallery-head p{margin:0 0 .8rem;color:var(--ink-2);line-height:1.5}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(19rem,100%),1fr));gap:1rem}
+.theme-card{display:block;width:100%;padding:0;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;overflow:hidden;text-align:left;color:var(--ink)}
+.theme-card:hover:not(:disabled){background:var(--surface);border-color:var(--primary);box-shadow:0 4px 18px rgba(0,0,0,.10)}
+.theme-card:active:not(:disabled){background:var(--surface);border-color:var(--primary-d);transform:none}
+.theme-thumb{display:block;position:relative;aspect-ratio:4/3;overflow:hidden;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.theme-thumb.phone{aspect-ratio:3/4}
+.theme-thumb-frame{position:absolute;top:0;left:0;border:0;transform-origin:top left;cursor:pointer}
+.theme-card-label{display:flex;align-items:center;gap:.5rem;padding:.65rem .9rem;font-weight:700}
+.theme-current{font-size:.72rem;font-weight:600;color:var(--primary-d);background:var(--tint);border-radius:999px;padding:.12rem .5rem}
 
 /* Page switcher in the subbar (replaces the Your site list) */
 .subbar-left{gap:.4rem}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftModeOf, effectiveDraftMode, emptyStateText, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../src/core/draft-mode.ts';
+import { draftModeOf, effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../src/core/draft-mode.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import type { SiteProject } from '../src/core/types.ts';
 
@@ -137,31 +137,4 @@ describe('empty state', () => {
     expect(pageNotStarted({ content: {}, answers: {} })).toBe(false);
   });
 
-  it('names the current mode and the other ways to start', () => {
-    expect(emptyStateText('paste').lead).toEqual([
-      'You are in Copypasta mode. Answer the questions in the panel on the left and use AI to write a draft of this page.',
-      'Or you can also:',
-    ]);
-    expect(emptyStateText('paste').also).toEqual([
-      'Choose Change in the panel on the left to connect to Gemini with an API key, or to switch to Animal mode and write every page myself',
-      'Directly add and edit text and images in this preview pane',
-    ]);
-    expect(emptyStateText('api').lead.join(' ')).toContain('Robot mode');
-    expect(emptyStateText('api').lead.join(' ')).toContain('panel on the left');
-    expect(emptyStateText('api').lead.join(' ')).toContain('Gemini will write a draft');
-    expect(emptyStateText('api').also).toContain('Choose Change in the panel on the left to switch how you draft text');
-    expect(emptyStateText('local').lead.join(' ')).toContain('Nerd mode');
-    expect(emptyStateText('local').lead.join(' ')).toContain('panel on the left');
-    expect(emptyStateText('local').lead.join(' ')).toContain('answers stay on this computer');
-    expect(emptyStateText('local').also).toContain('Choose Change in the panel on the left to switch how you draft text');
-    expect(emptyStateText('manual').lead.join(' ')).toContain('Animal mode');
-    expect(emptyStateText('manual').lead.join(' ')).toContain('choose Change in the panel on the left');
-    expect(emptyStateText('manual').also).toEqual([
-      'Answer the questions and use AI by copy and paste (Copypasta mode)',
-      'Connect to Gemini with an API key (Robot mode)',
-    ]);
-    for (const mode of ['paste', 'api', 'local', 'manual'] as const) {
-      expect(emptyStateText(mode).also.length).toBeGreaterThan(0);
-    }
-  });
 });

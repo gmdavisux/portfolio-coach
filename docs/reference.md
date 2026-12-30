@@ -91,8 +91,12 @@ checkbox (in an image's Options panel, or under "More" in Page settings) turns i
 pages saved before this existed and for a new AI reply that leaves the field out. The same
 border is used in the preview, the downloaded zip, and GitHub publish.
 
-**Site style.** **Site style**, in the bar above the preview, slides in from the right, with two
-tabs: **Design** and **Fonts & colors**. **Design** switches between Classic (dark band, card
+**Design and Site style.** **Design**, in the bar above the preview, opens the theme
+gallery in the preview pane: the five designs as live miniature home pages with fictional
+sample content, each miniature scrolling in place, the current design marked. Picking one
+applies it at once and returns to your real page in the new design; there is no
+see-before-committing step, and changing back is the same gallery. Escape or **Close**
+leaves the gallery unchanged. The designs are Classic (dark band, card
 grid; the original look), Editorial (serif, hairline rules, index of work, no band),
 Gallery (exhibition: huge statement, minimal corner nav, alternating offset work at
 varied widths, images field-backed by default, full-bleed image breaks on case studies),
@@ -102,12 +106,15 @@ on case studies, oversized footer name), and iDesign (product page: slim frosted
 centered statement intro, work as a two-column tile grid alternating white, light-gray,
 and black fields with "Learn more" pill actions and oversized images, no Work heading,
 home-page text centered, body text on other pages left-aligned, quiet gray footer).
-Picking a design previews it live on the current page and changes nothing until **Done**;
-Cancel, Escape, the ×, or a click outside backs out of everything since the drawer opened.
+A brand-new site opens on that same gallery instead of a blank page. Picking one sets it
+as the site's design and shows the sample full size; the first answer replaces the sample
+with the real preview, and sample content is never saved, published, or exported. **Start
+with a blank page instead** skips the gallery for writing by hand.
 A design first shows as it was designed, with its own fonts and colors; make it yours afterward
-on **Fonts & colors**. Each design keeps its own fonts, colors, and tweaks, so switching back
+in **Site style**. Each design keeps its own fonts, colors, and tweaks, so switching back
 restores them. Text, layout, images, hand edits, and the formatting inside your writing are
-shared by every design and never move. On **Fonts & colors**, color presets (Classic, Light, Warm,
+shared by every design and never move. **Site style**, beside **Design**, slides in from the
+right with fonts and colors only. Color presets (Classic, Light, Warm,
 Bold) set a starting palette. You can also set the primary color, page
 background, text color, header band (top bar, home band, and footer), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.

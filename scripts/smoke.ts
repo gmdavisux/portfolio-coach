@@ -91,6 +91,19 @@ try {
     }
   }
 
+  /** Pick a design on a started site: Design button opens the gallery
+   *  (sample miniatures), clicking applies at once and returns to the
+   *  real preview. */
+  async function pickDesign(id: string) {
+    await page.getByTestId('designs').click();
+    await page.getByTestId('theme-gallery-empty').waitFor();
+    await page.getByTestId(`theme-${id}`).click();
+    await page.waitForFunction((d) => {
+      const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+      return !!doc?.body && doc.body.className.includes(`pc-design-${d}`) && !doc.body.textContent?.includes('Maya Chen');
+    }, id);
+  }
+
   // No first-run gate: the mode card starts closed with Copypasta selected,
   // and the empty-state message shows at once, naming that mode.
   assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
@@ -98,15 +111,79 @@ try {
   assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
   assert((await page.getByTestId('draft-close').count()) === 0, 'no Done button while the card is closed');
   assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
-  assert(await page.getByTestId('empty-message').isVisible(), 'empty page shows the empty-state message at once');
-  assert((await page.getByTestId('empty-message').innerText()).includes('You are in Copypasta mode'), 'message names the default Copypasta mode');
-  assert((await page.getByTestId('empty-message').innerText()).includes('panel on the left'), 'message points at the panel on the left');
-  assert((await page.getByTestId('empty-message').innerText()).includes('Choose Change in the panel on the left to connect to Gemini with an API key'), 'message says connecting Gemini starts with Change in the left panel');
-  assert((await page.getByTestId('empty-message').innerText()).includes('Directly add and edit text and images in this preview pane'), 'message offers writing by hand in the preview');
-  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=empty-mask]')!).backgroundColor === 'rgba(128, 128, 128, 0.4)'), 'empty mask is 40 percent gray');
-  assert(await page.getByTestId('empty-dismiss').isVisible(), 'empty-state message has a clear Got it dismiss');
-  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=empty-overlay]')!).pointerEvents === 'auto'), 'overlay blocks preview hover and editing');
-  assert(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage]')!).overflow === 'hidden'), 'preview does not scroll while the message is up');
+  // Theme gallery: five live miniature home pages with sample content,
+  // no Got it card. Picking iDesign shows the sample full size;
+  // the Design button returns to the gallery; the first answer swaps in
+  // the real preview, and sample content is never saved.
+  assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'new site shows the theme gallery at once');
+  assert((await page.locator('.theme-card').count()) === 5, 'gallery shows all five designs');
+  for (const id of ['classic', 'editorial', 'gallery', 'index', 'idesign']) {
+    assert(await page.getByTestId(`theme-${id}`).isVisible(), `gallery shows ${id}`);
+  }
+  assert((await page.getByTestId('empty-message').count()) === 0, 'no Got it message card');
+  // Miniatures scroll in place, Gallery and Index included (Gary,
+  // Dec 29), and scrolling one does not pick it. A plain click inside
+  // a miniature does pick.
+  for (const id of ['gallery', 'index']) {
+    await page.getByTestId(`theme-${id}`).scrollIntoViewIfNeeded();
+    await page.waitForFunction((theme) => {
+      const doc = document.querySelector<HTMLIFrameElement>(`[data-testid=theme-${theme}] iframe`)?.contentDocument;
+      return !!doc?.body && (doc.scrollingElement?.scrollHeight ?? 0) > (doc.scrollingElement?.clientHeight ?? 0);
+    }, id);
+    const box = await page.locator(`[data-testid=theme-${id}] .theme-thumb`).boundingBox();
+    assert(!!box, `${id} miniature has a box to scroll over`);
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.wheel(0, 600);
+    await page.waitForFunction((theme) => {
+      const doc = document.querySelector<HTMLIFrameElement>(`[data-testid=theme-${theme}] iframe`)?.contentDocument;
+      return (doc?.scrollingElement?.scrollTop ?? 0) > 0;
+    }, id);
+    assert(await page.getByTestId('theme-gallery-empty').isVisible(), `scrolling the ${id} miniature does not pick it`);
+  }
+  const galleryBox = await page.locator('[data-testid=theme-gallery] .theme-thumb').boundingBox();
+  await page.mouse.click(galleryBox!.x + galleryBox!.width / 2, galleryBox!.y + galleryBox!.height / 2);
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.body.className.includes('pc-design-gallery') && doc.body.textContent?.includes('Maya Chen');
+  });
+  assert((await page.getByTestId('sample-bar').count()) === 0, 'no secondary sample header (Gary, Dec 29)');
+  // Regression: Design button must reopen the gallery from the
+  // full-size sample view (it used to do nothing there).
+  await page.getByTestId('designs').click();
+  assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'Design button reopens the gallery from the sample view');
+  await page.getByTestId('theme-idesign').focus();
+  await page.keyboard.press('Enter');
+  assert((await page.getByTestId('sample-bar').count()) === 0, 'picking iDesign shows no sample header');
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.body.className.includes('pc-design-idesign') && doc.body.textContent?.includes('Maya Chen');
+  });
+  assert(await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument!;
+    return doc.querySelectorAll('[data-pc-field]').length === 0;
+  }), 'sample preview has no editing hooks');
+  assert(await page.evaluate(() => {
+    const raw = localStorage.getItem('benchdog-works.project.v1')!;
+    return JSON.parse(raw).activeDesignId === 'idesign' && !raw.includes('Maya Chen');
+  }), 'picking sets the active design and sample content is not saved');
+  await page.getByTestId('designs').click();
+  assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'Design button returns to the gallery');
+  assert((await page.getByTestId('theme-idesign').getAttribute('aria-pressed')) === 'true', 'picked design is marked current');
+  // Pick Classic again so the rest of the smoke runs on the default look,
+  // then type from the sample view.
+  await page.getByTestId('theme-classic').click();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.body.className.includes('pc-design-classic') && doc.body.textContent?.includes('Maya Chen');
+  });
+  // Typing an answer starts the site and the real preview replaces the sample.
+  await page.locator('[data-form] [name=name]').fill('Dana Reyes');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'typing an answer dismisses the gallery');
+  assert((await page.locator('iframe[data-sample]').count()) === 0, 'sample is gone once started');
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && !doc.body.textContent?.includes('Maya Chen') && !!doc.querySelector('[data-pc-insert]');
+  });
   // Short empty page: the footer pins to the bottom of the preview viewport.
   const shortFooter = await page.evaluate(() => {
     const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')!.contentDocument!;
@@ -115,9 +192,6 @@ try {
   });
   assert(Math.abs(shortFooter.bottom - shortFooter.inner) < 2, `short page footer sits at the preview bottom (${JSON.stringify(shortFooter)})`);
   assert(shortFooter.scroll <= shortFooter.inner + 1, 'short page does not scroll to reach the footer');
-  // Typing an answer starts the page and the message goes away on its own.
-  await page.locator('[data-form] [name=name]').fill('Dana Reyes');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'typing an answer dismisses the message');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
   assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
@@ -150,22 +224,22 @@ try {
   assert(await page.getByText('Lead with the problem and the result').isVisible(), 'advice panel shows the writing advice');
   await page.getByTestId('advice-done').click();
   assert((await page.getByTestId('writing-advice').count()) === 0, 'Done closes the advice panel');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'started page shows no message after a mode switch');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'started site shows no gallery after a mode switch');
   await goPage('about');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'dismissal is site-wide: another empty page shows no message');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'started site: another empty page shows no gallery');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'), 'card names Animal mode');
   await page.getByTestId('draft-change').click();
   await page.getByTestId('draft-mode-paste').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'selecting Copypasta switches mode and collapses the card');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'saving a mode dismisses the message on this page');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'started site shows no gallery after saving a mode');
   assert(await page.getByTestId('questions-body').isVisible(), 'paste mode shows the questions');
   await goPage('contact');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'a fresh empty page shows no message after site-wide dismissal');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'a fresh empty page on a started site shows no gallery');
   assert(await page.getByTestId('questions-body').isVisible(), 'questions are open on the fresh page');
   assert((await page.getByTestId('work-type').inputValue()) === '', 'kind of work is not prefilled');
   assert((await page.getByTestId('work-type').getAttribute('placeholder')) === 'UX design, photography, illustration...', 'kind of work shows example placeholders');
   assert((await page.getByTestId('writing-advice').count()) === 0, 'paste mode keeps advice behind the header button');
-  step('closed Copypasta default, empty message, manual mode, and mode switch work');
+  step('closed Copypasta default, theme gallery, manual mode, and mode switch work');
 
   const drawerOpen = async () => (await page.getByTestId('drawer-toggle').getAttribute('aria-expanded')) === 'true';
   /** Open the drawer if it is closed. */
@@ -810,15 +884,9 @@ try {
   await frame.getByRole('heading', { level: 1 }).waitFor();
   step('Site style drawer opens and takes focus');
   assert((await page.getByTestId('style-fonts-note').count()) === 0, 'no CDN note in the style drawer');
-  // Two tabs, Design first; Done is the only commit, no Use this design.
-  assert((await page.getByTestId('style-tab-design').getAttribute('aria-selected')) === 'true', 'Design tab selected on first open');
-  assert((await page.getByTestId('design-use').count()) === 0, 'no Use this design button');
-  await page.getByTestId('style-tab-design').focus();
-  await page.keyboard.press('ArrowRight');
-  assert((await page.getByTestId('style-tab-fonts').getAttribute('aria-selected')) === 'true', 'ArrowRight moves to Fonts & colors tab');
-  await page.keyboard.press('ArrowLeft');
-  assert((await page.getByTestId('style-tab-design').getAttribute('aria-selected')) === 'true', 'ArrowLeft moves back to Design tab');
-  await page.getByTestId('style-tab-fonts').click();
+  // Fonts and colors only: the gallery replaced the Design tab.
+  assert((await page.getByTestId('style-tab-design').count()) === 0, 'Site style has no Design tab');
+  assert(await page.getByTestId('style-panel-fonts').isVisible(), 'fonts and colors show at once');
   // Font picker: names preview in their own font, role filtering holds.
   await page.getByTestId('style-heading-font').click();
   const fraunces = page.getByTestId('style-heading-font-option').filter({ hasText: 'Fraunces' });
@@ -902,127 +970,73 @@ try {
   assert(look.primary === '#0b6e4f', 'Escape reverts to the style at open');
   step('drawer: preset, primary, reset, Done keeps, Cancel and Escape revert');
 
-  // Design switching: Editorial preview shows its own fonts and colors
-  // despite Classic customizations, Done commits; Cancel discards a
-  // preview; Done switching back restores Classic's stash.
-  // Content and hand edits ride along untouched.
+  // Design picking: the gallery is the picker on a started site too.
+  // Miniatures keep sample content; clicking applies at once (no
+  // see-before-committing step) and returns to the real page. Each
+  // design shows its own fonts and colors despite Classic
+  // customizations; switching back restores Classic's stash. Escape
+  // and Close leave the gallery unchanged. Content and hand edits
+  // ride along untouched.
   const savedDesign = () => page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return { active: p.activeDesignId, classicPrimary: p.designs?.classic?.tokens?.primary, hasIdentity: 'identity' in p,
       title: p.pages.find((d: { pageType: string; content?: { title: string } }) => d.pageType === 'caseStudy' && d.content)?.content?.title };
   });
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  assert((await page.getByTestId('design-classic').getAttribute('aria-pressed')) === 'true', 'Classic is the current design');
-  assert((await page.getByTestId('design-identity').count()) === 0, 'no Keep my fonts & colors toggle');
-  await page.getByTestId('design-editorial').click();
+  await page.getByTestId('designs').click();
+  await page.getByTestId('theme-gallery-empty').waitFor();
+  assert((await page.locator('.theme-card').count()) === 5, 'gallery on a started site shows all five designs');
+  assert((await page.getByTestId('theme-classic').getAttribute('aria-pressed')) === 'true', 'Classic is marked current');
+  assert((await page.getByTestId('theme-gallery-empty').innerText()).includes('Maya Chen') === false, 'gallery heading does not leak sample names');
+  await page.keyboard.press('Escape');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'Escape closes the gallery');
+  assert((await savedDesign()).active === 'classic', 'Escape leaves the design unchanged');
+  await frame.locator('.pc-card').first().waitFor();
+  await page.getByTestId('designs').click();
+  await page.getByTestId('theme-gallery-empty').waitFor();
+  await page.getByTestId('theme-close').click();
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'Close closes the gallery');
+  assert((await savedDesign()).active === 'classic', 'Close leaves the design unchanged');
+  step('design gallery: opens on started site, Escape and Close leave it unchanged');
+
+  await pickDesign('editorial');
   await frame.locator('.pc-index-row').first().waitFor();
-  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-editorial'), 'preview shows Editorial before committing');
   assert((await frame.locator('.pc-index-num').count()) === 0, 'Editorial listing has no decorative numbers');
-  assert((await savedDesign()).active === 'classic', 'previewing Editorial does not commit it');
+  assert((await savedDesign()).active === 'editorial', 'picking Editorial applies it at once');
+  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
+  assert(!(await savedDesign()).hasIdentity, 'no identity layer is saved');
   look = await previewStyle();
   assert(look.primary === '#9a3412', `Editorial shows its own colors, not Classic's custom primary (${look.primary})`);
   assert(look.css.includes('Georgia'), 'Editorial shows its own serif, not Classic fonts');
-  // Tab switch loses nothing: the preview survives the round trip.
-  await page.getByTestId('style-tab-fonts').click();
-  assert(await page.getByTestId('style-panel-fonts').isVisible(), 'Fonts & colors panel shows');
-  await page.getByTestId('style-tab-design').click();
-  assert((await page.getByTestId('design-editorial').getAttribute('aria-pressed')) === 'true', 'Editorial preview survives tab switch');
-  assert((await savedDesign()).active === 'classic', 'still uncommitted before Done');
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  await frame.locator('.pc-index-row').first().waitFor();
-  assert((await savedDesign()).active === 'editorial', 'Done commits Editorial');
-  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
-  assert(!(await savedDesign()).hasIdentity, 'no identity layer is saved');
-  assert(await frame.locator('.pc-index-row').first().isVisible(), 'Editorial stays after the drawer closes');
-  // Cancel discards a preview: still Editorial afterward.
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
+  await pickDesign('classic');
   await frame.locator('.pc-card').first().waitFor();
-  await page.getByTestId('style-cancel').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  await frame.locator('.pc-index-row').first().waitFor();
-  assert((await savedDesign()).active === 'editorial', 'Cancel discards the Classic preview');
-  // Switch back with Done: Classic cards and its custom primary return.
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
-  await frame.locator('.pc-card').first().waitFor();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
   await waitPrimary('#0b6e4f');
-  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic');
+  assert((await savedDesign()).active === 'classic', 'picking Classic back restores it and its stash');
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after switching designs');
-  step('design switching: Editorial own look, Done commits, Cancel discards, switch back restores stash');
+  step('design gallery: Editorial applies at once, switch back restores stash');
 
-  // Gallery: preview shows the offset listing and its own colors before
-  // committing; Done commits; switching back restores Classic's stash.
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-gallery').click();
+  await pickDesign('gallery');
   await frame.locator('.pc-gal-item').first().waitFor();
-  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-gallery'), 'preview shows Gallery before committing');
-  assert((await savedDesign()).active === 'classic', 'previewing Gallery does not commit it');
+  assert((await savedDesign()).active === 'gallery', 'picking Gallery applies it at once');
   look = await previewStyle();
   assert(look.primary === '#b3401e', `Gallery shows its own colors, not Classic's custom primary (${look.primary})`);
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  await frame.locator('.pc-gal-item').first().waitFor();
-  assert((await savedDesign()).active === 'gallery', 'Done commits Gallery');
-  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
-  await frame.locator('.pc-card').first().waitFor();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('classic');
   await waitPrimary('#0b6e4f');
-  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Gallery');
-  step('design switching: Gallery offset listing preview, Done commits, switch back restores stash');
+  assert((await savedDesign()).active === 'classic', 'switching back restores Classic after Gallery');
+  step('design gallery: Gallery offset listing, switch back restores stash');
 
-  // Index: preview shows the catalog table and its own colors before
-  // committing; Done commits; switching back restores Classic's stash.
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-index').click();
+  await pickDesign('index');
   await frame.locator('.pc-cat-row').first().waitFor();
-  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-index'), 'preview shows Index before committing');
-  assert((await savedDesign()).active === 'classic', 'previewing Index does not commit it');
+  assert((await savedDesign()).active === 'index', 'picking Index applies it at once');
   look = await previewStyle();
   assert(look.primary === '#1d4ed8', `Index shows its own colors, not Classic's custom primary (${look.primary})`);
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  await frame.locator('.pc-cat-row').first().waitFor();
-  assert((await savedDesign()).active === 'index', 'Done commits Index');
-  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
-  await frame.locator('.pc-card').first().waitFor();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('classic');
   await waitPrimary('#0b6e4f');
-  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after Index');
-  step('design switching: Index catalog table preview, Done commits, switch back restores stash');
+  assert((await savedDesign()).active === 'classic', 'switching back restores Classic after Index');
+  step('design gallery: Index catalog table, switch back restores stash');
 
-  // iDesign: preview shows the tile listing and its own colors before
-  // committing; Done commits; switching back restores Classic's stash.
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-idesign').click();
+  await pickDesign('idesign');
   await frame.locator('.pc-id-tile').first().waitFor();
-  assert((await frame.locator('body').getAttribute('class'))?.includes('pc-design-idesign'), 'preview shows iDesign before committing');
-  assert((await savedDesign()).active === 'classic', 'previewing iDesign does not commit it');
+  assert((await savedDesign()).active === 'idesign', 'picking iDesign applies it at once');
   look = await previewStyle();
   assert(look.primary === '#0071e3', `iDesign shows its own colors, not Classic's custom primary (${look.primary})`);
   assert(await frame.locator('.pc-id-pill').first().isVisible(), 'iDesign tile shows its pill action');
@@ -1047,22 +1061,12 @@ try {
     return header ? Math.round(header.getBoundingClientRect().height) : -1;
   });
   assert(idNav === 44, `iDesign nav bar is 44px (${idNav})`);
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
-  await frame.locator('.pc-id-tile').first().waitFor();
-  assert((await savedDesign()).active === 'idesign', 'Done commits iDesign');
-  assert((await savedDesign()).classicPrimary === '#0b6e4f', 'Classic customizations wait in its stash');
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
-  await frame.locator('.pc-card').first().waitFor();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('classic');
   await waitPrimary('#0b6e4f');
-  assert((await savedDesign()).active === 'classic', 'switching back with Done restores Classic after iDesign');
+  assert((await savedDesign()).active === 'classic', 'switching back restores Classic after iDesign');
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after iDesign');
-  step('design switching: iDesign tile preview, Done commits, switch back restores stash');
+  step('design gallery: iDesign tiles, switch back restores stash');
+
 
   // Inspector: selecting a text block replaces the left panel; size and
   // color apply live and persist in Classic's stash; Editorial does not
@@ -1086,20 +1090,10 @@ try {
   await page.getByTestId('panel-back').click();
   await page.getByTestId('image-panel').waitFor({ state: 'detached' });
   assert(await page.getByTestId('mode-build').isVisible(), 'Back restores the left panel');
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-editorial').click();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('editorial');
   await frame.locator('body.pc-design-editorial').waitFor();
   assert((await frame.locator('[data-pc-section="1"] .pc-body[style*="font-size:22px"]').count()) === 0, 'Classic fiddle is gone in Editorial');
-  await page.getByTestId('site-style').click();
-  await page.getByTestId('style-drawer').waitFor();
-  await page.getByTestId('style-tab-design').click();
-  await page.getByTestId('design-classic').click();
-  await page.getByTestId('style-done').click();
-  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('classic');
   await frame.locator('[data-pc-section="1"] .pc-body[style*="font-size:22px"]').waitFor();
   await inspBlock.hover();
   await inspBlock.locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
@@ -1817,7 +1811,7 @@ try {
   // block added by hand creates it
   await openDrawer();
   await addCase();
-  assert(await page.getByTestId('empty-message').isVisible(), 'new case study shows the empty-state message');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'new case study on a started site shows no gallery');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the message leaves Copypasta mode in place');
   await frame.locator('[data-pc-insert]').first().waitFor();
   assert((await frame.getByRole('heading', { level: 1 }).innerText()) === 'New case study', 'a new case study starts with its name in the header');
@@ -1829,7 +1823,6 @@ try {
     return p.pages.find((x: { pageType: string; content?: unknown }) => x.pageType === 'caseStudy' && !x.content);
   }) as { pageType: string; content?: unknown } | undefined;
   assert(newDraft !== undefined, 'the new case study has no content yet');
-  await page.getByTestId('empty-dismiss').click();
   const blankZone = frame.locator('[data-pc-insert]').first();
   await blankZone.hover();
   await blankZone.locator('[data-pc-insert-btn]').click();
@@ -1838,7 +1831,7 @@ try {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled')?.content?.sections?.length === 1;
   });
-  assert((await page.getByTestId('empty-message').count()) === 0, 'the message is gone once the page has content');
+  assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'no gallery once the page has content');
   const blankSaved = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return p.pages.find((x: { content?: { slug: string } }) => x.content?.slug === 'untitled').content;
@@ -1860,7 +1853,7 @@ try {
     return c?.sections?.[0]?.body === 'First words on a blank page.';
   });
   assert((await firstBody.innerText()).includes('First words on a blank page.'), 'the first text block on a blank page is editable and renders the typed text');
-  step('a new case study starts with the empty message, and a block added by hand creates it');
+  step('a new case study on a started site shows no gallery, and a block added by hand creates it');
 
   // Setting a title on the new page renames it in the menu and the address too,
   // while both are still at their placeholder ("New case study" / "untitled").
@@ -1959,30 +1952,22 @@ try {
   assert((await page.getByTestId('reset-modal').count()) === 0, 'Cancel closes the New site confirmation');
   await page.locator('[data-act="reset"]').click();
   await page.getByTestId('reset-confirm').click();
-  await page.getByTestId('empty-message').waitFor();
-  assert((await page.getByTestId('empty-message').innerText()).includes('Copypasta mode'), 'New site shows the empty message at once, naming Copypasta');
+  await page.getByTestId('theme-gallery-empty').waitFor();
+  assert((await page.locator('.theme-card').count()) === 5, 'New site shows the theme gallery at once');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
   assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Done button');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'New site lands on Home');
-  await page.waitForFunction(() => {
-    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
-    const doc = f?.contentDocument;
-    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
-  });
   assert(await page.evaluate(() => {
-    const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
-    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content) && p.settings.draftMode === 'paste';
-  }), 'saved project after New site is the blank starter site in Copypasta mode');
+    const raw = localStorage.getItem('benchdog-works.project.v1')!;
+    const p = JSON.parse(raw);
+    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content) && p.settings.draftMode === 'paste' && !raw.includes('Maya Chen');
+  }), 'saved project after New site is the blank starter site, no sample content saved');
   await page.reload();
   await page.getByText('Benchdog Works').first().waitFor();
-  await page.getByTestId('empty-message').waitFor();
+  await page.getByTestId('theme-gallery-empty').waitFor();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'after reload the card is still closed on Copypasta');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'after reload Home remains current');
-  await page.waitForFunction(() => {
-    const f = document.querySelector<HTMLIFrameElement>('iframe.preview');
-    const doc = f?.contentDocument;
-    return !!doc?.body && doc.querySelectorAll('.pc-card').length === 0 && !doc.body.textContent?.includes('Pocket Loop');
-  });
+  assert((await page.locator('.theme-card').count()) === 5, 'gallery returns after reload on an unstarted site');
   step('New site removes the old case studies from the work list, even after reload');
 
 
@@ -2028,9 +2013,9 @@ try {
   await page.getByTestId('draft-close').click();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
-  assert((await page.getByTestId('empty-message').count()) === 0, 'connecting saved the mode, so the message is done on this page');
+  assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'connecting a mode does not start the site; gallery stays');
   await goPage('about');
-  assert((await page.getByTestId('empty-message').innerText()).includes('Robot mode'), 'message names Robot mode on another empty page');
+  assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'gallery shows on another page while the site is unstarted');
   await goPage('home');
   await page.getByTestId('work-type').fill('Industrial design consulting');
   for (const [name, value] of Object.entries(EXAMPLE_ANSWERS.home)) {
