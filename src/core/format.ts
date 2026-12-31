@@ -120,10 +120,12 @@ export function normalizeUrl(url: string): string {
 
 const NAMED_COLORS = new Set(('black silver gray grey white maroon red purple fuchsia green lime olive yellow navy blue teal aqua orange pink brown gold coral crimson indigo ivory khaki lavender magenta salmon tan tomato turquoise violet beige cyan').split(' '));
 
-/** The CSS color for typed text (hex, rgb, rgba, hsl, hsla, or a common name), or ''. */
+/** The CSS color for typed text (hex, rgb, rgba, hsl, hsla, or a common name), or ''.
+ *  Bare 3- or 6-digit hex is accepted too, as in the Site style hex fields. */
 export function normalizeColor(value: string): string {
   const v = value.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!v) return '';
+  if (/^(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(v)) return `#${v}`;
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(v)) return v;
   if (NAMED_COLORS.has(v)) return v;
   const fn = /^(rgba?|hsla?)\(([^)]+)\)$/.exec(v);

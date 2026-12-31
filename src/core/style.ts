@@ -2,7 +2,7 @@
 // The primary color is set from one hex. There is no separate accent:
 // the primary drives links, buttons, focus rings, and the preview chrome.
 import { DARKROOM_CSS, EDITORIAL_CSS, GALLERY_CSS, IDESIGN_CSS, INDEX_CSS, MEDIA_CSS, SITE_CSS } from './site-css.ts';
-import type { PresetId } from './types.ts';
+import type { ColorMode, PresetId } from './types.ts';
 import { CORNER_RADII, FONT_IDS, type CornerRadius, type CustomFont, type FontId, type FontRef, type SiteStyle } from './types.ts';
 
 const AA_RATIO = 4.5;
@@ -263,32 +263,123 @@ export function headerInk(header: string, text: string): string {
   return contrastRatio(INK_LIGHT, header) >= contrastRatio(INK_DARK, header) ? INK_LIGHT : INK_DARK;
 }
 
-function formatRatio(ratio: number): string {
-  return (Math.round(ratio * 10) / 10).toFixed(1);
+function hexToHsl(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = max === r ? (g - b) / d + (g < b ? 6 : 0)
+    : max === g ? (b - r) / d + 2
+    : (r - g) / d + 4;
+  h *= 60;
+  return [h, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0]
+    : h < 120 ? [x, c, 0]
+    : h < 180 ? [0, c, x]
+    : h < 240 ? [0, x, c]
+    : h < 300 ? [x, 0, c]
+    : [c, 0, x];
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round((v + m) * 255)))
+    .toString(16).padStart(2, '0');
+  return `#${ch(r)}${ch(g)}${ch(b)}`;
 }
 
 /**
- * Plain warnings for the pairs a person sets: text on the page background, and
- * the letters actually painted on the brand field. A dark band gets light letters
- * automatically, so it is not flagged for the dark text color it never shows.
+ * The nearest color to `color` that meets `floor` against `background`,
+ * same hue and saturation, lightness moved as little as possible. This
+ * only ever proposes: the drawer offers it as a clickable chip and the
+ * person decides. A color that already passes comes back unchanged.
  */
-export function styleContrastWarnings(input?: unknown, presetId: PresetId = 'classic'): string[] {
-  const s = resolveStyle(input);
-  const warnings: string[] = [];
-  const onPage = contrastRatio(s.text, s.background);
-  if (onPage < AA_RATIO) {
-    warnings.push(`Text is hard to read on the page background (${formatRatio(onPage)}:1). It needs at least 4.5:1.`);
-  }
-  // Classic and iDesign paint the brand color as a field with derived
-  // letters; the other designs paint it as ink, derived to AA, so only
-  // the field pair can strand the reader.
-  if (presetId === 'classic' || presetId === 'idesign') {
-    const onBand = contrastRatio(headerInk(s.header, s.text), s.header);
-    if (onBand < AA_RATIO) {
-      warnings.push(`Text is hard to read on the brand color (${formatRatio(onBand)}:1). It needs at least 4.5:1.`);
+export function nearestAaColor(color: string, background: string, floor = AA_RATIO): string {
+  const hex = canonicalHex(color);
+  const bg = canonicalHex(background);
+  if (!hex || !bg || contrastRatio(hex, bg) >= floor) return hex ?? color;
+  const [h, s, l] = hexToHsl(hex);
+  let best: string | null = null;
+  let bestDelta = Infinity;
+  // Walk lightness in fine steps both ways; the first passing hex in
+  // each direction is that direction's nearest, rounding included,
+  // because every candidate is checked as the hex it would paint.
+  for (const dir of [-1, 1] as const) {
+    for (let step = 1; step <= 1000; step++) {
+      const next = l + dir * step * 0.001;
+      if (next < 0 || next > 1) break;
+      const candidate = hslToHex(h, s, next);
+      if (contrastRatio(candidate, bg) >= floor) {
+        if (step * 0.001 < bestDelta) { best = candidate; bestDelta = step * 0.001; }
+        break;
+      }
     }
   }
+  // Black or white always clears 4.5:1, so a suggestion exists; the
+  // fallback only guards a floor above what any color can reach.
+  return best ?? (contrastRatio(INK_DARK, bg) >= contrastRatio(INK_LIGHT, bg) ? INK_DARK : INK_LIGHT);
+}
+
+export type StyleColorField = 'primary' | 'background' | 'text' | 'header';
+
+export interface StyleContrastWarning {
+  field: StyleColorField;
+  ratio: number;
+  /** Short fact, e.g. "Primary contrast is too low against colors in light mode." */
+  message: string;
+  /** Surface the color was checked against; the chip's hex text paints in it. */
+  background: string;
+  /** Nearest AA-passing version of the chosen color, offered as a clickable chip. */
+  suggestion: string;
+}
+
+/**
+ * Plain per-field warnings for the pairs a person sets. Chosen colors
+ * render exactly as chosen; when a pair falls below WCAG AA the drawer
+ * says so beside that field, names the mode it was checked in, and
+ * offers the nearest passing color as a chip the person may click.
+ * Brand color as a field (Classic band and footer, iDesign nav) never
+ * warns: letters on it adapt. Brand color as ink (Editorial, Gallery,
+ * Index wordmark and rules, Darkroom headline) warns and recommends
+ * like the other fields.
+ */
+export function styleFieldContrastWarnings(
+  input?: unknown, presetId: PresetId = 'classic', mode: ColorMode = 'light',
+): StyleContrastWarning[] {
+  const s = resolveStyle(input);
+  const warnings: StyleContrastWarning[] = [];
+  const add = (field: 'primary' | 'text' | 'header', color: string, label: string) => {
+    const ratio = contrastRatio(color, s.background);
+    if (ratio < AA_RATIO) {
+      warnings.push({
+        field, ratio,
+        message: `${label} contrast is too low against colors in ${mode} mode.`,
+        background: canonicalHex(s.background) ?? s.background,
+        suggestion: nearestAaColor(color, s.background),
+      });
+    }
+  };
+  add('primary', s.primary, 'Primary');
+  add('text', s.text, 'Text');
+  if (presetId !== 'classic' && presetId !== 'idesign') {
+    add('header', s.header, 'Brand');
+  }
   return warnings;
+}
+
+export function styleContrastWarnings(
+  input?: unknown, presetId: PresetId = 'classic', mode: ColorMode = 'light',
+): string[] {
+  return styleFieldContrastWarnings(input, presetId, mode)
+    .map((w) => `${w.message} Consider ${w.suggestion}.`);
 }
 
 function googleFontsImport(s: SiteStyle): string {
@@ -335,13 +426,13 @@ function rgbChannels(hex: string): string {
 }
 
 /**
- * Colors derived from the four palette colors, each adjusted until it
- * meets WCAG AA (4.5:1) on the surface it actually sits on. The designed
- * Light/Dark palettes already pass, so derivation leaves them alone; a
- * hand-fiddled color that would strand muted text, links, or button
- * letters below AA is pulled back toward readability instead. Body text
- * itself is never adjusted: that pair is the person's, and the drawer
- * warns instead of blocking.
+ * Colors derived from the four palette colors. The four chosen colors
+ * themselves are never adjusted: primary links and brand ink paint the
+ * exact hex the person picked, and the drawer warns when that pair is
+ * below WCAG AA instead of darkening it behind their back. Only colors
+ * nobody picked directly derive here: muted text, hover/active shades,
+ * button and band letters, surfaces, and the Darkroom overlay, each
+ * held to AA on the surface it sits on where derivation can do that.
  */
 export interface DerivedColors {
   link: string;
@@ -351,9 +442,9 @@ export interface DerivedColors {
   btnActive: string;
   muted: string;
   surface: string;
-  /** Brand color as ink on the page (Editorial/Gallery/Index wordmark
-   *  and footer name), adjusted until AA on the background. Classic and
-   *  iDesign use the brand color as a field instead; see onBand. */
+  /** Brand color as ink on the page (Editorial/Gallery/Index/Darkroom
+   *  wordmark, headline, and footer name): the chosen hex, exact.
+   *  Classic and iDesign use it as a field instead; see onBand. */
   brand: string;
   onBand: string;
   onBandMuted: string;
@@ -378,25 +469,15 @@ function mutedToward(fg: string, bg: string, weight: number, alsoOn: string[] = 
   return mixHex(fg, bg, Math.max(0, w));
 }
 
-/** Move a color toward black or white, whichever its background needs,
- *  until it meets AA on that background. */
-function readableOn(color: string, bg: string, alsoOn: string[] = []): string {
-  const surfaces = [bg, ...alsoOn];
-  if (surfaces.every((surface) => meetsAa(color, surface))) return color;
-  const toward = luminance(bg) > 0.18 ? '#000000' : '#ffffff';
-  let w = 0.08;
-  while (w < 1 && !surfaces.every((surface) => meetsAa(mixHex(color, toward, w), surface))) w += 0.08;
-  return mixHex(color, toward, Math.min(1, w));
-}
-
 export function derivedColors(input?: unknown): DerivedColors {
   const s = resolveStyle(input);
   const darkPage = luminance(s.background) <= 0.18;
   const surface = darkPage ? mixHex(s.background, '#ffffff', 0.07) : '#ffffff';
   const placeholderStripe = mixHex(s.background, s.text, 0.09);
-  // Links and muted text also sit on the gray tile field, card surface,
+  // Muted text also sits on the gray tile field, card surface,
   // placeholder stripes, Gallery's field mat, and file-card tints, so
-  // they are held to AA on the worst of those, not just the page.
+  // it is held to AA on the worst of those, not just the page. Links
+  // paint the chosen primary exactly; the drawer warns below AA.
   const tinted = [
     surface,
     mixHex(s.text, s.background, 0.955),
@@ -404,7 +485,7 @@ export function derivedColors(input?: unknown): DerivedColors {
     mixHex(s.primary, s.background, 0.88),
     mixHex(s.primary, s.background, 0.86),
   ];
-  const link = readableOn(s.primary, s.background, tinted);
+  const link = s.primary;
   // Hover moves away from the background, so it can only gain contrast.
   const linkHover = mixHex(link, darkPage ? '#ffffff' : '#000000', 0.18);
   const btnInk = contrastRatio(INK_LIGHT, s.primary) >= contrastRatio(INK_DARK, s.primary)
@@ -430,7 +511,7 @@ export function derivedColors(input?: unknown): DerivedColors {
     btnActive: mixHex(s.primary, btnShift, 0.2),
     muted: mutedToward(s.text, s.background, 0.34, tinted),
     surface,
-    brand: readableOn(s.header, s.background),
+    brand: s.header,
     onBand,
     onBandMuted: mutedToward(onBand, s.header, 0.34),
     border: mixHex(s.text, s.background, 0.82),

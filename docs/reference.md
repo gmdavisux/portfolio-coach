@@ -62,7 +62,7 @@ The **preview** shows the real page, at desktop width (or "Phone").
      For a text block, Options offers a **Style** section (see below) and **Remove**. Removing always asks first.
      Options also opens the drawer to that block's card in Page settings.
      Options has a **Break before this** checkbox for text blocks and images too.
-   - A **break** makes that block start a new row. Where one exists, a dashed orange line with
+   - A **break** makes that block start a new row. Where one exists, a dashed green line with
      **Row break** and a **Remove break** button sits between the rows. It is there only while you edit, and
      is never in the zip or the published site. Removing a break never asks first; add it again if you change your mind.
    - The subtitle line under the headline is editable too (an empty one shows a hint).
@@ -129,9 +129,15 @@ background, text color, brand color (the band and footer in Classic, the nav bar
 iDesign, the wordmark, footer name, and rules in Editorial, Gallery, and Index), heading font, body font,
 and corners (square, soft, or round). **Reset to default** puts the original look back.
 Source Sans, Source Serif and DM Sans load from Google Fonts, so visitors' browsers will
-contact Google. System fonts and Georgia don't. If the text color is hard to read on the
-page background, or on the brand color where it is a field, the drawer says so (WCAG AA, 4.5:1). **Done** keeps
-everything; ×, Escape, Cancel, or a click outside discards it.
+contact Google. System fonts and Georgia don't. If a color is hard to
+read on the page background (WCAG AA, 4.5:1), the drawer says so beside that field,
+naming light or dark mode, and offers the nearest passing color, same hue, as a
+clickable highlight chip; clicking it applies that color. Brand color where it is a
+field (Classic band, iDesign nav) never warns, because the letters on it adapt;
+where it paints as ink (wordmark, rules, Darkroom headline) it warns and recommends
+like the other fields. Colors are never
+adjusted for you; the exact hex you pick is what paints. **Done** or a click
+outside keeps everything; ×, Escape, or **Cancel** discards it.
 
 **Inspector.** Selecting a block (its **Options** button, clicking an image or a home
 card, or the headline, subtitle, or intro block) replaces the left
@@ -280,7 +286,7 @@ src/core/            pure, unit-tested logic (no DOM)
   render.ts          page renderer, nav, home grid, sitemap, 404, buildSite()
   design.ts          presets as data, per-design stash, switching
   site-css.ts        Benchdog's own stylesheet for generated sites (Classic + Editorial + Gallery + Index + iDesign, no framework)
-  style.ts           Derived contrast-safe colors and the generated stylesheet
+  style.ts           Exact chosen colors, derived secondary colors, and the generated stylesheet
   inspector.ts       Per-element style overrides: sanitize, stash, reset, inline styles
   zip.ts             dependency-free zip writer
   publish.ts         one-commit publish via the GitHub REST API (fetch is injectable)
@@ -324,9 +330,11 @@ these fields existed still load. The Notion spec has not been updated with these
   of work and the prompt will use it, but photographers and builders do not have their own
   questions yet. Site style is one look for the whole site (not per page),
   with a short list of fonts and no way to upload your own.
-- The contrast note checks your text color against the page background and the brand color
-  where it paints a field (Classic, iDesign); where brand is ink it is derived to AA
-  (WCAG AA 4.5:1). It does not check images, buttons, or the large-text rules.
+- The contrast notes check primary, text, and brand ink against the page background
+  at WCAG AA 4.5:1, in the current light or dark mode. Each warning offers the
+  nearest passing color as a clickable highlight chip; brand as a field (Classic,
+  iDesign) does not warn. They never change the chosen
+  color on their own. They do not check images or buttons.
 - Source Sans, Source Serif and DM Sans load from Google Fonts when you choose them, so visitors'
   browsers will contact Google. System fonts and Georgia don't, and work offline.
 - Blocks cannot be reordered or added by hand yet; they can be removed, with no undo. Order comes from the AI's sections.

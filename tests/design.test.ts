@@ -212,7 +212,7 @@ describe('design data and switching', () => {
     const p = migrateProject(filledExample());
     recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
     applyDesignChoice(p, { id: 'gallery' });
-    expect(resolvedDesign(p).style.primary).toBe('#b3401e');
+    expect(resolvedDesign(p).style.primary).toBe('#ad3e1c');
     expect(resolvedDesign(p).preset.imageTreatment).toBe('field');
     recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#123456', radius: 'round' });
     const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
@@ -365,7 +365,7 @@ describe('design data and switching', () => {
     expect(css).toContain('backdrop-filter:saturate(180%) blur(20px)');
     expect(css).toContain('padding-top:44px');
     expect(css).toContain('border-radius:980px');
-    expect(css).toContain('--pc-primary:#0071e3');
+    expect(css).toContain('--pc-primary:#0066cc');
     expect(css).toContain('--pc-paper:#ffffff');
     expect(css).toContain('--pc-ink:#1d1d1f');
     expect(css).not.toContain('fonts.googleapis.com');
@@ -409,10 +409,10 @@ describe('design data and switching', () => {
     expect(meetsAa('#1d1d1f', '#f5f5f7')).toBe(true);
     expect(meetsAa('#6e6e73', '#ffffff')).toBe(true);
     expect(meetsAa('#6e6e73', '#f5f5f7')).toBe(true);
-    // Text links use the shaded accent; the accent itself carries white pill text.
+    // Links paint the exact primary; it also carries white pill text.
     expect(meetsAa('#0066cc', '#ffffff')).toBe(true);
     expect(meetsAa('#0066cc', '#f5f5f7')).toBe(true);
-    expect(meetsAa('#ffffff', '#0071e3')).toBe(true);
+    expect(meetsAa('#ffffff', '#0066cc')).toBe(true);
     // Black tile: title, secondary, and the light link blue.
     expect(meetsAa('#f5f5f7', '#000000')).toBe(true);
     expect(meetsAa('#a1a1a6', '#000000')).toBe(true);
@@ -425,7 +425,7 @@ describe('design data and switching', () => {
     const p = migrateProject(filledExample());
     recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
     applyDesignChoice(p, { id: 'idesign' });
-    expect(resolvedDesign(p).style.primary).toBe('#0071e3');
+    expect(resolvedDesign(p).style.primary).toBe('#0066cc');
     expect(resolvedDesign(p).style.text).toBe('#1d1d1f');
     expect(resolvedDesign(p).style.radius).toBe('round');
     recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#123456', radius: 'square' });

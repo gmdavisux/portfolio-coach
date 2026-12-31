@@ -361,8 +361,8 @@ export const INDEX_CSS = `
  *  Gallery, and Index output are byte-identical with or without it.
  *  Secondary text and the gray field derive from the ink and paper
  *  tokens (about #6e6e73 and #f5f5f7 at the preset values) so Fonts &
- *  colors edits carry; text links shade the accent to #0066cc, which
- *  holds AA on the gray field where #0071e3 alone does not. The black
+ *  colors edits carry; links paint the chosen primary exactly, and
+ *  the preset primary #0066cc holds AA on the gray field. The black
  *  field is the one fixed surface, with its own light secondary. No
  *  listing numbers, no kickers, no gradient text. Frosted nav is the
  *  deliberate glass, earned by the premise; without backdrop-filter it
@@ -587,11 +587,12 @@ a.pc-file-card:hover{border-color:var(--pc-link)}
 .pc-video-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem;min-height:220px;padding:1.5rem;text-align:center;border:2px dashed var(--pc-border);border-radius:.5rem;background:repeating-linear-gradient(45deg,var(--pc-placeholder-bg),var(--pc-placeholder-bg) 12px,var(--pc-placeholder-stripe) 12px,var(--pc-placeholder-stripe) 24px);color:var(--pc-muted)}
 `;
 
-/** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They follow the primary set by siteCss() in the same <style> tag. */
+/** Extra styles used only inside the in-app preview (in-place editing and width bar). Never written to the built site. They use the app green primary, independent of the site theme in the same <style> tag. */
 const EDIT_PREVIEW_CSS = `
+:root{--pc-app-primary:#14753a;--pc-app-primary-rgb:20,117,58;--pc-app-primary-d:#116332;--pc-app-on-primary:#fff;--pc-app-bad:#d92d20}
 [data-pc-field]{cursor:text;border-radius:3px}
-[data-pc-field]:hover{outline:2px dashed rgba(var(--pc-primary-rgb),.45);outline-offset:3px}
-[data-pc-field]:focus{outline:2px solid var(--pc-primary);outline-offset:3px}
+[data-pc-field]:hover{outline:2px dashed rgba(var(--pc-app-primary-rgb),.45);outline-offset:3px}
+[data-pc-field]:focus{outline:2px solid var(--pc-app-primary);outline-offset:3px}
 .pc-editing{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
 .pc-format-bar{position:fixed;z-index:70;display:flex;align-items:center;gap:2px;background:#212529;color:#fff;border-radius:8px;padding:3px;box-shadow:0 8px 24px rgba(0,0,0,.28);font:14px system-ui}
 .pc-format-bar[hidden]{display:none}
@@ -606,16 +607,16 @@ const EDIT_PREVIEW_CSS = `
 .pc-format-link[hidden],.pc-format-color[hidden]{display:none}
 .pc-format-link input,.pc-format-color input{width:13rem;border:0;border-radius:5px;padding:.35rem .5rem;font:inherit}
 .pc-format-swatch{display:block;width:18px;height:14px;border:1.5px solid currentColor;border-radius:4px}
-.pc-format-error{position:absolute;top:calc(100% + 8px);left:0;width:max-content;max-width:19rem;background:#b02a37;color:#fff;border-radius:6px;padding:.35rem .55rem;font-size:.82rem;line-height:1.3;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.pc-format-error{position:absolute;top:calc(100% + 8px);left:0;width:max-content;max-width:19rem;background:var(--pc-app-bad);color:#fff;border-radius:6px;padding:.35rem .55rem;font-size:.82rem;line-height:1.3;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 .pc-format-error[hidden]{display:none}
 .pc-editing::after{content:"Markdown: **bold**  *italic*  - bullet list  [link](https://…)";display:block;margin-top:.5rem;font:12px system-ui;color:#868e96;white-space:normal}
 [data-pc-figure],.pc-file-figure,.pc-video-figure{cursor:pointer;border-radius:6px}
 [data-pc-figure]{position:relative}
-[data-pc-figure]:hover,.pc-file-figure:hover,.pc-video-figure:hover{outline:2px dotted rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
+[data-pc-figure]:hover,.pc-file-figure:hover,.pc-video-figure:hover{outline:2px dotted rgba(var(--pc-app-primary-rgb),.55);outline-offset:3px}
 .pc-crop-btn{position:absolute;top:.5rem;right:.5rem;z-index:5;display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;padding:0;border:1px solid var(--pc-border);border-radius:.375rem;background:var(--pc-paper);color:var(--pc-ink);opacity:0;pointer-events:none;cursor:pointer}
 .pc-crop-btn .pc-icon{width:1rem;height:1rem}
 [data-pc-figure]:hover .pc-crop-btn,[data-pc-figure]:focus-within .pc-crop-btn{opacity:1;pointer-events:auto}
-.pc-crop-btn:hover,.pc-crop-btn:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:none}
+.pc-crop-btn:hover,.pc-crop-btn:focus-visible{background:var(--pc-app-primary);color:var(--pc-app-on-primary);outline:none}
 .pc-cropper{position:absolute;inset:0;z-index:20;background:#000}
 .pc-cropper img{width:100%;height:100%;display:block;object-fit:fill;opacity:.45}
 .pc-crop-rect{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move;touch-action:none}
@@ -623,25 +624,25 @@ const EDIT_PREVIEW_CSS = `
 .pc-crop-handle{position:absolute;width:18px;height:18px;margin:-9px;background:#fff;border:2px solid #333;border-radius:3px;touch-action:none}
 .pc-crop-bar{position:absolute;left:50%;bottom:.5rem;transform:translateX(-50%);z-index:21;display:flex;gap:.4rem}
 .pc-crop-bar button{padding:.3rem .8rem;border:1px solid #333;border-radius:.375rem;background:#fff;color:#111;font:inherit;font-size:.85rem;cursor:pointer}
-.pc-crop-bar button.pc-crop-done{background:#c2410c;border-color:#c2410c;color:#fff}
-[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--pc-primary-rgb),.55);outline-offset:3px}
+.pc-crop-bar button.pc-crop-done{background:var(--pc-app-primary);border-color:var(--pc-app-primary);color:#fff}
+[data-pc-figure]:focus-visible{outline:3px solid rgba(var(--pc-app-primary-rgb),.55);outline-offset:3px}
 [data-pc-empty-image],[data-pc-empty-file]{cursor:pointer}
-[data-pc-empty-image]:hover,[data-pc-empty-file]:hover{border-color:var(--pc-link)}
-[data-pc-empty-image]:focus-visible,[data-pc-empty-file]:focus-visible{outline:3px solid var(--pc-primary);outline-offset:3px}
-.pc-empty-hint{font-size:.875rem;font-weight:600;color:var(--pc-link)}
+[data-pc-empty-image]:hover,[data-pc-empty-file]:hover{border-color:var(--pc-app-primary-d)}
+[data-pc-empty-image]:focus-visible,[data-pc-empty-file]:focus-visible{outline:3px solid var(--pc-app-primary);outline-offset:3px}
+.pc-empty-hint{font-size:.875rem;font-weight:600;color:var(--pc-app-primary-d)}
 .pc-video-url-row{display:flex;gap:.5rem;width:min(34rem,100%)}
 .pc-video-url-row input{flex:1 1 auto;min-width:0;padding:.55rem .7rem;border:1px solid var(--pc-border);border-radius:.375rem;background:var(--pc-paper);color:var(--pc-ink);font:inherit}
-.pc-video-url-row input:focus-visible{outline:3px solid var(--pc-primary);outline-offset:2px}
-.pc-video-url-row input[aria-invalid=true]{border-color:#b02a37}
-.pc-video-url-row button{flex:none;padding:.55rem .9rem;border:1px solid var(--pc-primary);border-radius:.375rem;background:var(--pc-primary);color:var(--pc-on-primary);font:inherit;font-weight:600;cursor:pointer}
-.pc-video-url-row button:hover,.pc-video-url-row button:focus-visible{outline:3px solid var(--pc-primary);outline-offset:2px}
-.pc-video-url-error{min-height:1.2em;color:#b02a37;font-size:.875rem;font-weight:600}
+.pc-video-url-row input:focus-visible{outline:3px solid var(--pc-app-primary);outline-offset:2px}
+.pc-video-url-row input[aria-invalid=true]{border-color:var(--pc-app-bad)}
+.pc-video-url-row button{flex:none;padding:.55rem .9rem;border:1px solid var(--pc-app-primary);border-radius:.375rem;background:var(--pc-app-primary);color:var(--pc-app-on-primary);font:inherit;font-weight:600;cursor:pointer}
+.pc-video-url-row button:hover,.pc-video-url-row button:focus-visible{outline:3px solid var(--pc-app-primary);outline-offset:2px}
+.pc-video-url-error{min-height:1.2em;color:var(--pc-app-bad);font-size:.875rem;font-weight:600}
 @media (max-width:560px){.pc-video-url-row{flex-direction:column}.pc-video-url-row button{align-self:center}}
-.pc-block:hover>.pc-text{outline:2px dotted rgba(var(--pc-primary-rgb),.45);outline-offset:6px;border-radius:4px}
-.pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c;outline-offset:6px;border-radius:4px}
-.pc-block.pc-panel-target [data-pc-figure],.pc-block.pc-panel-target .pc-file-figure,.pc-block.pc-panel-target .pc-video-figure,[data-pc-card].pc-panel-target{outline:2px dotted #c2410c;outline-offset:3px}
+.pc-block:hover>.pc-text{outline:2px dotted rgba(var(--pc-app-primary-rgb),.45);outline-offset:6px;border-radius:4px}
+.pc-block.pc-panel-target>.pc-text{outline:2px dotted var(--pc-app-primary);outline-offset:6px;border-radius:4px}
+.pc-block.pc-panel-target [data-pc-figure],.pc-block.pc-panel-target .pc-file-figure,.pc-block.pc-panel-target .pc-video-figure,[data-pc-card].pc-panel-target{outline:2px dotted var(--pc-app-primary);outline-offset:3px}
 .pc-block{position:relative}
-.pc-block:focus{outline:2px solid rgba(var(--pc-primary-rgb),.2);outline-offset:6px}
+.pc-block:focus{outline:2px solid rgba(var(--pc-app-primary-rgb),.2);outline-offset:6px}
 /* Block controls sit above the block, never in the flow: a horizontal strip with the
    Options and break icon buttons and the width slider, left-aligned to the block. It is
    absolutely positioned, so it adds no height to the page. While hidden, the strip
@@ -655,24 +656,24 @@ const EDIT_PREVIEW_CSS = `
 .pc-block:hover,.pc-block:focus-within{z-index:7}
 .pc-block:hover>.pc-wctl,.pc-block:focus-within>.pc-wctl{opacity:1;pointer-events:auto}
 .pc-wctl button{border:0;background:transparent;color:#343a40;padding:.15rem .4rem;border-radius:4px;font:inherit;cursor:pointer;text-align:center;line-height:1.2}
-.pc-wctl button:focus-visible{outline:2px solid var(--pc-primary)}
-.pc-wctl button[aria-pressed=true]{background:var(--pc-primary);color:var(--pc-on-primary)}
+.pc-wctl button:focus-visible{outline:2px solid var(--pc-app-primary)}
+.pc-wctl button[aria-pressed=true]{background:var(--pc-app-primary);color:var(--pc-app-on-primary)}
 /* Drag handle on the block's left edge and a resize grip on its right edge.
    Both are edit chrome: hidden at rest, shown while the block is hovered or
    holds focus, and faintly visible on touch screens where there is no hover.
    Pointer events do the dragging, so mouse, touch and pen share one path. */
 .pc-drag{position:absolute;left:-14px;top:0;z-index:7;width:22px;height:34px;padding:0;border:1px solid #ced4da;border-radius:6px;background:#fff;color:#868e96;font:15px/1 system-ui;cursor:grab;opacity:0;pointer-events:none;touch-action:none}
 .pc-block:hover>.pc-drag,.pc-block:focus-within>.pc-drag{opacity:1;pointer-events:auto}
-.pc-drag:hover,.pc-drag:focus-visible{color:var(--pc-link);border-color:var(--pc-link);outline:2px solid var(--pc-primary);outline-offset:1px}
+.pc-drag:hover,.pc-drag:focus-visible{color:var(--pc-app-primary-d);border-color:var(--pc-app-primary-d);outline:2px solid var(--pc-app-primary);outline-offset:1px}
 .pc-drag:active{cursor:grabbing}
 .pc-resize{position:absolute;right:-7px;top:0;bottom:0;z-index:7;width:14px;cursor:ew-resize;opacity:0;touch-action:none}
-.pc-resize::after{content:"";position:absolute;right:6px;top:0;bottom:0;border-right:3px solid var(--pc-primary);border-radius:2px}
+.pc-resize::after{content:"";position:absolute;right:6px;top:0;bottom:0;border-right:3px solid var(--pc-app-primary);border-radius:2px}
 .pc-block:hover>.pc-resize,.pc-block:focus-within>.pc-resize{opacity:.55}
 .pc-resize:hover{opacity:1}
 @media (hover:none){.pc-drag{opacity:.85;pointer-events:auto}.pc-resize{width:22px;right:-11px;opacity:.35}}
 .pc-dragging{opacity:.35}
-.pc-ghost{position:fixed;z-index:60;pointer-events:none;opacity:.85;background:#fff;border:2px solid var(--pc-primary);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden}
-.pc-drop-line{position:fixed;z-index:59;pointer-events:none;background:var(--pc-primary);border-radius:2px;box-shadow:0 0 0 1px #fff}
+.pc-ghost{position:fixed;z-index:60;pointer-events:none;opacity:.85;background:#fff;border:2px solid var(--pc-app-primary);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden}
+.pc-drop-line{position:fixed;z-index:59;pointer-events:none;background:var(--pc-app-primary);border-radius:2px;box-shadow:0 0 0 1px #fff}
 .pc-width-readout{position:fixed;z-index:61;pointer-events:none;background:#212529;color:#fff;border-radius:6px;padding:.2rem .55rem;font:600 13px system-ui;transform:translate(-50%,-140%)}
 body.pc-drag-active{cursor:grabbing;user-select:none}
 body.pc-resize-active{cursor:ew-resize;user-select:none}
@@ -683,11 +684,11 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
    dotted line across the gap and a small icon button to remove the break. The hit
    area is the full gap band, shared with the insert zone. */
 .pc-break{position:absolute;left:0;right:0;top:-2rem;height:2rem;opacity:0;pointer-events:none;z-index:8}
-.pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--pc-primary)}
+.pc-break::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dotted var(--pc-app-primary)}
 .pc-rowwrap:hover .pc-break,.pc-rowwrap:focus-within .pc-break{opacity:1}
-.pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--pc-primary);background:#fff;color:var(--pc-primary-emphasis);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
+.pc-break button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);border:1px solid var(--pc-app-primary);background:#fff;color:var(--pc-app-primary-d);border-radius:4px;padding:0 .45rem;font:14px/1.5 system-ui;cursor:pointer;pointer-events:none}
 .pc-rowwrap:hover .pc-break button,.pc-rowwrap:focus-within .pc-break button{pointer-events:auto}
-.pc-break button:hover,.pc-break button:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:2px solid var(--pc-primary);outline-offset:2px}
+.pc-break button:hover,.pc-break button:focus-visible{background:var(--pc-app-primary);color:var(--pc-app-on-primary);outline:2px solid var(--pc-app-primary);outline-offset:2px}
 [data-pc-field=subtitle]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=heading]:empty::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
 [data-pc-field=body]:empty:not(.pc-editing)::before{content:attr(data-placeholder);color:#adb5bd;font-style:italic}
@@ -705,7 +706,7 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-fieldwrap{position:relative}
 .pc-field-remove{position:absolute;top:0;right:0;z-index:5;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:4px;padding:0 .35rem;font:14px/1.4 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-fieldwrap:hover .pc-field-remove,.pc-fieldwrap:focus-within .pc-field-remove{opacity:1;pointer-events:auto}
-.pc-field-remove:hover,.pc-field-remove:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);border-color:var(--pc-link);outline:2px solid var(--pc-primary);outline-offset:2px}
+.pc-field-remove:hover,.pc-field-remove:focus-visible{background:var(--pc-app-primary);color:var(--pc-app-on-primary);border-color:var(--pc-app-primary-d);outline:2px solid var(--pc-app-primary);outline-offset:2px}
 /* A block with both its heading and its body removed: still a block in the preview,
    with a note, so the person can click it and add one back. Never in the built site. */
 .pc-empty-block{padding:1rem;border:2px dashed #ced4da;border-radius:6px;color:#868e96;font:14px system-ui;text-align:center}
@@ -719,27 +720,27 @@ body.pc-resize-active{cursor:ew-resize;user-select:none}
 .pc-rowwrap .pc-row{margin:0}
 .pc-insert{position:absolute;left:0;right:0;top:-2rem;height:2rem;border-radius:6px}
 .pc-insert-end{top:auto;bottom:-2rem}
-.pc-insert:hover,.pc-insert:focus-within{outline:2px dotted var(--pc-primary);outline-offset:3px}
+.pc-insert:hover,.pc-insert:focus-within{outline:2px dotted var(--pc-app-primary);outline-offset:3px}
 .pc-insert-empty{position:relative;min-height:5rem}
 /* Add-a-block zone for the header row: absolute overlay on the header
    section's bottom edge, zero flow height like the body insert zones. */
 .pc-head-insert{top:auto;bottom:-1rem;height:2rem;z-index:8}
 .pc-insert-empty .pc-insert{top:0;bottom:0;height:auto;outline:2px dotted #ced4da;outline-offset:3px}
-.pc-insert-empty .pc-insert:hover,.pc-insert-empty .pc-insert:focus-within{outline:2px dotted var(--pc-primary);outline-offset:3px}
+.pc-insert-empty .pc-insert:hover,.pc-insert-empty .pc-insert:focus-within{outline:2px dotted var(--pc-app-primary);outline-offset:3px}
 .pc-insert-btn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border:1px dashed #adb5bd;background:transparent;color:#495057;border-radius:4px;font:20px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-insert:hover .pc-insert-btn,.pc-insert:focus-within .pc-insert-btn,.pc-insert-open .pc-insert-btn{opacity:1;pointer-events:auto}
-.pc-insert-btn:hover,.pc-insert-btn:focus-visible{border-color:var(--pc-link);color:var(--pc-primary-emphasis);outline:2px solid var(--pc-primary);outline-offset:2px}
+.pc-insert-btn:hover,.pc-insert-btn:focus-visible{border-color:var(--pc-app-primary-d);color:var(--pc-app-primary-d);outline:2px solid var(--pc-app-primary);outline-offset:2px}
 .pc-insert-menu{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);min-width:11rem;display:none;background:#fff;border:1px solid #ced4da;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);padding:2px;z-index:10}
 .pc-insert-open .pc-insert-menu{display:block}
 .pc-insert-menu button{display:block;width:100%;border:0;background:transparent;color:#343a40;padding:.4rem .6rem;border-radius:4px;font:13px system-ui;text-align:left;cursor:pointer}
-.pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);outline:none}
+.pc-insert-menu button:hover,.pc-insert-menu button:focus-visible{background:var(--pc-app-primary);color:var(--pc-app-on-primary);outline:none}
 /* Un-edit button over a hand-edited field: absolute overlay, hover/focus only,
    so revealing it shifts nothing. The anchor wraps only edited fields. */
 .pc-release-anchor{position:relative;display:block}
 .pc-release-inline{display:inline-block}
 .pc-release{position:absolute;top:-.55rem;right:-.55rem;z-index:6;width:1.45rem;height:1.45rem;border:1px solid #ced4da;background:#fff;color:#495057;border-radius:999px;padding:0 0 2px;font:15px/1 system-ui;cursor:pointer;opacity:0;pointer-events:none}
 .pc-release-anchor:hover .pc-release,.pc-release-anchor:focus-within .pc-release{opacity:1;pointer-events:auto}
-.pc-release:hover,.pc-release:focus-visible{background:var(--pc-primary);color:var(--pc-on-primary);border-color:var(--pc-link);outline:2px solid var(--pc-primary);outline-offset:2px;opacity:1;pointer-events:auto}
+.pc-release:hover,.pc-release:focus-visible{background:var(--pc-app-primary);color:var(--pc-app-on-primary);border-color:var(--pc-app-primary-d);outline:2px solid var(--pc-app-primary);outline-offset:2px;opacity:1;pointer-events:auto}
 .pc-fieldwrap .pc-release{right:1.9rem;top:-.2rem}
 `;
 export const EDIT_CSS = EDIT_PREVIEW_CSS + WIDTH_BAR_CSS;

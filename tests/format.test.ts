@@ -49,7 +49,15 @@ describe('color format', () => {
     const r3 = formatSelection(r2.text, r2.start, r2.end, 'color', '');
     expect(r3.text).toBe('Email me today');
   });
+  it('colors a second selection in the same block without touching the first', () => {
+    const first = formatSelection('Pocket Loop', 0, 6, 'color', '#0066cc');
+    const second = formatSelection(first.text, first.text.indexOf('Loop'), first.text.length, 'color', 'ee0000');
+    expect(second.text).toBe('{color:#0066cc}Pocket{/color} {color:#ee0000}Loop{/color}');
+  });
   it('accepts hex, rgb, rgba, hsl, and names; rejects the rest', () => {
+    expect(normalizeColor('ee0000')).toBe('#ee0000');
+    expect(normalizeColor('E00')).toBe('#e00');
+    expect(normalizeColor(' ee0000 ')).toBe('#ee0000');
     expect(normalizeColor('#B02A37')).toBe('#b02a37');
     expect(normalizeColor('rgba(176,42,55,0.8)')).toBe('rgba(176, 42, 55, 0.8)');
     expect(normalizeColor('hsl(210, 50%, 40%)')).toBe('hsl(210, 50%, 40%)');

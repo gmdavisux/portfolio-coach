@@ -6,7 +6,7 @@ import { loadProject, saveProject } from '../src/app/store.ts';
 import {
   DEFAULT_SITE_STYLE, FONT_OPTIONS, LEGACY_DEFAULT_SITE_STYLE,
   builderGoogleFontsUrl, canonicalHex, contrastRatio, customFontCssUrl, customFontId,
-  fontOptionsFor, meetsAa, resolveStyle, sanitizeCustomFontName, siteCss, styleContrastWarnings,
+  fontOptionsFor, meetsAa, nearestAaColor, resolveStyle, sanitizeCustomFontName, derivedColors, siteCss, styleContrastWarnings, styleFieldContrastWarnings,
   styleUsesGoogleFont,
 } from '../src/core/style.ts';
 import type { OutFile, SiteStyle } from '../src/core/types.ts';
@@ -166,15 +166,81 @@ describe('site style', () => {
     expect(contrastRatio('#888888', '#999999')).toBeLessThan(4.5);
 
     const low = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, text: '#888888', background: '#999999' });
-    expect(low.some((w) => /page background/.test(w) && w.includes('4.5'))).toBe(true);
+    expect(low.some((w) => w.startsWith('Text contrast is too low against colors in light mode. Consider #'))).toBe(true);
 
-    const lowBand = styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#777777' });
-    expect(lowBand.some((w) => /brand color/.test(w) && w.includes('4.5'))).toBe(true);
+    // Brand as a field (Classic band, iDesign nav) never warns; the
+    // letters on it adapt. Brand as ink warns and recommends.
+    expect(styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#f2c94c' }, 'classic')).toEqual([]);
+    expect(styleContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#f2c94c' }, 'idesign')).toEqual([]);
+    const lowBrand = styleFieldContrastWarnings({ ...DEFAULT_SITE_STYLE, header: '#f2c94c' }, 'darkroom', 'dark');
+    expect(lowBrand).toHaveLength(1);
+    expect(lowBrand[0].message).toBe('Brand contrast is too low against colors in dark mode.');
+    expect(lowBrand[0].suggestion).toMatch(/^#[0-9a-f]{6}$/);
+    expect(meetsAa(lowBrand[0].suggestion, lowBrand[0].background)).toBe(true);
 
     expect(styleContrastWarnings(DEFAULT_SITE_STYLE)).toEqual([]);
     expect(styleContrastWarnings({
       ...DEFAULT_SITE_STYLE, text: '#112233', background: '#ffffff', header: '#ffffff',
     })).toEqual([]);
+  });
+
+  it('paints chosen colors exactly and warns beside the field below AA', () => {
+    // A light brand and primary on white: both below AA, both exact.
+    const style = { ...DEFAULT_SITE_STYLE, primary: '#e8b4b8', header: '#f2c94c' };
+    const css = siteCss(style, 'editorial');
+    expect(css).toContain('--pc-primary:#e8b4b8');
+    expect(css).toContain('--pc-link:#e8b4b8');
+    expect(css).toContain('--pc-brand:#f2c94c');
+    expect(css).toContain('--pc-band:#f2c94c');
+    expect(derivedColors(style).link).toBe('#e8b4b8');
+    expect(derivedColors(style).brand).toBe('#f2c94c');
+    const warnings = styleFieldContrastWarnings(style, 'editorial');
+    expect(warnings.map((w) => w.field)).toEqual(['primary', 'header']);
+    // Primary gets a short actionable warning with a passing suggestion
+    // in the same hue family (pink stays pink, only darker).
+    expect(warnings[0].message).toBe('Primary contrast is too low against colors in light mode.');
+    expect(warnings[0].suggestion).toMatch(/^#[0-9a-f]{6}$/);
+    expect(meetsAa(warnings[0].suggestion!, '#ffffff')).toBe(true);
+    const [sr, sg, sb] = [1, 3, 5].map((i) => parseInt(warnings[0].suggestion!.slice(i, i + 2), 16));
+    expect(sr).toBeGreaterThan(sg);
+    expect(sb).toBeGreaterThan(sg);
+    // Brand ink recommends too, with the checked-against surface named
+    // so the chip can paint its hex in that color.
+    expect(warnings[1].ratio).toBeLessThan(4.5);
+    expect(warnings[1].message).toBe('Brand contrast is too low against colors in light mode.');
+    expect(warnings[1].background).toBe('#ffffff');
+    expect(meetsAa(warnings[1].suggestion, '#ffffff')).toBe(true);
+    // Mode is named and reassessed: the same colors in Dark say Dark.
+    expect(styleFieldContrastWarnings(style, 'editorial', 'dark')[0].message)
+      .toBe('Primary contrast is too low against colors in dark mode.');
+    // Raising the pair to AA removes the warning; nothing was adjusted.
+    expect(styleFieldContrastWarnings(
+      { ...style, primary: '#7c2d12', header: '#7c2d12' }, 'editorial',
+    )).toEqual([]);
+    // Text and background are exact too, with the warning on Text.
+    const lowText = { ...DEFAULT_SITE_STYLE, text: '#bbbbbb', background: '#ffffff' };
+    expect(siteCss(lowText)).toContain('--pc-ink:#bbbbbb');
+    expect(siteCss(lowText)).toContain('--pc-paper:#ffffff');
+    expect(styleFieldContrastWarnings(lowText).map((w) => w.field)).toEqual(['text']);
+    expect(styleFieldContrastWarnings(lowText)[0].suggestion).toBe(nearestAaColor('#bbbbbb', '#ffffff'));
+  });
+
+  it('nearest AA suggestion keeps hue, moves lightness only, passes', () => {
+    // Yellow on white darkens toward olive-gold, never jumps hue.
+    const yellow = nearestAaColor('#f2c94c', '#ffffff');
+    expect(meetsAa(yellow, '#ffffff')).toBe(true);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(yellow.slice(i, i + 2), 16));
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+    // Dark blue on black lightens instead.
+    const blue = nearestAaColor('#1d2a6b', '#000000');
+    expect(meetsAa(blue, '#000000')).toBe(true);
+    const [br, bg2, bb] = [1, 3, 5].map((i) => parseInt(blue.slice(i, i + 2), 16));
+    expect(bb).toBeGreaterThan(br);
+    expect(bb).toBeGreaterThan(bg2);
+    // Already passing: unchanged. Large-text floor is lower.
+    expect(nearestAaColor('#111111', '#ffffff')).toBe('#111111');
+    expect(contrastRatio(nearestAaColor('#8a8a8a', '#ffffff', 3), '#ffffff')).toBeGreaterThanOrEqual(3);
   });
 
   it('persists style and reloads it', () => {

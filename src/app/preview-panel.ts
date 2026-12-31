@@ -4,6 +4,7 @@
 import { escapeHtml as esc } from '../core/markdown.ts';
 import { icon } from '../core/icons.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel, type ImageTreatment } from '../core/types.ts';
+import type { OverrideContrastWarning } from '../core/inspector.ts';
 
 /** A card target names its case study by slug; image and text targets use the block index. */
 export type Target = { kind: 'image' | 'text' | 'file' | 'video'; index: number } | { kind: 'card'; slug: string } | { kind: 'head'; field: 'headline' | 'subtitle' | 'lede' };
@@ -39,7 +40,7 @@ export interface PanelModel {
     override: ElementOverride;
     /** Design values shown as placeholders / starting points. */
     defaults: { fontSize: number; color: string; background: string; radius: number; captionSize: number; captionItalic: boolean; treatment: ImageTreatment };
-    contrastWarning: string | null;
+    contrastWarning: OverrideContrastWarning | null;
     designLabel: string;
   };
 }
@@ -93,6 +94,14 @@ export interface PanelActions {
 }
 
 const FOCUSABLE = 'button, input, textarea, select, [href]';
+
+/** Short warning plus a clickable highlight chip: the nearest passing
+ *  color as the background, its hex in the surface color it was
+ *  checked against. */
+function contrastWarningHtml(warning: OverrideContrastWarning | null | undefined): string {
+  if (!warning) return '';
+  return `${icon('triangleAlert')}<span>${esc(warning.message)} Consider <span class="contrast-try"><button type="button" class="contrast-chip" style="background:${warning.suggestion};color:${warning.background}" data-insp-suggestion="${warning.suggestion}" data-testid="insp-suggestion" aria-label="Use ${warning.suggestion} instead">${warning.suggestion}</button>.</span></span>`;
+}
 
 export function createPanel(actions: PanelActions) {
   const layer = document.createElement('div');
@@ -303,7 +312,7 @@ export function createPanel(actions: PanelActions) {
         + numRow(o, { key: 'leading', label: 'Leading', unit: '×', step: 0.05, def: 1.65 })
         + alignRow(o, 'align', 'Alignment');
       color = colorRow(o, 'color', 'Text color', d.color)
-        + `<small class="insp-warn" data-insp-warn role="alert">${ins.contrastWarning ? esc(ins.contrastWarning) : ''}</small>`;
+        + `<small class="insp-warn" data-insp-warn role="alert">${contrastWarningHtml(ins.contrastWarning)}</small>`;
     }
     if (ins.kind === 'text' || ins.kind === 'head' || ins.kind === 'image' || ins.kind === 'card' || ins.kind === 'file' || ins.kind === 'video') {
       space = numRow(o, { key: 'spaceBefore', label: 'Space before', unit: 'px', step: 4, def: 0 })
@@ -483,7 +492,16 @@ export function createPanel(actions: PanelActions) {
     const all = layer.querySelector<HTMLButtonElement>('[data-insp-reset-all]');
     if (all) all.disabled = !m?.inspector || !Object.keys(m.inspector.override).length;
     const warn = layer.querySelector<HTMLElement>('[data-insp-warn]');
-    if (warn) warn.textContent = m?.inspector?.contrastWarning ?? '';
+    if (warn) {
+      // Same mid-click guard as the style drawer: do not replace an
+      // unchanged suggestion chip while it is being clicked.
+      const w = m?.inspector?.contrastWarning;
+      const signature = w ? `${w.message}|${w.suggestion}` : '';
+      if (warn.dataset.warningSignature !== signature) {
+        warn.dataset.warningSignature = signature;
+        warn.innerHTML = contrastWarningHtml(w);
+      }
+    }
     const hex = row?.querySelector<HTMLElement>('.insp-hex');
     if (hex && m?.inspector) {
       const v = (m.inspector.override as Record<string, unknown>)[key];
@@ -493,6 +511,16 @@ export function createPanel(actions: PanelActions) {
   layer.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
+    if (open && b.hasAttribute('data-insp-suggestion')) {
+      const err = actions.setOverride(open, 'color', b.dataset.inspSuggestion);
+      if (err) { inspError(err); return; }
+      inspError('');
+      const input = layer.querySelector<HTMLInputElement>('[data-insp-key="color"]');
+      if (input && b.dataset.inspSuggestion) input.value = b.dataset.inspSuggestion;
+      refreshInspRow('color');
+      input?.focus();
+      return;
+    }
     if (open && b.hasAttribute('data-insp-step')) {
       const key = b.dataset.inspStep as ElementOverrideKey;
       const input = layer.querySelector<HTMLInputElement>(`[data-insp-key="${key}"]`);

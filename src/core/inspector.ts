@@ -5,7 +5,7 @@
 // from every design. Undo Edits does not reset them; the inspector's own
 // reset does. Values are sanitized here, once, so the renderer can emit
 // them as inline styles without trusting stored data.
-import { canonicalHex, contrastRatio } from './style.ts';
+import { canonicalHex, contrastRatio, nearestAaColor } from './style.ts';
 import { ensureDesignState, resolvedDesign } from './design.ts';
 import type { ElementOverride, ElementOverrideKey, ImageTreatment, SiteProject } from './types.ts';
 
@@ -113,16 +113,41 @@ export function purgeElementOverrides(project: SiteProject, ids: Iterable<string
   }
 }
 
+export interface OverrideContrastWarning {
+  message: string;
+  /** Surface the color was checked against; the chip's hex text paints in it. */
+  background: string;
+  /** Nearest passing version of the chosen color, offered as a chip. */
+  suggestion: string;
+  ratio: number;
+  floor: number;
+}
+
 /** Inline contrast check for a chosen text color. Warns, never blocks:
- *  body text wants 4.5:1, large text 3:1. */
-export function overrideContrastWarning(
+ *  body text wants 4.5:1, large text 3:1. The suggestion is the nearest
+ *  passing color, same hue; clicking its chip is the person's choice. */
+export function overrideContrastWarningInfo(
   color: string | undefined, background: string, fontSize?: number,
-): string | null {
+  mode: 'light' | 'dark' = 'light',
+): OverrideContrastWarning | null {
   if (!color) return null;
   const ratio = contrastRatio(color, background);
   const floor = (fontSize ?? 16) >= 24 ? 3 : 4.5;
   if (ratio >= floor) return null;
-  return `Low contrast: ${ratio.toFixed(1)} to 1 against its background. Readable text is at least ${floor} to 1. You can keep it.`;
+  return {
+    message: `Text contrast is too low against colors in ${mode} mode.`,
+    background: canonicalHex(background) ?? background,
+    suggestion: nearestAaColor(color, background, floor),
+    ratio, floor,
+  };
+}
+
+export function overrideContrastWarning(
+  color: string | undefined, background: string, fontSize?: number,
+  mode: 'light' | 'dark' = 'light',
+): string | null {
+  const warning = overrideContrastWarningInfo(color, background, fontSize, mode);
+  return warning ? `${warning.message} Consider ${warning.suggestion}.` : null;
 }
 
 // ---------- inline styles for the renderer ----------

@@ -20,11 +20,11 @@ import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
 import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
-import { DEFAULT_SITE_STYLE, FONT_OPTIONS, builderGoogleFontsUrl, derivedColors, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
+import { DEFAULT_SITE_STYLE, FONT_OPTIONS, builderGoogleFontsUrl, derivedColors, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleFieldContrastWarnings, styleUsesGoogleFont, type FontRole, type StyleContrastWarning } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
 import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type ColorMode, type HeaderField, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
 import { PRESETS, presetOf, applyColorMode, applyDesignChoice, colorModeOf, ensureDesignState, isColorMode, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
-import { elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
+import { elementOverride, overrideContrastWarningInfo, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
 import { dragCrop, fullCrop, isFullCrop, type CropEdge, type ImageCrop } from '../core/crop.ts';
@@ -64,9 +64,9 @@ let pageMenuOpen = false;
 let addMenuOpen = false;
 /** Advice for writing, behind the ? button in the header bar. */
 let adviceOpen = false;
-/** Style as it was when the drawer opened. Everything except Done restores
+/** Style as it was when the drawer opened. Cancel, Escape, and the × restore
  *  it exactly, including the added-font library, so a font added during the
- *  session is removed again. Done is the one commit for fonts and colors;
+ *  session is removed again. Done and a click on the mask keep the edits;
  *  the design itself is picked in the theme gallery, not here. */
 let styleSnapshot: SiteStyle | null = null;
 /** Color mode as it was when the drawer opened; Cancel restores it too. */
@@ -312,6 +312,7 @@ function render(): void {
   const pages = app.querySelector('.pages-scroll');
   if (pages) pages.scrollTop = pagesTop;
   fitThemeThumbs();
+  observeThemeThumbs();
   wireThemeThumbs();
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   if (frame) {
@@ -379,6 +380,7 @@ function setDrawer(open: boolean, focusToggle = false): void {
   if (left) left.innerHTML = pageMenu(current()) + drawerToggle();
   if (focusToggle) app.querySelector<HTMLElement>('[data-testid=drawer-toggle]')?.focus();
   fitPreview();
+  fitThemeThumbs();
 }
 
 /** Redraw only the drawer's controls (so the preview, its scroll and an open Options panel stay put). */
@@ -416,9 +418,9 @@ function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
   return `${staleNotice(d)}
   ${pageSettingsHtml({ draft: d, page: c, drafts: project.pages, hasFile: (k) => !!images[k], fileUrl: objectUrl, open: openSections })}
   <div class="settings-danger">
-    <button type="button" data-act="start-over" data-testid="start-over" class="danger ghost">Start this page over</button>
+    <button type="button" data-act="start-over" data-testid="start-over" class="danger">${icon('rotateCcw')}Start this page over</button>
     <p class="danger-help">Removes this page's copy and your edits. Your answers stay.</p>
-    ${d.pageType === 'caseStudy' ? '<button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button>' : ''}
+    ${d.pageType === 'caseStudy' ? `<button type="button" data-act="remove-case" data-testid="remove-case" class="danger">${icon('trash')}Remove this case study</button>` : ''}
   </div>`;
 }
 
@@ -429,7 +431,7 @@ function unbuiltSettingsPanel(): string {
 }
 
 function removeCaseButton(): string {
-  return `<div class="settings-danger"><button type="button" data-act="remove-case" data-testid="remove-case" class="danger ghost">Remove this case study</button></div>`;
+  return `<div class="settings-danger"><button type="button" data-act="remove-case" data-testid="remove-case" class="danger">${icon('trash')}Remove this case study</button></div>`;
 }
 
 // ---------- the right side: always the preview ----------
@@ -505,13 +507,32 @@ function themeGalleryHtml(): string {
 function fitThemeThumbs(): void {
   app.querySelectorAll<HTMLIFrameElement>('.theme-thumb-frame').forEach((frame) => {
     const thumb = frame.parentElement;
-    if (!thumb) return;
+    if (!thumb || !thumb.clientWidth || !thumb.clientHeight) return;
     const w = Number(frame.dataset.w) || DESKTOP_W;
     const scale = thumb.clientWidth / w;
     frame.style.cssText = `width:${w}px;height:${thumb.clientHeight / scale}px;transform:scale(${scale})`;
   });
 }
 window.addEventListener('resize', fitThemeThumbs);
+/** Refit whenever a thumbnail's box changes size without a render or
+ *  window resize: toggling the drawer while the gallery is open
+ *  changes the stage width and the grid columns, and a miniature
+ *  left at the old scale reads as oversized/zoomed (Gary, Dec 31).
+ *  Re-observed on every render; the observer also fires once on
+ *  observe, so a reopened gallery refits after layout settles. */
+let thumbObserver: ResizeObserver | null = null;
+let thumbFitQueued = false;
+function observeThemeThumbs(): void {
+  thumbObserver?.disconnect();
+  const thumbs = app.querySelectorAll('.theme-thumb');
+  if (!thumbs.length || typeof ResizeObserver === 'undefined') return;
+  thumbObserver = new ResizeObserver(() => {
+    if (thumbFitQueued) return;
+    thumbFitQueued = true;
+    requestAnimationFrame(() => { thumbFitQueued = false; fitThemeThumbs(); });
+  });
+  thumbs.forEach((t) => thumbObserver!.observe(t));
+}
 
 /** Let each miniature scroll, and forward a plain click inside it to
  *  the card's pick button. Sample links never navigate, nothing in
@@ -1077,14 +1098,14 @@ function resultBlock(r: CheckResult): string {
 }
 
 /** Assumptions and open questions, collapsed at the bottom of Build.
- *  A red badge marks them until the user opens the accordion once; applying
+ *  A warning badge marks them until the user opens the accordion once; applying
  *  a new reply (build or revise) brings the badge back. */
 function aiNotes(d: PageDraft): string {
   const c = d.content!;
   const total = c.assumptions.length + c.openQuestions.length;
   if (!total) return '';
   const list = (title: string, xs: string[]) => xs.length ? `<div class="notes"><strong>${title}</strong><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-  const badge = d.notesReviewed ? '' : '<span class="notes-badge" data-testid="ai-notes-badge" aria-hidden="true">!</span><span class="visually-hidden">, not reviewed yet</span>';
+  const badge = d.notesReviewed ? '' : `<span class="notes-badge" data-testid="ai-notes-badge" aria-hidden="true">${icon('triangleAlert')}</span><span class="visually-hidden">, not reviewed yet</span>`;
   return `<details class="ai-notes" data-testid="ai-notes" data-notes-for="${d.id}">
     <summary>${badge}<span>AI assumptions and open questions</span><span class="ai-notes-count">${total}</span><span class="chev" aria-hidden="true"></span></summary>
     ${list('The AI assumed (check these before publishing):', c.assumptions)}
@@ -1170,8 +1191,14 @@ function fitPreview(): void {
 window.addEventListener('resize', fitPreview);
 window.visualViewport?.addEventListener('resize', fitPreview);
 
+let reloadTimer: number | undefined;
 /** Redraw the preview from the saved page, keeping the scroll position. */
 function reloadPreview(): void {
+  // An immediate redraw supersedes a pending debounced one. Letting the
+  // timer fire anyway replaced the preview document a second time, which
+  // could land mid-click and eat the click (panel never opened).
+  window.clearTimeout(reloadTimer);
+  reloadTimer = undefined;
   const frame = app.querySelector<HTMLIFrameElement>('iframe.preview');
   const d = current();
   if (!frame || !d) return;
@@ -1180,7 +1207,6 @@ function reloadPreview(): void {
   if (frame.contentDocument === wiredPreview) previewScroll = frame.contentWindow?.scrollY ?? previewScroll;
   frame.srcdoc = previewHtml(d);
 }
-let reloadTimer: number | undefined;
 /** Redraw soon, so typing in a panel field does not redraw the page on every key. */
 function reloadPreviewSoon(): void {
   window.clearTimeout(reloadTimer);
@@ -1347,9 +1373,11 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const el = field(e.target);
     if (el) apply(el, readText(el));
   });
-  doc.addEventListener('focusout', (e) => {
-    const el = field(e.target);
-    if (!el) return;
+  // Leaving a field renders its marks again. The format toolbar is the one
+  // exception: focus moving into its link/color input must keep the source
+  // text (and the selection offsets into it) exactly as they are, or a
+  // second color in the same block would aim past the rendered words.
+  const finishField = (el: HTMLElement) => {
     if (FORMAT_FIELDS.has(el.dataset.pcField!)) {
       el.classList.remove('pc-editing');
       delete el.dataset.editing;
@@ -1362,6 +1390,13 @@ function wirePreview(frame: HTMLIFrameElement): void {
         el.innerHTML = inline(el.dataset.pcField === 'title' ? (parts?.headline ?? stored(el)) : (parts?.subtitle ?? stored(el)));
       }
     } else el.textContent = stored(el);
+  };
+  doc.addEventListener('focusout', (e) => {
+    const el = field(e.target);
+    if (!el) return;
+    const next = e.relatedTarget as Element | null;
+    if (next?.closest('.pc-format-bar')) return;
+    finishField(el);
   });
   // Floating B / I / Link toolbar for selected body text. It edits the
   // Markdown source in place, so the saved page keeps ordinary Markdown.
@@ -1382,8 +1417,9 @@ function wirePreview(frame: HTMLIFrameElement): void {
     <span class="pc-format-color" hidden>
       <input type="text" data-testid="format-color-value" placeholder="#b02a37 or rgb(176, 42, 55)" aria-label="Text color value">
       <button type="button" data-format-color-apply data-testid="format-color-apply">Apply</button>
-      <span class="pc-format-error" data-testid="format-color-error" role="alert" hidden>Not a valid color. Try #b02a37, rgb(176, 42, 55), or rgba(176, 42, 55, 0.8). Leave empty to remove color.</span>
-    </span>`;
+      <span class="pc-format-error" data-testid="format-color-error" role="alert" hidden>Not a valid color. Try ee0000, #b02a37, rgb(176, 42, 55), or rgba(176, 42, 55, 0.8). Leave empty to remove color.</span>
+    </span>
+    <button type="button" data-format-close data-testid="format-close" aria-label="Close formatting" title="Close">${icon('x')}</button>`;
   doc.body.append(formatBar);
   const linkBox = formatBar.querySelector<HTMLElement>('.pc-format-link')!;
   const linkInput = formatBar.querySelector<HTMLInputElement>('[data-testid="format-url"]')!;
@@ -1401,6 +1437,16 @@ function wirePreview(frame: HTMLIFrameElement): void {
     colorBox.hidden = true;
     colorError.hidden = true;
     colorInput.value = '';
+  };
+  // Dismissing by hand (close button, Escape) returns focus to the words.
+  // Clicking away finishes the field instead, since focus is going
+  // somewhere else and its blur into the toolbar skipped the rendering.
+  const dismissFormatBar = (refocus: boolean) => {
+    const el = formatTarget?.el;
+    hideFormatBar();
+    if (!el) return;
+    if (refocus) el.focus();
+    else if (el.dataset.editing) finishField(el);
   };
   const selectionOffsets = (el: HTMLElement, range: Range): { start: number; end: number } => {
     const before = range.cloneRange();
@@ -1452,9 +1498,10 @@ function wirePreview(frame: HTMLIFrameElement): void {
     linkError.hidden = true;
     colorError.hidden = true;
     const result = formatSelection(el.textContent ?? '', start, end, kind, url);
-    if (result.text === (el.textContent ?? '')) return;
-    el.textContent = result.text;
-    apply(el, result.text);
+    if (result.text !== (el.textContent ?? '')) {
+      el.textContent = result.text;
+      apply(el, result.text);
+    }
     el.focus();
     const node = el.firstChild;
     if (node) {
@@ -1473,6 +1520,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if ((e.target as Element).closest('button')) e.preventDefault();
   });
   formatBar.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('[data-format-close]')) { dismissFormatBar(true); return; }
     const button = (e.target as Element).closest<HTMLElement>('[data-format]');
     if (button) {
       const kind = button.dataset.format as InlineFormat;
@@ -1506,6 +1554,22 @@ function wirePreview(frame: HTMLIFrameElement): void {
   doc.addEventListener('selectionchange', showFormatBar);
   win.addEventListener('scroll', showFormatBar, true);
   win.addEventListener('resize', showFormatBar);
+  // The toolbar always dismisses: Escape, its close button, or a click
+  // anywhere outside it. A click back into the same field only closes the
+  // link/color box; the fresh selection reopens the bar.
+  doc.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || formatBar.hidden) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    dismissFormatBar(true);
+  });
+  doc.addEventListener('pointerdown', (e) => {
+    if (formatBar.hidden) return;
+    const target = e.target as Element;
+    if (target.closest('.pc-format-bar')) return;
+    if (formatTarget && formatTarget.el.contains(target)) { hideFormatBar(); return; }
+    dismissFormatBar(false);
+  });
 
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && closeInsertMenus(doc)) { e.preventDefault(); return; }
@@ -2354,7 +2418,7 @@ function inspectorModel(t: Target): PanelModel['inspector'] {
       captionItalic: design.preset.id === 'editorial',
       treatment: design.preset.imageTreatment,
     },
-    contrastWarning: overrideContrastWarning(override.color, background, override.fontSize),
+    contrastWarning: overrideContrastWarningInfo(override.color, background, override.fontSize, design.mode),
     designLabel: design.preset.label,
   };
 }
@@ -2705,7 +2769,9 @@ const panel = createPanel({
       : t.kind === 'head' ? `[data-pc-block="head"][data-pc-head-field="${t.field}"]`
       : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
       : `[data-pc-block="${t.kind}"][data-pc-${t.kind}="${t.index}"]`;
-    doc?.querySelector<HTMLElement>(sel)?.focus();
+    // The block was already on screen; scrolling to it on panel close
+    // shifts the preview under the next click.
+    doc?.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   },
 });
 
@@ -2912,18 +2978,31 @@ function ensureBuilderFonts(): void {
   if (link.href !== href) link.href = href;
 }
 
+/** Warning line under a color field, with a clickable highlight chip:
+ *  the nearest passing color as the background, its hex in the surface
+ *  color it was checked against. Clicking is the person's choice,
+ *  never automatic. */
+function styleWarningHtml(warning: StyleContrastWarning | undefined): string {
+  if (!warning) return '';
+  const chip = ` Consider <span class="contrast-try"><button type="button" class="contrast-chip" style="background:${warning.suggestion};color:${warning.background}" data-act="style-suggestion" data-field="${warning.field}" data-color="${warning.suggestion}" data-testid="style-suggestion-${warning.field}" aria-label="Use ${warning.suggestion} instead">${warning.suggestion}</button>.</span>`;
+  return `${icon('triangleAlert')}<span>${esc(warning.message)}${chip}</span>`;
+}
+
 function styleDrawer(): string {
   if (!styleOpen) return '';
   const s = currentStyle();
   const mode = colorModeOf(project);
-  const warnings = styleContrastWarnings(s, resolvedDesign(project).preset.id);
-  const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) =>
-    `<label class="style-field"><span>${label}</span><input type="text" class="style-hex" data-style-hex="${key}" value="${canonicalHex(s[key])}" data-testid="style-hex-${key}" aria-label="${label} hex value" spellcheck="false" autocomplete="off"><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`;
+  const warnings = styleFieldContrastWarnings(s, resolvedDesign(project).preset.id, mode);
+  const color = (key: 'primary' | 'background' | 'text' | 'header', label: string) => {
+    const warning = warnings.find((w) => w.field === key);
+    return `<div class="style-color-field"><label class="style-field"><span>${label}</span><input type="text" class="style-hex" data-style-hex="${key}" value="${canonicalHex(s[key])}" data-testid="style-hex-${key}" aria-label="${label} hex value" spellcheck="false" autocomplete="off"><input type="color" data-style="${key}" value="${canonicalHex(s[key])}" data-testid="style-${key}" aria-label="${label}"></label>`
+      + `<div class="style-field-warn" data-style-warning="${key}" data-testid="style-warning-${key}" role="status"${warning ? '' : ' hidden'}>${styleWarningHtml(warning)}</div></div>`;
+  };
   const radiusBtn = (id: CornerRadius, label: string) =>
     `<button type="button" class="ghost small" data-act="style-radius" data-radius="${id}" data-testid="radius-${id}" aria-pressed="${s.radius === id}">${label}</button>`;
   return `
   <div class="style-layer">
-    <button type="button" class="style-backdrop" data-act="close-style" tabindex="-1" aria-label="Close site style"></button>
+    <button type="button" class="style-backdrop" data-act="mask-style" tabindex="-1" aria-label="Close site style and keep changes"></button>
     <div class="style-drawer" role="dialog" aria-modal="true" aria-labelledby="style-drawer-title" tabindex="-1" data-testid="style-drawer">
       <div class="style-head">
         <h2 id="style-drawer-title">Site style</h2>
@@ -2952,7 +3031,6 @@ function styleDrawer(): string {
       <span class="btn-group" role="group" aria-label="Corners">
         ${radiusBtn('square', 'Square')}${radiusBtn('soft', 'Soft')}${radiusBtn('round', 'Round')}
       </span>
-      <div class="style-warn" data-testid="style-contrast" role="status"${warnings.length ? '' : ' hidden'}>${esc(warnings.join(' '))}</div>
       <button type="button" class="ghost" data-act="style-reset" data-testid="style-reset">Reset to default</button>
       </div>
       <div class="style-foot">
@@ -3041,11 +3119,20 @@ function syncStyleControls(): void {
   app.querySelectorAll<HTMLButtonElement>('[data-radius]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.radius === s.radius));
   });
-  const box = app.querySelector<HTMLElement>('[data-testid=style-contrast]');
-  if (box) {
-    const warnings = styleContrastWarnings(s, resolvedDesign(project).preset.id);
-    box.hidden = warnings.length === 0;
-    box.textContent = warnings.join(' ');
+  const warnings = styleFieldContrastWarnings(s, resolvedDesign(project).preset.id, mode);
+  for (const key of ['primary', 'background', 'text', 'header'] as const) {
+    const box = app.querySelector<HTMLElement>(`[data-style-warning="${key}"]`);
+    if (!box) continue;
+    const warning = warnings.find((w) => w.field === key);
+    box.hidden = !warning;
+    // Rebuilding an unchanged warning would replace the suggestion chip
+    // mid-click: blurring the hex field syncs controls on mousedown,
+    // and a fresh chip node never receives the click.
+    const signature = warning ? `${warning.message}|${warning.suggestion}` : '';
+    if (box.dataset.warningSignature !== signature) {
+      box.dataset.warningSignature = signature;
+      box.innerHTML = styleWarningHtml(warning);
+    }
   }
 }
 
@@ -3105,7 +3192,7 @@ async function addCustomFont(): Promise<void> {
 function closeStyle(commit = false): void {
   if (!styleOpen) return;
   if (commit) {
-    // Done keeps the font and color edits (already recorded as made).
+    // Done and a mask click keep the edits (already recorded as made).
     persist();
   } else if (styleSnapshot) {
     if (styleModeSnapshot) applyColorMode(project, styleModeSnapshot);
@@ -3627,7 +3714,7 @@ app.addEventListener('click', async (e) => {
   }
   if (el.dataset.act === 'close-style') { closeStyle(); return; }
   if (el.dataset.act === 'cancel-style') { closeStyle(); return; }
-  if (el.dataset.act === 'done-style') { closeStyle(true); return; }
+  if (el.dataset.act === 'done-style' || el.dataset.act === 'mask-style') { closeStyle(true); return; }
   if (el.dataset.act === 'open-style') {
     ensureDesignState(project);
     const cur = currentStyle();
@@ -3665,6 +3752,15 @@ app.addEventListener('click', async (e) => {
       themeGalleryPick = null;
       render();
       app.querySelector<HTMLElement>(`[data-testid=theme-${project.activeDesignId}]`)?.focus();
+    }
+    return;
+  }
+  if (el.dataset.act === 'style-suggestion') {
+    const key = el.dataset.field;
+    const hex = canonicalHex(el.dataset.color);
+    if ((key === 'primary' || key === 'text') && hex) {
+      setStyle({ ...currentStyle(), [key]: hex });
+      app.querySelector<HTMLElement>(`[data-style-hex="${key}"]`)?.focus();
     }
     return;
   }

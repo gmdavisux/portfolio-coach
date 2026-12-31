@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyDesignChoice } from '../src/core/design.ts';
 import {
-  elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement,
+  elementOverride, overrideContrastWarning, overrideContrastWarningInfo, purgeElementOverrides, resetElement,
   resetElementProperty, sanitizeOverride, setElementOverride,
 } from '../src/core/inspector.ts';
 import { mergeRevision } from '../src/core/merge.ts';
@@ -157,11 +157,15 @@ describe('inspector overrides', () => {
   });
 
   it('contrast warns below the floor, never blocks', () => {
-    expect(overrideContrastWarning('#777777', '#888888')).toContain('Low contrast');
+    expect(overrideContrastWarning('#777777', '#888888')).toMatch(/^Text contrast is too low against colors in light mode\. Consider #[0-9a-f]{6}\.$/);
+    expect(overrideContrastWarning('#777777', '#888888', 16, 'dark')).toContain('in dark mode');
+    const info = overrideContrastWarningInfo('#777777', '#888888');
+    expect(info?.suggestion).toMatch(/^#[0-9a-f]{6}$/);
+    expect(info?.background).toBe('#888888');
     expect(overrideContrastWarning('#111111', '#ffffff')).toBeNull();
     expect(overrideContrastWarning(undefined, '#ffffff')).toBeNull();
     // Large text has the lower 3:1 floor.
-    expect(overrideContrastWarning('#8a8a8a', '#ffffff', 16)).toContain('Low contrast');
+    expect(overrideContrastWarning('#8a8a8a', '#ffffff', 16)).toContain('too low');
     expect(overrideContrastWarning('#8a8a8a', '#ffffff', 32)).toBeNull();
   });
 });

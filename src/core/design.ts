@@ -80,7 +80,7 @@ export const PRESETS: readonly Preset[] = [
     // Images sit field-backed by default, so gray enterprise screenshots
     // read as exhibits on a mat instead of raw UI at large sizes.
     style: {
-      primary: '#b3401e',
+      primary: '#ad3e1c',
       background: '#f7f6f2',
       text: '#161513',
       header: '#a63a18',
@@ -89,7 +89,7 @@ export const PRESETS: readonly Preset[] = [
       radius: 'square',
     },
     palettes: {
-      light: { primary: '#b3401e', background: '#f7f6f2', text: '#161513', header: '#a63a18' },
+      light: { primary: '#ad3e1c', background: '#f7f6f2', text: '#161513', header: '#a63a18' },
       dark: { primary: '#ff8a5c', background: '#141210', text: '#f5f1ea', header: '#ff8a5c' },
     },
     slots: { nav: 'minimal-corner', intro: 'exhibition', listing: 'offset', caseStudy: 'bleed-breaks' },
@@ -129,13 +129,14 @@ export const PRESETS: readonly Preset[] = [
     // Product-page grammar: slim frosted nav, centered statement, work as
     // large flat tiles alternating white, light gray, and black fields,
     // pill actions, quiet gray footer. Ink #1d1d1f on white, accent
-    // #0071e3 (text links shade it to #0066cc for AA on the gray field;
-    // secondary text derives to about #6e6e73). System sans throughout,
+    // #0066cc, dark enough that links in the exact primary hold AA on
+    // the gray field too; secondary text derives to about #6e6e73.
+    // System sans throughout,
     // so the published site stays self-contained with no CDN. The header
     // token is the frosted nav field, near-black in both modes, so the
     // Site Style header field names the bar the user actually sees.
     style: {
-      primary: '#0071e3',
+      primary: '#0066cc',
       background: '#ffffff',
       text: '#1d1d1f',
       header: '#161617',
@@ -144,7 +145,7 @@ export const PRESETS: readonly Preset[] = [
       radius: 'round',
     },
     palettes: {
-      light: { primary: '#0071e3', background: '#ffffff', text: '#1d1d1f', header: '#161617' },
+      light: { primary: '#0066cc', background: '#ffffff', text: '#1d1d1f', header: '#161617' },
       dark: { primary: '#2997ff', background: '#000000', text: '#f5f5f7', header: '#161617' },
     },
     slots: { nav: 'frosted-slim', intro: 'centered-statement', listing: 'tiles', caseStudy: 'centered-column' },

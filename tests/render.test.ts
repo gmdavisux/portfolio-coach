@@ -405,7 +405,7 @@ describe('insert zones in the editable preview', () => {
     // No always-on outline on non-full-width columns; hover outlines are dotted.
     expect(preview).not.toContain('.pc-block:not(.pc-w-12)');
     expect(preview).toContain('.pc-block:hover>.pc-text{outline:2px dotted');
-    expect(preview).toContain('.pc-block.pc-panel-target>.pc-text{outline:2px dotted #c2410c');
+    expect(preview).toContain('.pc-block.pc-panel-target>.pc-text{outline:2px dotted var(--pc-app-primary)');
     expect(preview).toContain('[data-pc-figure]:hover,.pc-file-figure:hover,.pc-video-figure:hover{outline:2px dotted');
     const built = text(buildSite(p).files, 'work/pocket-loop/index.html');
   });

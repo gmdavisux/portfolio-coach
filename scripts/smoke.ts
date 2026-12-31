@@ -212,12 +212,12 @@ try {
     const selected = document.querySelector('[data-testid=draft-mode-paste]')!.closest('.draft-option')!;
     const unselected = document.querySelector('[data-testid=draft-mode-api]')!.closest('.draft-option')!;
     const radio = document.querySelector('[data-testid=draft-mode-paste]')!;
-    return getComputedStyle(selected).borderColor === 'rgb(194, 65, 12)'
+    return getComputedStyle(selected).borderColor === 'rgb(20, 117, 58)'
       && getComputedStyle(selected).backgroundColor === 'rgb(255, 255, 255)'
       && getComputedStyle(unselected).backgroundColor === 'rgb(255, 255, 255)'
-      && getComputedStyle(radio).borderColor === 'rgb(194, 65, 12)'
+      && getComputedStyle(radio).borderColor === 'rgb(20, 117, 58)'
       && radio.getBoundingClientRect().width === radio.getBoundingClientRect().height;
-  }), 'selected draft option has an orange border and ring on white');
+  }), 'selected draft option has a green border and ring on white');
   await page.getByTestId('draft-close').click();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'Close collapses the card with no mode change');
   await page.getByTestId('draft-change').click();
@@ -460,7 +460,7 @@ try {
   await page.getByTestId('ok').waitFor();
   assert(!(await page.locator('.warnings, .errors, .ok').allInnerTexts()).join('\n').includes('newRow'), 'a leftover newRow in the reply is not shown as an error or warning');
   assert(await page.getByTestId('ai-notes').isVisible(), 'AI notes sit in an accordion at the bottom of Build');
-  assert(await page.getByTestId('ai-notes-badge').isVisible(), 'unreviewed AI notes carry the red badge');
+  assert(await page.getByTestId('ai-notes-badge').isVisible(), 'unreviewed AI notes carry the warning badge');
   assert(!(await page.getByText('The AI assumed').isVisible()), 'assumptions start collapsed');
   await page.getByTestId('ai-notes').locator('summary').click();
   assert(await page.getByText('The AI assumed').isVisible(), 'expanding shows the assumptions before publishing');
@@ -617,6 +617,52 @@ try {
   assert((await outcome.innerText()).includes('*production*'), 'selection toolbar italicizes selected body text');
   await outcome.blur();
   assert((await frame.locator('[data-pc-section="5"] li').count()) === 2, 'markdown list rendered after leaving the block');
+  // Heading colors: a second selection in the same block, bare hex, an
+  // invalid entry corrected and applied, and every way to dismiss the bar.
+  const titleField = frame.locator('[data-pc-field="title"]');
+  const selectTitleWord = async (word: string) => {
+    await titleField.click();
+    await titleField.evaluate((el, w) => {
+      const node = el.firstChild!;
+      const start = (node.textContent ?? '').indexOf(w);
+      const range = el.ownerDocument.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + w.length);
+      const sel = el.ownerDocument.defaultView!.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }, word);
+    await frame.getByTestId('format-bar').waitFor();
+  };
+  await selectTitleWord('Pocket');
+  await frame.getByTestId('format-color').click();
+  await frame.getByTestId('format-color-value').fill('#0066cc');
+  await frame.getByTestId('format-color-apply').click();
+  await selectTitleWord('Loop');
+  await frame.getByTestId('format-color').click();
+  await frame.getByTestId('format-color-value').fill('ee0000');
+  await frame.getByTestId('format-color-apply').click();
+  assert((await saved()).title === '{color:#0066cc}Pocket{/color} {color:#ee0000}Loop{/color}',
+    `bare hex colors the second selection and keeps the first (${(await saved()).title})`);
+  await selectTitleWord('Loop');
+  await frame.getByTestId('format-color').click();
+  await frame.getByTestId('format-color-value').fill('notacolor');
+  await frame.getByTestId('format-color-apply').click();
+  assert(await frame.getByTestId('format-color-error').isVisible(), 'an invalid color shows its error');
+  await frame.getByTestId('format-color-value').fill('#00aa55');
+  assert(!(await frame.getByTestId('format-color-error').isVisible()), 'correcting the entry clears the error');
+  await frame.getByTestId('format-color-apply').click();
+  assert((await saved()).title === '{color:#0066cc}Pocket{/color} {color:#00aa55}Loop{/color}',
+    `Apply works after correcting an invalid entry (${(await saved()).title})`);
+  await page.keyboard.press('Escape');
+  await frame.getByTestId('format-bar').waitFor({ state: 'hidden' });
+  await selectTitleWord('Pocket');
+  await frame.getByTestId('format-close').click();
+  await frame.getByTestId('format-bar').waitFor({ state: 'hidden' });
+  await selectTitleWord('Pocket');
+  await frame.locator('[data-pc-field="subtitle"]').click();
+  await frame.getByTestId('format-bar').waitFor({ state: 'hidden' });
+  step('heading colors: second selection, bare hex, corrected entry applies, bar dismisses three ways');
   const titleEl = frame.locator('[data-pc-field="title"]');
   await titleEl.fill('Pocket Loop: edited in place');
   await titleEl.press('Enter');
@@ -997,7 +1043,26 @@ try {
   await waitPrimary('#0b6e4f');
   look = await previewStyle();
   assert(look.primary === '#0b6e4f', 'Escape reverts to the style at open');
-  step('drawer: light/dark, primary, reset, Done keeps, Cancel and Escape revert');
+  // A mask click commits like Done (Gary, Dec 31).
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-primary').fill('#14532d');
+  look = await previewStyle();
+  assert(look.primary === '#14532d', 'mask-test primary applies before closing');
+  await page.locator('.style-backdrop').click({ position: { x: 4, y: 120 } });
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#14532d');
+  look = await previewStyle();
+  assert(look.primary === '#14532d', 'mask click keeps the chosen primary');
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'site-style', 'mask click closes the drawer and focus returns to the button');
+  // Restore the primary the rest of the run expects.
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  await page.getByTestId('style-primary').fill('#0b6e4f');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await waitPrimary('#0b6e4f');
+  step('drawer: light/dark, primary, reset, Done and mask keep, Cancel and Escape revert');
 
   // Design picking: the gallery is the picker on a started site too.
   // Miniatures keep sample content; clicking applies at once (no
@@ -1026,6 +1091,39 @@ try {
   await page.getByTestId('theme-close').click();
   assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'Close closes the gallery');
   assert((await savedDesign()).active === 'classic', 'Close leaves the design unchanged');
+  // Regression (Gary, Dec 31): reopening after Close showed oversized,
+  // zoomed miniatures. Geometry must be stable across close/reopen,
+  // and toggling the drawer while the gallery is open (stage width
+  // and grid columns change, no render) must refit every miniature.
+  const thumbGeom = () => page.evaluate(() => [...document.querySelectorAll('.theme-card')].map((c) => {
+    const t = c.querySelector('.theme-thumb')!.getBoundingClientRect();
+    const f = c.querySelector('iframe')!.getBoundingClientRect();
+    return [Math.round(t.width), Math.round(f.width)];
+  }));
+  const geomFits = (g: number[][]) => g.length === 6 && g.every(([t, f]) => Math.abs(t - f) <= 1);
+  await page.getByTestId('designs').click();
+  await page.getByTestId('theme-gallery-empty').waitFor();
+  const geomBefore = await thumbGeom();
+  assert(geomFits(geomBefore), `miniatures fit their cards on reopen (${JSON.stringify(geomBefore)})`);
+  await page.getByTestId('theme-close').click();
+  await page.getByTestId('designs').click();
+  await page.getByTestId('theme-gallery-empty').waitFor();
+  assert(JSON.stringify(await thumbGeom()) === JSON.stringify(geomBefore), 'miniature geometry stable across close/reopen');
+  await page.getByTestId('drawer-toggle').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.theme-card')].every((c) => {
+    const t = c.querySelector('.theme-thumb')!.getBoundingClientRect();
+    const f = c.querySelector('iframe')!.getBoundingClientRect();
+    return Math.abs(t.width - f.width) <= 1;
+  }));
+  assert(geomFits(await thumbGeom()), 'miniatures refit when the drawer closes under the open gallery');
+  await page.getByTestId('drawer-toggle').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.theme-card')].every((c) => {
+    const t = c.querySelector('.theme-thumb')!.getBoundingClientRect();
+    const f = c.querySelector('iframe')!.getBoundingClientRect();
+    return Math.abs(t.width - f.width) <= 1;
+  }));
+  assert(JSON.stringify(await thumbGeom()) === JSON.stringify(geomBefore), 'miniatures refit back when the drawer reopens');
+  await page.getByTestId('theme-close').click();
   step('design gallery: opens on started site, Escape and Close leave it unchanged');
 
   await pickDesign('editorial');
@@ -1048,7 +1146,7 @@ try {
   await frame.locator('.pc-gal-item').first().waitFor();
   assert((await savedDesign()).active === 'gallery', 'picking Gallery applies it at once');
   look = await previewStyle();
-  assert(look.primary === '#b3401e', `Gallery shows its own colors, not Classic's custom primary (${look.primary})`);
+  assert(look.primary === '#ad3e1c', `Gallery shows its own colors, not Classic's custom primary (${look.primary})`);
   await pickDesign('classic');
   await waitPrimary('#0b6e4f');
   assert((await savedDesign()).active === 'classic', 'switching back restores Classic after Gallery');
@@ -1068,7 +1166,7 @@ try {
   await frame.locator('.pc-id-tile').first().waitFor();
   assert((await savedDesign()).active === 'idesign', 'picking iDesign applies it at once');
   look = await previewStyle();
-  assert(look.primary === '#0071e3', `iDesign shows its own colors, not Classic's custom primary (${look.primary})`);
+  assert(look.primary === '#0066cc', `iDesign shows its own colors, not Classic's custom primary (${look.primary})`);
   assert(await frame.locator('.pc-id-pill').first().isVisible(), 'iDesign tile shows its pill action');
   assert((await frame.locator('.pc-id-pill').first().textContent())?.trim() === 'Learn more', 'iDesign pill says Learn more');
   assert((await frame.locator('[data-pc-field="work-heading"]').count()) === 0, 'iDesign hides the Work heading');
@@ -1197,6 +1295,13 @@ try {
   await page.getByTestId('style-drawer').waitFor();
   assert(await page.getByTestId('style-drawer').getByText('Brand color').isVisible(), 'Classic Site Style labels it Brand color');
   assert((await page.getByTestId('style-hex-header').inputValue()) === '#001e57', 'Classic brand hex is the band navy');
+  // Brand as a field never warns, however light: letters on it adapt.
+  await page.getByTestId('style-hex-header').fill('#f2c94c');
+  await page.getByTestId('style-hex-header').press('Enter');
+  assert(!(await page.getByTestId('style-warning-header').isVisible()),
+    'Classic brand field shows no contrast warning');
+  await page.getByTestId('style-hex-header').fill('#001e57');
+  await page.getByTestId('style-hex-header').press('Enter');
   await page.getByTestId('style-done').click();
   await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
   for (const id of ['editorial', 'gallery', 'index'] as const) {
@@ -1231,8 +1336,65 @@ try {
       });
       assert(brandPaint.brand === 'rgb(20, 83, 45)', `Editorial brand color paints the wordmark (${brandPaint.brand})`);
       assert(brandPaint.footer === 'rgb(20, 83, 45)', `Editorial brand color paints the footer name (${brandPaint.footer})`);
+      // A light brand color paints exactly as chosen, never darkened
+      // behind the user's back; the drawer warns beside the field.
+      await page.getByTestId('style-hex-header').fill('#f2c94c');
+      await page.getByTestId('style-hex-header').press('Enter');
+      const brandWarn = page.getByTestId('style-warning-header');
+      await brandWarn.waitFor();
+      assert(await brandWarn.isVisible(), 'light brand color shows a warning beside its field');
+      assert((await brandWarn.locator('svg').count()) === 1, 'brand warning carries an icon');
+      const warnText = await brandWarn.innerText();
+      assert(warnText.includes('Brand contrast is too low against colors in light mode. Consider #'),
+        `brand ink warning recommends with mode named (${warnText})`);
+      const brandChip = page.getByTestId('style-suggestion-header');
+      assert(await brandChip.isVisible(), 'brand warning offers a suggestion chip');
+      const brandSuggested = (await brandChip.innerText()).trim();
+      assert(/^#[0-9a-f]{6}$/.test(brandSuggested), `brand chip carries a hex (${brandSuggested})`);
+      const brandChipPaint = await brandChip.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { bg: cs.backgroundColor, color: cs.color, height: el.getBoundingClientRect().height };
+      });
+      const rgbOf = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+      assert(brandChipPaint.bg === rgbOf(brandSuggested),
+        `chip background is the suggested color (${brandChipPaint.bg})`);
+      assert(brandChipPaint.color === 'rgb(250, 246, 239)',
+        `chip hex paints in the checked-against surface color (${brandChipPaint.color})`);
+      assert(brandChipPaint.height < 24, `chip is highlight-sized (${brandChipPaint.height}px)`);
+      await page.waitForFunction(() => {
+        const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+        const brand = doc?.body?.querySelector('.pc-brand');
+        return !!brand && getComputedStyle(brand).color === 'rgb(242, 201, 76)';
+      });
+      // Primary warning is short and actionable: the chip carries the
+      // nearest passing color and clicking it applies and clears.
+      await page.getByTestId('style-hex-primary').fill('#e8b4b8');
+      await page.getByTestId('style-hex-primary').press('Enter');
+      const primaryWarn = page.getByTestId('style-warning-primary');
+      await primaryWarn.waitFor();
+      assert((await primaryWarn.innerText()).includes('Primary contrast is too low against colors in light mode. Consider #'),
+        'primary warning is short and names light mode');
+      const chip = page.getByTestId('style-suggestion-primary');
+      assert(await chip.isVisible(), 'primary warning shows a suggestion chip');
+      const suggested = (await chip.innerText()).trim();
+      assert(/^#[0-9a-f]{6}$/.test(suggested), `chip carries a hex (${suggested})`);
+      await page.screenshot({ path: join(ART, 'contrast-warning.png') });
+      await chip.click();
+      assert((await page.getByTestId('style-hex-primary').inputValue()) === suggested,
+        'clicking the chip applies the suggested color');
+      assert(!(await primaryWarn.isVisible()), 'primary warning clears after applying suggestion');
+      // Toggling mode reassesses: a color too dark for Dark warns in Dark.
+      await page.getByTestId('mode-dark').click();
+      await page.getByTestId('style-hex-primary').fill('#123456');
+      await page.getByTestId('style-hex-primary').press('Enter');
+      await primaryWarn.waitFor();
+      assert((await primaryWarn.innerText()).includes('too low against colors in dark mode'),
+        'primary warning reassesses and names dark mode');
+      await page.getByTestId('style-suggestion-primary').click();
+      assert(!(await primaryWarn.isVisible()), 'dark suggestion clears the warning');
       await page.getByTestId('style-reset').click();
       assert((await page.getByTestId('style-hex-header').inputValue()) === '#7c2d12', 'Editorial reset restores brand default');
+      assert(!(await page.getByTestId('style-warning-header').isVisible()), 'brand warning disappears at AA');
     }
     await page.getByTestId('style-done').click();
     await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
@@ -1686,29 +1848,39 @@ try {
   assert((await page.getByTestId('edit-image-1-caption').count()) === 0, 'a visible photo has no caption field in Page settings; it lives in the panel');
   step('the caption, alt text and outline set in Preview are saved; Page settings keeps only the suggested shot for a visible photo');
 
-  // Opening and closing: Escape, click outside, keyboard
-  await imgFigure(1).click();
-  await panelBox.waitFor();
+  // Opening and closing: Escape, click outside, keyboard. A click into the
+  // scaled preview can be eaten if the frame shifts or reloads between
+  // mousedown and mouseup (seen on Gary's Mac: second click after Escape
+  // never opened the panel), so retry the gesture once before waiting.
+  const openPanel = async (gesture: () => Promise<void>) => {
+    await gesture();
+    try {
+      await panelBox.waitFor({ timeout: 3000 });
+    } catch {
+      await gesture();
+      await panelBox.waitFor();
+    }
+  };
+  await openPanel(() => imgFigure(1).click());
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
-  await imgFigure(1).click();
-  await panelBox.waitFor();
+  await openPanel(() => imgFigure(1).click());
   await page.locator('.stage-title').click();
   await panelBox.waitFor({ state: 'detached' });
-  await imgFigure(1).click();
-  await panelBox.waitFor();
+  await openPanel(() => imgFigure(1).click());
   await page.getByTestId('panel-close').click();
   await panelBox.waitFor({ state: 'detached' });
-  await frame.locator('[data-pc-block="image"][data-pc-image="1"]').focus();
-  await page.keyboard.press('Enter');
-  await panelBox.waitFor();
+  await openPanel(async () => {
+    await frame.locator('[data-pc-block="image"][data-pc-image="1"]').focus();
+    await page.keyboard.press('Enter');
+  });
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   step('panel closes with Escape, a click outside, and the X; Enter on a focused image opens it');
 
   // Remove an image and a text block through the confirmation
   const figures = await frame.locator('[data-pc-figure]').count();
-  await imgFigure(1).click();
+  await openPanel(() => imgFigure(1).click());
   await page.getByTestId('panel-remove').click();
   const modal = page.getByTestId('confirm-remove');
   await modal.waitFor();
@@ -1779,17 +1951,13 @@ try {
   // Style picker: change a heading to H3 and its body to Lead in Preview; Preview, the saved page and the built page agree
   const textBlock = (i: number) => frame.locator(`[data-pc-block="text"][data-pc-section="${i}"]`);
   await textBlock(1).waitFor();
-  await textBlock(1).hover();
-  await textBlock(1).locator('[data-pc-open]').click();
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(1).hover(); await textBlock(1).locator('[data-pc-open]').click(); });
   assert(await page.getByTestId('panel-headingLevel-2').isChecked(), 'the style picker starts at H2');
   assert(await page.getByTestId('panel-headingLevel-3').isDisabled(), 'the first heading cannot be H3: no level is skipped');
   await page.keyboard.press('Escape');
   await panelBox.waitFor({ state: 'detached' });
   assert((await textBlock(2).locator('h2').count()) === 1, 'the second block starts with an H2');
-  await textBlock(2).hover();
-  await textBlock(2).locator('[data-pc-open]').click();
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(2).hover(); await textBlock(2).locator('[data-pc-open]').click(); });
   assert((await panelBox.innerText()).includes('Style'), 'a text block panel has a Style section');
   await page.screenshot({ path: join(ART, 'style-picker-panel.png'), fullPage: false });
   await page.getByTestId('panel-headingLevel-3').check();
@@ -1805,9 +1973,7 @@ try {
   await panelBox.waitFor({ state: 'detached' });
   cs = await saved();
   assert(cs.sections[2].headingLevel === 3 && cs.sections[2].bodyStyle === 'lead', 'the saved page has H3 and Lead for that block');
-  await textBlock(3).focus(); // by keyboard: Enter on a focused block opens its panel
-  await page.keyboard.press('Enter');
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(3).focus(); await page.keyboard.press('Enter'); }); // by keyboard
   assert(await page.getByTestId('panel-headingLevel-4').isEnabled(), 'H4 is allowed right after an H3');
   await page.getByTestId('panel-bodyStyle-small').check(); // and Small on the next block
   await textBlock(3).locator('.pc-body.pc-small').waitFor();
@@ -1826,9 +1992,7 @@ try {
   // (The "Approach" block was removed earlier in the flow, so read the heading
   // that is actually on section 2 instead of assuming its text.)
   const headingText2 = await textBlock(2).locator('[data-pc-field="heading"]').innerText();
-  await textBlock(2).hover();
-  await textBlock(2).locator('[data-pc-open]').click();
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(2).hover(); await textBlock(2).locator('[data-pc-open]').click(); });
   assert(!(await page.getByTestId('panel-headingLevel-none').isChecked()), 'the heading is shown before it is removed');
   await page.getByTestId('panel-headingLevel-none').check();
   await textBlock(2).locator('[data-pc-field="heading"]').waitFor({ state: 'detached' });
@@ -1846,9 +2010,7 @@ try {
   assert(!noHeading.includes(`>${headingText2}</h`), 'the built page has no heading for that block');
   assert(!/data-pc-|contenteditable|pc-field-remove/.test(noHeading), 'the built page has no editing markup');
   await buildMode();
-  await textBlock(2).hover();
-  await textBlock(2).locator('[data-pc-open]').click();
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(2).hover(); await textBlock(2).locator('[data-pc-open]').click(); });
   assert(await page.getByTestId('panel-headingLevel-none').isChecked(), 'the panel shows Hide while the heading is removed');
   await page.getByTestId('panel-headingLevel-3').check();
   await textBlock(2).locator('h3.pc-h5[data-pc-field="heading"]').waitFor();
@@ -1867,9 +2029,7 @@ try {
   await textBlock(2).locator('h3.pc-h5').waitFor();
   assert((await textBlock(3).locator('.pc-body').count()) === 0, 'the removed body stays removed after a reload');
   assert((await textBlock(3).locator('h2, h3, h4').count()) === 1, 'the block keeps its heading while its body is removed');
-  await textBlock(3).hover();
-  await textBlock(3).locator('[data-pc-open]').click();
-  await panelBox.waitFor();
+  await openPanel(async () => { await textBlock(3).hover(); await textBlock(3).locator('[data-pc-open]').click(); });
   assert(await page.getByTestId('panel-bodyStyle-none').isChecked(), 'the panel shows Hide while the body is removed');
   await page.getByTestId('panel-bodyStyle-small').check();
   await textBlock(3).locator('.pc-body.pc-small').waitFor();
