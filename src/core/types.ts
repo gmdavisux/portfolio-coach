@@ -160,6 +160,36 @@ export interface Fact {
   handAdded?: boolean;
 }
 
+/** The three header text fields. They keep their roles (h1 headline,
+ *  subtitle line, intro/lede) wherever they sit in the header row. */
+export type HeaderField = 'headline' | 'subtitle' | 'lede';
+export const HEADER_FIELDS: readonly HeaderField[] = ['headline', 'subtitle', 'lede'];
+
+/**
+ * One item in the header section: a header field, or a block added into
+ * the header row by hand. Added blocks keep their content where it always
+ * lives (sections / images / files / videos, marked handAdded) and are
+ * referenced here by stable id, so the AI never writes or drops them and
+ * a revise puts them back. The header row is its own section: body blocks
+ * never wrap onto it.
+ */
+export type HeaderItem =
+  | { kind: 'field'; field: HeaderField }
+  | { kind: 'text' | 'image' | 'file' | 'video'; id: string };
+
+/**
+ * Header layout, present only once the person fiddles with it (moves a
+ * field, sets a field width, adds a block). Absent means the design's own
+ * intro composition: headline, subtitle, intro stacked as designed.
+ * Field widths are structural, like block widths, and carry across
+ * designs; per-element style fiddles stash per design as always.
+ */
+export interface HeaderLayout {
+  items: HeaderItem[];
+  /** Desktop column span per header field. Missing means the design's default. */
+  widths?: Partial<Record<HeaderField, Width>>;
+}
+
 /** The hand-back block the AI returns (```portfolio-page). */
 export interface PortfolioPageV1 {
   schemaVersion: 1;
@@ -178,6 +208,8 @@ export interface PortfolioPageV1 {
   files?: FileBlock[];
   /** Click-to-play videos added by hand. Missing on older saves and AI replies; absent means none. */
   videos?: VideoBlock[];
+  /** Header section layout. Missing on older saves and AI replies; absent means as designed. */
+  header?: HeaderLayout;
   openQuestions: string[];
   assumptions: string[];
   facts: Fact[];
@@ -359,7 +391,7 @@ export interface ColorPalette {
   header: string;
 }
 
-export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index', 'idesign'] as const;
+export const PRESET_IDS = ['classic', 'editorial', 'gallery', 'index', 'idesign', 'darkroom'] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
 /** Site-level fiddles inside one design. Absolute values; switching designs
@@ -367,10 +399,10 @@ export type PresetId = (typeof PRESET_IDS)[number];
 export type DesignTokens = Partial<SiteStyle>;
 
 export interface SlotChoices {
-  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner' | 'table-row' | 'frosted-slim';
-  intro: 'band' | 'statement' | 'exhibition' | 'spec-sheet' | 'centered-statement';
-  listing: 'cards' | 'index' | 'offset' | 'table' | 'tiles';
-  caseStudy: 'reading-column' | 'bleed-breaks' | 'spec-rail' | 'centered-column';
+  nav: 'top-bar' | 'quiet-ruled' | 'minimal-corner' | 'table-row' | 'frosted-slim' | 'quiet';
+  intro: 'band' | 'statement' | 'exhibition' | 'spec-sheet' | 'centered-statement' | 'photo-statement';
+  listing: 'cards' | 'index' | 'offset' | 'table' | 'tiles' | 'photo-grid';
+  caseStudy: 'reading-column' | 'bleed-breaks' | 'spec-rail' | 'centered-column' | 'photo-bleed';
 }
 
 /** How an image sits on the page. A preset names its default; a per-element

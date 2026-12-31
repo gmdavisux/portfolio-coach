@@ -111,15 +111,21 @@ try {
   assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
   assert((await page.getByTestId('draft-close').count()) === 0, 'no Done button while the card is closed');
   assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
-  // Theme gallery: five live miniature home pages with sample content,
+  // Theme gallery: six live miniature home pages with sample content,
   // no Got it card. Picking iDesign shows the sample full size;
   // the Design button returns to the gallery; the first answer swaps in
   // the real preview, and sample content is never saved.
   assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'new site shows the theme gallery at once');
-  assert((await page.locator('.theme-card').count()) === 5, 'gallery shows all five designs');
-  for (const id of ['classic', 'editorial', 'gallery', 'index', 'idesign']) {
+  assert((await page.locator('.theme-card').count()) === 6, 'gallery shows all six designs');
+  for (const id of ['classic', 'editorial', 'gallery', 'index', 'idesign', 'darkroom']) {
     assert(await page.getByTestId(`theme-${id}`).isVisible(), `gallery shows ${id}`);
   }
+  for (const [id, words] of [['classic', 'card grid'], ['editorial', 'Serif type'], ['gallery', 'offset exhibits'], ['index', 'Dense tables'], ['idesign', 'flat tiles'], ['darkroom', 'Full-bleed image grid']] as const) {
+    assert((await page.locator(`[data-testid=theme-${id}] .theme-card-desc`).innerText()).includes(words), `${id} card describes the theme`);
+  }
+  assert((await page.getByTestId('theme-badge').innerText()) === '(Classic)', 'preview subheader names the current theme beside the page name on a new site');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home (Classic)', 'subheader reads Home (Classic)');
+  assert((await page.locator('.topbar [data-testid=theme-badge]').count()) === 0, 'no theme badge left in the app header');
   assert((await page.getByTestId('empty-message').count()) === 0, 'no Got it message card');
   // Miniatures scroll in place, Gallery and Index included (Gary,
   // Dec 29), and scrolling one does not pick it. A plain click inside
@@ -166,6 +172,7 @@ try {
     const raw = localStorage.getItem('benchdog-works.project.v1')!;
     return JSON.parse(raw).activeDesignId === 'idesign' && !raw.includes('Maya Chen');
   }), 'picking sets the active design and sample content is not saved');
+  assert((await page.getByTestId('theme-badge').innerText()) === '(iDesign)', 'subheader theme updates at once after picking iDesign');
   await page.getByTestId('designs').click();
   assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'Design button returns to the gallery');
   assert((await page.getByTestId('theme-idesign').getAttribute('aria-pressed')) === 'true', 'picked design is marked current');
@@ -403,10 +410,10 @@ try {
   assert(await page.evaluate(() => document.querySelector('.ctl-head')?.firstElementChild?.classList.contains('seg')), 'the button bar is at the top of the page section');
   assert((await page.locator('.ctl-heading .zone-label').count()) === 0, 'the heading has no eyebrow label');
   assert((await page.locator('.stage-title').innerText()).includes('Pocket Loop'), 'the header bar shows the page name');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar reads the page name');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop (Classic)', 'the header bar reads the page name and theme');
   await publishMode();
   assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'Publish Site heading shows the page count');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop', 'the header bar still labels the preview in Publish Site mode');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Pocket Loop (Classic)', 'the header bar still labels the preview in Publish Site mode');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'Publish Site is selected');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form is in the left panel');
   assert(await page.locator('[data-testid=stage] iframe.preview').isVisible(), 'the stage still shows the preview');
@@ -415,7 +422,7 @@ try {
   assert(await page.getByTestId('mode-settings').isDisabled(), 'Page settings stays off for an unbuilt page that is not a case study');
   assert(await page.getByTestId('mode-publish').getAttribute('aria-pressed') === 'true', 'switching pages stays on Publish Site');
   assert((await page.locator('.ctl-name').innerText()) === '4 pages', 'the page count is not clobbered by switching pages');
-  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home', 'the header bar follows the previewed page');
+  assert((await page.locator('.stage-title').innerText()).replace(/\s+/g, ' ').trim() === 'Home (Classic)', 'the header bar follows the previewed page');
   assert(await page.locator('[data-testid=drawer] .publish-view').isVisible(), 'the publish form stays while the preview page changes');
   await goPage('caseStudy');
   await buildMode();
@@ -659,7 +666,11 @@ try {
   assert(await page.getByTestId('site-style').isVisible(), 'Site style button is in the bar with Page settings open');
   assert(!(await page.getByText('Start a new row').count()), 'nothing mentions Start a new row');
   // The outline for a visible photo lives in the image panel now, not Page settings.
-  await frame.locator('[data-pc-figure="1"]').click();
+  const [outlineChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    frame.locator('[data-pc-empty-image="1"]').click(),
+  ]);
+  await outlineChooser.setFiles([]); // cancel: panel stays open on the empty image
   await page.getByTestId('image-panel').waitFor();
   assert(await page.getByTestId('panel-outline').isChecked(), 'outline defaults on for the image');
   await page.getByTestId('panel-outline').focus();
@@ -852,7 +863,11 @@ try {
   const homeAnswers = afterSiteEdits.pages.find((d: { pageType: string }) => d.pageType === 'home').answers;
   assert(homeAnswers.name === 'Dana Reyes' && homeAnswers.siteName === 'Reyes Product Studio', 'site-word edits leave the answers untouched');
   assert((await page.getByTestId('stale').count()) === 0, 'site-word edits raise no stale revise notice');
-  await captionFigure.click();
+  const [captionChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    captionFigure.locator('[data-pc-empty-image="1"]').click(),
+  ]);
+  await captionChooser.setFiles([]);
   await page.getByTestId('image-panel').waitFor();
   assert((await page.getByTestId('panel-caption').inputValue()) === 'A van, packed', 'the image panel caption stays in sync with the in-place edit');
   await page.getByTestId('panel-close').click();
@@ -996,9 +1011,10 @@ try {
     return { active: p.activeDesignId, classicPrimary: p.designs?.classic?.tokens?.primary, hasIdentity: 'identity' in p,
       title: p.pages.find((d: { pageType: string; content?: { title: string } }) => d.pageType === 'caseStudy' && d.content)?.content?.title };
   });
-  await page.getByTestId('designs').click();
+  await page.getByTestId('theme-badge').click();
   await page.getByTestId('theme-gallery-empty').waitFor();
-  assert((await page.locator('.theme-card').count()) === 5, 'gallery on a started site shows all five designs');
+  assert((await page.locator('.theme-card').count()) === 6, 'gallery on a started site shows all six designs');
+  assert((await page.getByTestId('theme-badge').innerText()) === '(Classic)', 'preview subheader names the current theme on a started site');
   assert((await page.getByTestId('theme-classic').getAttribute('aria-pressed')) === 'true', 'Classic is marked current');
   assert((await page.getByTestId('theme-gallery-empty').innerText()).includes('Maya Chen') === false, 'gallery heading does not leak sample names');
   await page.keyboard.press('Escape');
@@ -1094,6 +1110,87 @@ try {
   assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after iDesign');
   step('design gallery: iDesign tiles, switch back restores stash');
 
+  await pickDesign('darkroom');
+  await frame.locator('.pc-dr-tile').first().waitFor();
+  assert((await savedDesign()).active === 'darkroom', 'picking Darkroom applies it at once');
+  look = await previewStyle();
+  assert(look.primary === '#9b2226', `Darkroom shows its own colors, not Classic's custom primary (${look.primary})`);
+  const drGrid = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const grid = doc?.body?.querySelector('.pc-dr-grid');
+    const tile = doc?.body?.querySelector('.pc-dr-tile');
+    const main = doc?.body?.querySelector('.pc-dr-main');
+    if (!grid || !tile || !main) return null;
+    const gs = getComputedStyle(grid);
+    return { gap: gs.columnGap, rowGap: gs.rowGap, cols: gs.gridTemplateColumns.split(' ').length,
+      mainOpacity: getComputedStyle(main).opacity,
+      tileBg: getComputedStyle(tile).backgroundColor,
+      pageBg: getComputedStyle(doc!.body).backgroundColor,
+      tileW: tile.getBoundingClientRect().width, gridW: grid.getBoundingClientRect().width,
+      headline: getComputedStyle(doc!.body.querySelector('.pc-headline')!).color };
+  });
+  assert(!!drGrid && drGrid.gap === '2px' && drGrid.rowGap === '2px', `Darkroom grid seams are 2px (${JSON.stringify(drGrid)})`);
+  assert(!!drGrid && drGrid.mainOpacity === '0', `Darkroom tile text hidden at rest (${drGrid?.mainOpacity})`);
+  assert(!!drGrid && drGrid.headline === 'rgb(143, 29, 34)', `Darkroom headline paints brand color (${drGrid?.headline})`);
+  // Tile background is the page background, not brand, so a transparent
+  // image reads as page.
+  assert(!!drGrid && drGrid.tileBg === drGrid.pageBg && drGrid.tileBg !== drGrid.headline,
+    `Darkroom tile background is page, not brand (${drGrid?.tileBg} vs page ${drGrid?.pageBg})`);
+  // A tile with no image is a solid brand field with white text showing
+  // at rest. Exercise the empty-tile CSS on a clone in the preview DOM.
+  const drEmpty = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const tile = doc?.body?.querySelector('.pc-dr-tile');
+    if (!doc?.body || !tile) return null;
+    const clone = tile.cloneNode(true) as HTMLElement;
+    clone.classList.add('pc-dr-empty');
+    clone.querySelector('img')?.remove();
+    doc.body.appendChild(clone);
+    const main = clone.querySelector('.pc-dr-main');
+    const title = clone.querySelector('.pc-dr-title');
+    const out = { bg: getComputedStyle(clone).backgroundColor,
+      mainOpacity: main ? getComputedStyle(main).opacity : '',
+      titleColor: title ? getComputedStyle(title).color : '' };
+    clone.remove();
+    return out;
+  });
+  assert(!!drEmpty && drEmpty.mainOpacity === '1' && drEmpty.titleColor === 'rgb(255, 255, 255)'
+    && drEmpty.bg !== drGrid?.pageBg,
+    `Darkroom no-image tile shows white text on brand field at rest (${JSON.stringify(drEmpty)})`);
+  // Hover reveals the white title and card text over the darkened tile.
+  await frame.locator('.pc-dr-tile').first().hover();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const main = doc?.body?.querySelector('.pc-dr-main');
+    const shade = doc?.body?.querySelector('.pc-dr-shade');
+    return !!main && !!shade && getComputedStyle(main).opacity === '1'
+      && Number(getComputedStyle(shade).opacity) >= 0.8;
+  });
+  // Keyboard focus reveals it too, without hover.
+  await page.mouse.move(0, 0);
+  await frame.locator('.pc-dr-tile').first().focus();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const main = doc?.body?.querySelector('.pc-dr-main');
+    return !!main && getComputedStyle(main).opacity === '1';
+  });
+  await page.getByTestId('site-style').click();
+  await page.getByTestId('style-drawer').waitFor();
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#8f1d22', 'Darkroom brand hex is the deep red');
+  await page.getByTestId('mode-dark').click();
+  look = await previewStyle();
+  assert(look.bg === 'rgb(16, 16, 16)', `Darkroom Dark page is near-black (${look.bg})`);
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#ff9d8a', 'Darkroom Dark brand lightens');
+  await page.getByTestId('mode-light').click();
+  assert((await page.getByTestId('style-hex-header').inputValue()) === '#8f1d22', 'Darkroom Light brand returns');
+  await page.getByTestId('style-done').click();
+  await page.getByTestId('style-drawer').waitFor({ state: 'detached' });
+  await pickDesign('classic');
+  await waitPrimary('#0b6e4f');
+  assert((await savedDesign()).active === 'classic', 'switching back restores Classic after Darkroom');
+  assert((await savedDesign()).title === 'Pocket Loop: edited in place', 'hand-edited title intact after Darkroom');
+  step('design gallery: Darkroom photo grid, hover/focus reveal, light/dark, switch back restores stash');
+
   // Brand color shows in every design and paints something in each:
   // Classic band value here, Editorial wordmark below.
   await page.getByTestId('site-style').click();
@@ -1185,6 +1282,97 @@ try {
   await goPage('home');
   step('inspector: live size+color in left panel, stash per design, Back restores, Reset all clears');
 
+  // Header section: headline is a block like the body (hover controls,
+  // width, full inspector), an image joins the header row, body blocks
+  // stay below it, and header fiddles stash per design.
+  {
+    const headBlock = frame.locator('[data-pc-block="head"][data-pc-head-field="headline"]');
+    await headBlock.hover();
+    await headBlock.locator('[data-pc-open]').evaluate((el: HTMLElement) => el.click());
+    await page.getByTestId('image-panel').waitFor();
+    assert(await page.getByTestId('insp-background').isVisible(), 'header inspector shows background');
+    assert(await page.getByTestId('insp-spaceBefore').isVisible(), 'header inspector shows space');
+    assert(await page.getByTestId('insp-bleed').isVisible(), 'header inspector shows bleed');
+    await page.getByTestId('insp-background').fill('#fff7ed');
+    await frame.locator('[data-pc-head-field="headline"][style*="background:#fff7ed"]').waitFor();
+    await page.getByTestId('panel-back').click();
+    await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+    // The headline text fills its block (no hidden inner measure), and
+    // widening the block widens the text and changes its line breaks.
+    await page.setViewportSize({ width: 2200, height: 1000 });
+    await frame.locator('body').evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+    const measure = () => frame.locator('body').evaluate((body: HTMLElement) => {
+      const blockEl = body.querySelector('[data-pc-head-field="headline"]') as HTMLElement;
+      const cs = getComputedStyle(blockEl);
+      const block = { width: blockEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+      const h1 = body.querySelector('[data-pc-head-field="headline"] h1')!;
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      return { block: block.width, text: h1.getBoundingClientRect().width, lines };
+    });
+    const before = await measure();
+    assert(Math.abs(before.block - before.text) < 2, `headline text fills its block (${before.text} of ${before.block})`);
+    await headBlock.focus();
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('ArrowRight');
+      await frame.locator('[data-pc-head-field="headline"]').waitFor();
+    }
+    await page.waitForFunction(() => {
+      const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+      const home = p.pages.find((d: { pageType: string }) => d.pageType === 'home');
+      return home?.content?.header?.widths?.headline === 9;
+    });
+    const wider = await measure();
+    assert(wider.text > before.text + 100, `widening the block widens the headline text (${before.text} to ${wider.text})`);
+    assert(wider.lines < before.lines, `widening changes headline line breaks (${before.lines} to ${wider.lines} lines)`);
+    await page.screenshot({ path: join(ART, 'headline-measure-wide.png') });
+    // Back to half width for the image beside it.
+    await headBlock.focus();
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('ArrowLeft');
+      await frame.locator('[data-pc-head-field="headline"]').waitFor();
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForFunction(() => {
+      const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+      const home = p.pages.find((d: { pageType: string }) => d.pageType === 'home');
+      return home?.content?.header?.widths?.headline === 6;
+    });
+    // Add an image into the header row.
+    const headInsert = frame.locator('.pc-head-insert');
+    await headInsert.hover();
+    await headInsert.locator('[data-pc-insert-btn]').evaluate((el: HTMLElement) => el.click());
+    await frame.locator('[data-pc-add-header="image"]').waitFor({ state: 'visible' });
+    await frame.locator('[data-pc-add-header="image"]').evaluate((el: HTMLElement) => el.click());
+    await page.getByTestId('image-panel').waitFor();
+    await page.getByTestId('panel-back').click();
+    await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+    const headerState = await page.evaluate(() => {
+      const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
+      const home = p.pages.find((d: { pageType: string }) => d.pageType === 'home');
+      return home?.content?.header?.items?.map((i: { kind: string; field?: string }) => i.kind === 'field' ? `field:${i.field}` : i.kind) ?? [];
+    });
+    assert(headerState.includes('image'), `image joined the header row (${headerState.join(',')})`);
+    assert(await frame.locator('.pc-head-row [data-pc-block="image"]').count() === 1, 'header row holds the image block');
+    const geometry = await frame.locator('body').evaluate((body: HTMLElement) => {
+      const row = body.querySelector('.pc-head-row')?.getBoundingClientRect();
+      const firstBody = body.querySelector('.pc-rowwrap [data-pc-block], .pc-content [data-pc-block="text"]')?.getBoundingClientRect();
+      return { rowBottom: row?.bottom ?? 0, bodyTop: firstBody?.top ?? 0 };
+    });
+    assert(geometry.bodyTop >= geometry.rowBottom - 1, 'body blocks do not wrap onto the header row');
+    await page.screenshot({ path: join(ART, 'header-section-classic.png') });
+    // Design switch: header structure carries, the Classic background fiddle stashes.
+    await pickDesign('idesign');
+    await frame.locator('body.pc-design-idesign').waitFor();
+    assert(await frame.locator('.pc-head-row [data-pc-block="image"]').count() === 1, 'header image carries to iDesign');
+    assert((await frame.locator('[data-pc-head-field="headline"][style*="background:#fff7ed"]').count()) === 0, 'Classic header fiddle stashed in iDesign');
+    await page.screenshot({ path: join(ART, 'header-section-idesign.png') });
+    await pickDesign('classic');
+    await frame.locator('[data-pc-head-field="headline"][style*="background:#fff7ed"]').waitFor();
+    step('header section: full inspector, width, add image to header row, stash per design');
+  }
+
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('site-style').click();
   await page.waitForFunction(() => {
@@ -1229,7 +1417,7 @@ try {
   assert(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
   assert(!/pc-newrow|data-pc-newrow|New row/.test(built), 'built page has no new-row markup');
   assert(/<div class="pc-row">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="pc-col pc-w-8 pc-block">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
-  assert(/<h1 class="pc-display-page pc-headline">Pocket Loop: edited in place<\/h1>\s*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
+  assert(/pc-head-row[\s\S]*<h1 class="pc-display-page pc-headline">Pocket Loop: edited in place<\/h1>[\s\S]*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl|tabindex/.test(built), 'built page has no editing markup');
   const builtCss = readFileSync(join(ART, 'site/assets/site.css'), 'utf8');
@@ -1462,8 +1650,14 @@ try {
   assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).cursor)) === 'pointer', 'images show a pointer cursor in Preview');
   await imgFigure(1).hover();
   assert((await imgFigure(1).evaluate((el) => getComputedStyle(el).outlineStyle)) === 'dotted', 'hovering an image shows a dotted outline');
-  await imgFigure(1).click();
+  const [imageChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    imgFigure(1).locator('[data-pc-empty-image="1"]').click(),
+  ]);
+  await imageChooser.setFiles('scripts/fixtures/hero2.png');
   await panelBox.waitFor();
+  await frame.locator('[data-pc-figure="1"] img').waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-testid="image-panel"]')?.textContent?.includes('Replace'));
   assert((await panelBox.innerText()).includes('van-research'), 'clicking an image opens its panel');
   await page.getByTestId('panel-caption').fill('A van, packed');
   await page.getByTestId('panel-alt').fill('');
@@ -1471,15 +1665,14 @@ try {
   await page.getByTestId('panel-alt').fill('Van shelves, edited in Preview');
   await page.getByTestId('panel-outline').check();
   await frame.locator('[data-pc-figure="1"] figcaption', { hasText: 'A van, packed' }).waitFor();
-  await frame.locator('[data-pc-figure="1"] [aria-label="Van shelves, edited in Preview"].pc-img-outline').waitFor();
+  await frame.locator('[data-pc-figure="1"] img[alt="Van shelves, edited in Preview"].pc-img-outline').waitFor();
   step('clicking an image opens a panel; caption, alt text and outline update the preview live');
   await page.screenshot({ path: join(ART, '7-preview-image-panel.png'), fullPage: true });
 
-  await page.getByTestId('panel-file').setInputFiles('scripts/fixtures/hero2.png');
   await frame.locator('[data-pc-figure="1"] img[alt="Van shelves, edited in Preview"]').waitFor();
   await page.getByTestId('panel-file').waitFor();
   assert((await panelBox.innerText()).includes('Replace'), 'after an upload the panel offers Replace');
-  step('uploading from the panel turns the placeholder into the photo');
+  step('clicking the empty image opened the picker and turned the placeholder into the photo');
 
   const vanSlot = page.getByTestId('slot-van-research');
   if ((await vanSlot.count()) > 0) assert(!(await vanSlot.evaluate((el) => el.classList.contains('is-target'))), 'clicking an image does not jump the drawer');
@@ -1837,9 +2030,26 @@ try {
   cs = await saved();
   assert(cs.images.length === imagesBefore + 1, 'inserting an image adds a spot');
   assert(cs.images.at(-1)!.handAdded === true && cs.images.at(-1)!.purpose === 'inline', 'the inserted image is a hand-added inline spot');
+  assert(await page.evaluate(() => {
+    const source = document.querySelector('[data-testid="panel-source"]');
+    const inspector = document.querySelector('[data-testid="inspector"]');
+    return !!source && !!inspector
+      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
+      && source.textContent?.includes('Image file');
+  }), 'image file control sits at the top of the sidebar, above Style');
   await page.keyboard.press('Escape');
   await page.getByTestId('image-panel').waitFor({ state: 'detached' });
-  step('insert an image block from the preview; its placeholder shows and the panel opens');
+  const emptyInserted = frame.locator('[data-pc-empty-image]').last();
+  await emptyInserted.focus();
+  const [insertedChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.keyboard.press('Enter'),
+  ]);
+  await insertedChooser.setFiles([]);
+  await page.getByTestId('image-panel').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  step('insert an image block; source at sidebar top, Enter on empty block opens the picker');
 
   // WYSIWYG: the edit chrome adds no height. The gap between two rows in the editable
   // preview is the row margin alone (2rem = 32px), the same as the built site, and the
@@ -1956,6 +2166,10 @@ try {
   step('a title typed on a new case study renames it in the menu and its web address');
 
   // Remove this case study from Page settings (built), then an unbuilt one too.
+  if (await page.getByTestId('image-panel').count()) {
+    await page.getByTestId('panel-back').click();
+    await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  }
   await openDrawer();
   await page.getByTestId('mode-settings').click();
   assert(await page.getByTestId('remove-case').isVisible(), 'Remove this case study is at the bottom of Page settings');
@@ -2030,7 +2244,7 @@ try {
   await page.locator('[data-act="reset"]').click();
   await page.getByTestId('reset-confirm').click();
   await page.getByTestId('theme-gallery-empty').waitFor();
-  assert((await page.locator('.theme-card').count()) === 5, 'New site shows the theme gallery at once');
+  assert((await page.locator('.theme-card').count()) === 6, 'New site shows the theme gallery at once');
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
   assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Done button');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'New site lands on Home');
@@ -2044,7 +2258,7 @@ try {
   await page.getByTestId('theme-gallery-empty').waitFor();
   assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'after reload the card is still closed on Copypasta');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'after reload Home remains current');
-  assert((await page.locator('.theme-card').count()) === 5, 'gallery returns after reload on an unstarted site');
+  assert((await page.locator('.theme-card').count()) === 6, 'gallery returns after reload on an unstarted site');
   step('New site removes the old case studies from the work list, even after reload');
 
 
@@ -2207,18 +2421,44 @@ try {
   });
   const addMedia = async (kind: 'file' | 'video') => {
     const zone = mediaFrame.locator('[data-pc-insert]').last();
-    await zone.hover();
-    await zone.locator('[data-pc-insert-btn]').click();
-    await zone.locator(`[data-pc-add="${kind}"]`).waitFor({ state: 'visible' });
-    assert(await zone.locator(`[data-pc-add="${kind}"]`).isVisible(), `insert menu offers Add ${kind}`);
-    await zone.locator(`[data-pc-add="${kind}"]`).click();
+    const item = zone.locator(`[data-pc-add="${kind}"]`);
+    // The insert menu can close between opening and clicking when the
+    // preview reloads under it; reopen and retry rather than timing out.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await zone.hover();
+      if (!(await item.isVisible().catch(() => false))) {
+        await zone.locator('[data-pc-insert-btn]').click();
+        await item.waitFor({ state: 'visible' });
+      }
+      assert(await item.isVisible(), `insert menu offers Add ${kind}`);
+      try {
+        await item.click({ timeout: 3000 });
+        break;
+      } catch {
+        if (attempt === 2) throw new Error(`insert menu Add ${kind} kept closing before the click landed`);
+      }
+    }
     await page.getByTestId('image-panel').waitFor();
   };
   await addMedia('file');
-  await page.getByTestId('panel-download-file').setInputFiles({
+  assert(await page.evaluate(() => {
+    const source = document.querySelector('[data-testid="panel-source"]');
+    const inspector = document.querySelector('[data-testid="inspector"]');
+    return !!source && !!inspector
+      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
+      && source.textContent?.includes('Download file');
+  }), 'download file control sits at the top of the sidebar, above Style');
+  await page.getByTestId('panel-back').click();
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    mediaFrame.locator('[data-pc-empty-file]').click(),
+  ]);
+  await fileChooser.setFiles({
     name: 'Capability Sheet.pdf', mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4 smoke fixture\n'),
   });
+  await page.getByTestId('image-panel').waitFor();
   await mediaFrame.locator('.pc-file-card', { hasText: 'Capability Sheet.pdf' }).waitFor();
   assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('PDF'), 'preview download card shows the type');
   assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('Download'), 'preview download card shows the action');
@@ -2230,15 +2470,31 @@ try {
   assert((await mediaFrame.locator('.pc-file-card').innerText()).includes('Capability Sheet.pdf'), 'oversize file refused, card unchanged');
   await page.getByTestId('panel-file-caption').fill('The one-page version');
   await page.getByTestId('panel-back').click();
-  step('insert a file block, pick a PDF, oversize refused plainly');
+  step('insert a file block, source at sidebar top, empty block click picks a PDF, oversize refused plainly');
 
   await addMedia('video');
   const urlBox = page.getByTestId('panel-video-url');
-  await urlBox.fill('https://example.com/not-a-video');
-  await urlBox.press('Tab');
-  await page.waitForFunction(() => document.querySelector('[data-err-for="video-url"]')?.textContent?.includes('not a YouTube or Vimeo'));
-  await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  await urlBox.press('Tab');
+  assert(await page.evaluate(() => {
+    const source = document.querySelector('[data-testid="panel-source"]');
+    const inspector = document.querySelector('[data-testid="inspector"]');
+    return !!source && !!inspector
+      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
+      && document.activeElement?.getAttribute('data-testid') === 'panel-video-url';
+  }), 'video address sits at the top of the sidebar and takes focus on insert');
+  // The empty block carries its own address field: invalid refused in
+  // place, valid applied with Enter.
+  const blockUrl = mediaFrame.getByTestId('preview-video-url');
+  await blockUrl.waitFor();
+  await page.screenshot({ path: join(ART, 'file-video-empty.png') });
+  await blockUrl.fill('https://example.com/not-a-video');
+  await blockUrl.press('Enter');
+  await mediaFrame.locator('[data-pc-video-url-error]', { hasText: 'not a YouTube or Vimeo' }).waitFor();
+  assert((await mediaFrame.locator('.pc-video-empty').count()) === 1, 'invalid in-block address changes nothing');
+  await blockUrl.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await blockUrl.press('Enter');
+  await mediaFrame.locator('.pc-video-play').waitFor();
+  assert((await urlBox.inputValue()) === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'in-block address applied and the sidebar field agrees');
   await page.getByTestId('panel-video-cover').setInputFiles('scripts/fixtures/hero.png');
   await mediaFrame.locator('.pc-video-cover').waitFor();
   await mediaFrame.locator('.pc-video-play').waitFor();
@@ -2252,7 +2508,19 @@ try {
   await page.getByTestId('panel-back').click();
   await mediaFrame.locator('.pc-video-figure .pc-caption', { hasText: 'The work in motion' }).waitFor();
   await page.screenshot({ path: join(ART, 'file-video-preview.png'), fullPage: true });
-  step('insert a video block, bad address refused, cover plus play button in preview');
+  // Playable in preview: provider route-blocked, pressing play builds
+  // the player and does not open the panel.
+  await page.route('https://www.youtube-nocookie.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<title>player</title>' }));
+  await mediaFrame.locator('.pc-video-play').click();
+  await mediaFrame.locator('.pc-video iframe').waitFor();
+  assert(((await mediaFrame.locator('.pc-video iframe').getAttribute('src')) ?? '')
+    .startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1'),
+    'preview play builds the nocookie player on click only');
+  assert((await page.getByTestId('image-panel').count()) === 0, 'preview play does not open the panel');
+  await page.screenshot({ path: join(ART, 'file-video-playing.png'), fullPage: true });
+  await page.unroute('https://www.youtube-nocookie.com/**');
+  step('insert a video block, in-block address, cover plus playable preview');
 
   await publishMode();
   if (await page.getByTestId('export-editable').isChecked()) await page.getByTestId('export-editable').uncheck();

@@ -361,7 +361,7 @@ describe('design data and switching', () => {
     // Home-page text centers (the tile listing marks the home page);
     // other pages have no tile listing, so their body stays left-aligned.
     expect(css).toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-content{text-align:center}');
-    expect(css).toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-text{max-width:42rem}');
+    expect(css).not.toContain('.pc-design-idesign main:has(>.pc-id-work) .pc-text{max-width:42rem}');
     expect(css).toContain('backdrop-filter:saturate(180%) blur(20px)');
     expect(css).toContain('padding-top:44px');
     expect(css).toContain('border-radius:980px');
@@ -443,6 +443,75 @@ describe('design data and switching', () => {
     // The card fiddle renders on the tile title at tile scale.
     const home = p.pages.find((d) => d.pageType === 'home')!.content!;
     expect(renderPage(p, home, {}, {})).toContain('pc-id-title" style="font-size:50px"');
+  });
+
+  it('Darkroom renders quiet intro and full-bleed photo grid, other presets unchanged', () => {
+    const p = migrateProject(filledExample());
+    const home = p.pages.find((d) => d.pageType === 'home')!.content!;
+    applyDesignChoice(p, { id: 'darkroom' });
+    const html = renderPage(p, home, {}, { inlineCss: true, editable: true });
+    expect(html).toContain('body class="pc-design-darkroom"');
+    expect(html).toContain('pc-dr-head');
+    expect(html).not.toContain('pc-container-fluid pc-hero');
+    expect(html).toContain('pc-dr-grid');
+    expect(html).toContain('pc-dr-tile');
+    expect(html).toContain('pc-card-title pc-dr-title');
+    expect(html).toContain('pc-card-text');
+    expect(html).not.toContain('<div class="pc-cards">');
+    expect(html).not.toContain('pc-id-tile');
+    // Editing hooks survive: card fields, insert zones, block controls.
+    expect(html).toContain('data-pc-card=');
+    expect(html).toContain('data-pc-field="card-title"');
+    expect(html).toContain('data-pc-field="card-text"');
+    expect(html).toContain('data-pc-insert=');
+    const css = siteCss(resolvedDesign(p).style, 'darkroom');
+    expect(css).toContain('.pc-design-darkroom .pc-dr-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px');
+    expect(css).toContain('.pc-design-darkroom .pc-headline{color:var(--pc-brand)');
+    expect(css).toContain('--pc-photo-overlay:');
+    expect(css).toContain('.pc-dr-tile:hover .pc-dr-main');
+    expect(css).toContain('.pc-dr-tile:focus-visible .pc-dr-main');
+    expect(css).toContain('@media (hover:none)');
+    expect(css).toContain('@media (prefers-reduced-motion:reduce)');
+    expect(css).not.toContain('fonts.googleapis.com');
+    // Image tiles sit on the page background, never the brand color, so
+    // a transparent image reads as page; the brand tint is hover-only.
+    expect(css).toContain('.pc-design-darkroom .pc-dr-tile{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;color:#fff;text-decoration:none;background:var(--pc-paper)}');
+    expect(css).not.toContain('.pc-dr-tile{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;color:#fff;text-decoration:none;background:var(--pc-photo-overlay)}');
+    // No image in the store: solid brand field tile, white text showing
+    // at rest, no overlay shade needed over it.
+    expect(html).toContain('pc-dr-empty');
+    expect(css).toContain('.pc-design-darkroom .pc-dr-tile.pc-dr-empty{background:var(--pc-photo-overlay)}');
+    expect(css).toContain('.pc-design-darkroom .pc-dr-empty .pc-dr-main{opacity:1;transform:none}');
+    expect(css).toContain('.pc-design-darkroom .pc-dr-empty .pc-dr-shade{opacity:0;background:transparent}');
+    // Built site carries no editing hooks.
+    const built = renderPage(p, home, {}, {});
+    expect(built).toContain('pc-dr-tile');
+    expect(built).not.toContain('data-pc-card');
+    // Other presets carry none of the Darkroom CSS.
+    for (const id of ['classic', 'editorial', 'gallery', 'index', 'idesign'] as const) {
+      applyDesignChoice(p, { id });
+      expect(siteCss(resolvedDesign(p).style, id), id).not.toContain('pc-design-darkroom');
+      expect(siteCss(resolvedDesign(p).style, id), id).not.toContain('--pc-photo-overlay');
+    }
+  });
+
+  it('Darkroom stash round-trips and the manifest pins darkroom v1', () => {
+    const p = migrateProject(filledExample());
+    recordStyleEdit(p, { ...resolvedDesign(p).style, primary: '#0b6e4f' });
+    applyDesignChoice(p, { id: 'darkroom' });
+    expect(resolvedDesign(p).style.primary).toBe('#9b2226');
+    expect(resolvedDesign(p).style.header).toBe('#8f1d22');
+    expect(resolvedDesign(p).style.radius).toBe('square');
+    recordStyleEdit(p, { ...resolvedDesign(p).style, header: '#123456' });
+    setElementOverride(p, 'card:pocket-loop', { fontSize: 20 });
+    const manifest = JSON.parse(text(buildSite(p).files, MANIFEST_PATH));
+    expect(manifest.design).toEqual({ presetId: 'darkroom', presetVersion: 1 });
+    applyDesignChoice(p, { id: 'classic' });
+    expect(resolvedDesign(p).style.primary).toBe('#0b6e4f');
+    expect(p.designs?.classic?.elements['card:pocket-loop']).toBeUndefined();
+    applyDesignChoice(p, { id: 'darkroom' });
+    expect(resolvedDesign(p).style.header).toBe('#123456');
+    expect(p.designs?.darkroom?.elements['card:pocket-loop']?.fontSize).toBe(20);
   });
 
   it('content and hand edits are untouched by switching', () => {

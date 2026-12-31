@@ -16,6 +16,9 @@ export interface RemoveResult {
   error?: string;
 }
 
+const pruneHeader = (p: PortfolioPageV1, kind: string, id: string | undefined) => {
+  if (p.header && id) p.header.items = p.header.items.filter((i) => i.kind === 'field' || !(i.kind === kind && i.id === id));
+};
 const keepPath = (path: string): string | null => path;
 const fail = (page: PortfolioPageV1, error: string): RemoveResult => ({ page, error, mapPath: keepPath });
 
@@ -37,6 +40,7 @@ export function removeImage(page: PortfolioPageV1, index: number): RemoveResult 
   const im = page.images[index];
   if (!im) return fail(page, 'No such image.');
   const p = structuredClone(page);
+  pruneHeader(p, 'image', im.id);
   p.images.splice(index, 1);
   return {
     page: p,
@@ -49,6 +53,7 @@ export function removeFileBlock(page: PortfolioPageV1, index: number): RemoveRes
   const b = page.files?.[index];
   if (!b) return fail(page, 'No such file.');
   const p = structuredClone(page);
+  pruneHeader(p, 'file', b.id);
   p.files!.splice(index, 1);
   if (!p.files!.length) delete p.files;
   return { page: p, removal: { kind: 'file', id: b.id }, mapPath: (path) => (path.startsWith(`files.${b.id}.`) ? null : path) };
@@ -58,6 +63,7 @@ export function removeVideoBlock(page: PortfolioPageV1, index: number): RemoveRe
   const b = page.videos?.[index];
   if (!b) return fail(page, 'No such video.');
   const p = structuredClone(page);
+  pruneHeader(p, 'video', b.id);
   p.videos!.splice(index, 1);
   if (!p.videos!.length) delete p.videos;
   return { page: p, removal: { kind: 'video', id: b.id }, mapPath: (path) => (path.startsWith(`videos.${b.id}.`) ? null : path) };
@@ -68,8 +74,10 @@ export function removeSection(page: PortfolioPageV1, index: number): RemoveResul
   if (!s) return fail(page, 'No such text block.');
   if (index === 0 && hasLede(page)) return fail(page, 'The intro under the headline can be edited but not removed.');
   if (page.sections.length === 1) return fail(page, 'A page needs at least one block of text.');
+  const pruned = withoutSections(page, new Set([index]));
+  pruneHeader(pruned, 'text', s.id);
   return {
-    page: withoutSections(page, new Set([index])),
+    page: pruned,
     removal: { kind: 'section', heading: s.heading, body: s.body },
     mapPath: (path) => {
       const m = /^sections\.(\d+)\.(.+)$/.exec(path);

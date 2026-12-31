@@ -3,7 +3,7 @@
 // The saved data has no separate block list. The order is derived: each section's text
 // block comes first, followed by the images attached to that section (in the order the
 // images list gives them). That keeps old saved projects and old AI replies working.
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeadingLevel, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type VideoBlock, type Width } from './types.ts';
+import { BODY_STYLES, HEADER_FIELDS, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeaderField, type HeaderItem, type HeadingLevel, type ImagePurpose, type ImageSlot, type PortfolioPageV1, type VideoBlock, type Width } from './types.ts';
 
 export type { Width };
 
@@ -106,6 +106,65 @@ export const mediaWidth = (kind: MediaKind, b: MediaBlock): number =>
 
 /** A first section with no heading is the intro: it is shown at the top, not as a block. */
 export const hasLede = (p: Pick<PortfolioPageV1, 'sections'>): boolean => p.sections[0]?.heading === null;
+
+// ---------- the header section ----------
+
+/** Stable key for one header item: "field:headline", "image:added-x1", ... */
+export const headerItemKey = (item: HeaderItem): string =>
+  item.kind === 'field' ? `field:${item.field}` : `${item.kind}:${item.id}`;
+
+/** The header items as designed: headline, subtitle, intro, in that order. */
+export function defaultHeaderItems(p: Pick<PortfolioPageV1, 'sections'>): HeaderItem[] {
+  const items: HeaderItem[] = [{ kind: 'field', field: 'headline' }, { kind: 'field', field: 'subtitle' }];
+  if (hasLede(p)) items.push({ kind: 'field', field: 'lede' });
+  return items;
+}
+
+/**
+ * The header row's items, cleaned: stored order when the person fiddled,
+ * else the designed order. Items pointing at blocks that no longer exist
+ * drop out; the headline is always present; the intro only when the page
+ * has one. Fields the stored layout forgot come back after the headline
+ * side, in designed order, so a field can never be lost by a bad save.
+ */
+export function headerItems(p: PortfolioPageV1): HeaderItem[] {
+  const exists = (item: HeaderItem): boolean => {
+    if (item.kind === 'field') return item.field !== 'lede' || hasLede(p);
+    if (item.kind === 'text') return p.sections.some((s) => s.id === item.id);
+    return mediaList(p, item.kind).some((b) => b.id === item.id);
+  };
+  const seen = new Set<string>();
+  const items: HeaderItem[] = [];
+  for (const item of p.header?.items ?? defaultHeaderItems(p)) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'field' && !HEADER_FIELDS.includes(item.field)) continue;
+    if (item.kind !== 'field' && typeof item.id !== 'string') continue;
+    const key = headerItemKey(item);
+    if (seen.has(key) || !exists(item)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  // Restore any field the stored layout is missing, in designed order.
+  for (const field of HEADER_FIELDS) {
+    const item: HeaderItem = { kind: 'field', field };
+    if (!seen.has(headerItemKey(item)) && exists(item)) items.push(item);
+  }
+  return items;
+}
+
+/** Keys ("text:<id>", "image:<id>", ...) of blocks living in the header row. */
+export function headerBlockKeys(p: PortfolioPageV1): Set<string> {
+  return new Set(headerItems(p).filter((i) => i.kind !== 'field').map(headerItemKey));
+}
+
+/** True when this block lives in the header row, not the body. */
+export function inHeader(p: PortfolioPageV1, kind: 'text' | MediaKind, id: string | undefined): boolean {
+  return !!id && headerBlockKeys(p).has(`${kind}:${id}`);
+}
+
+/** Desktop span the person set for a header field, or undefined for the design's default. */
+export const headerFieldWidth = (p: PortfolioPageV1, field: HeaderField): number | undefined =>
+  toCols(p.header?.widths?.[field]);
 
 /**
  * The level each section's heading is shown at (null when it has none). The page headline is the
@@ -226,6 +285,9 @@ export function parseBool(raw: unknown): boolean | null {
 export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: number) => boolean = () => true): Block[] {
   const out: Block[] = [];
   const lede = hasLede(p);
+  // Blocks added into the header row live there, never in the body rows:
+  // the header is its own section and body blocks do not wrap onto it.
+  const headerKeys = headerBlockKeys(p);
   p.sections.forEach((s, i) => {
     // Images, files and videos attached to this section, in their shared
     // order (see mediaSeq), split around the section's text.
@@ -233,6 +295,7 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
       const found: { seq: number; block: Block }[] = [];
       (['image', 'file', 'video'] as MediaKind[]).forEach((kind) => {
         mediaList(p, kind).forEach((b, j) => {
+          if (headerKeys.has(`${kind}:${b.id}`)) return;
           if (b.sectionIndex !== i || (b.beforeSection === true) !== before) return;
           if (kind === 'image' && !include(b as ImageSlot, j)) return;
           const block: Block = kind === 'image'
@@ -246,7 +309,8 @@ export function pageBlocks(p: PortfolioPageV1, include: (im: ImageSlot, index: n
       return found.sort((a, b) => a.seq - b.seq).map((x) => x.block);
     };
     out.push(...attached(true));
-    if (!(i === 0 && lede)) out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), breakBefore: s.breakBefore === true });
+    if (!(i === 0 && lede) && !(s.id && headerKeys.has(`text:${s.id}`)))
+      out.push({ kind: 'text', sectionIndex: i, width: sectionWidth(s), breakBefore: s.breakBefore === true });
     out.push(...attached(false));
   });
   return out;

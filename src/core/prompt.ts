@@ -342,7 +342,7 @@ ${SCHEMA_TEXT}`, {
     workType: workTypeOf(project),
     // File downloads and videos are the person's, never the AI's: they do
     // not ride in the prompt, so a revise cannot touch or drop them.
-    pageJson: JSON.stringify({ ...c, files: undefined, videos: undefined }, null, 2),
+    pageJson: JSON.stringify({ ...c, files: undefined, videos: undefined, header: undefined }, null, 2),
     editedBlock: edited.length ? edited.map((x) => `- ${fieldLabel(c, x)} (${x})`).join('\n') : '- None.',
     removedBlock: removedLines(page.removed),
     changesBlock: changes.length ? changes.map(([l, was, now]) => `- ${l}\n  Was: ${show(was)}\n  Now: ${show(now)}`).join('\n') : '- None.',

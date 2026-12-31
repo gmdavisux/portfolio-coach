@@ -14,6 +14,16 @@ const blank = (): SiteProject => migrateProject({
 });
 
 describe('theme gallery empty state', () => {
+  it('every design carries a short plain description for its gallery card', () => {
+    const seen = new Set<string>();
+    for (const preset of PRESETS) {
+      expect(preset.description.length, preset.id).toBeGreaterThan(30);
+      expect(preset.description.length, preset.id).toBeLessThan(140);
+      expect(seen.has(preset.description), preset.id).toBe(false);
+      seen.add(preset.description);
+    }
+  });
+
   it('shows only while the site has not started', () => {
     const p = blank();
     expect(siteNotStarted(p)).toBe(true);
@@ -41,7 +51,7 @@ describe('theme gallery empty state', () => {
     expect(siteNotStarted(blankish)).toBe(true);
   });
 
-  it('sample home renders in all five designs, not editable, with abstract art', () => {
+  it('sample home renders in all six designs, not editable, with abstract art', () => {
     const real = blank();
     const sample = sampleProject(real);
     const home = sample.pages.find((d) => d.pageType === 'home')!.content!;

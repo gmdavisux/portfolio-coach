@@ -38,19 +38,23 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    also add a **file download** (a PDF or document up to 10 MB, shown as a
    download card) and a **video** (a YouTube or Vimeo address, shown
    click-to-play under a cover you choose; nothing loads from the provider
-   until a visitor presses play). Your hand edits are
+   until play is pressed, in the preview or on the published page). An empty
+   image or file block opens the file picker when clicked; an empty video
+   block takes its address right in the block. Your hand edits are
    tracked and protected: when the AI revises, your words stay yours, and
    where the AI disagreed you choose. Changed your mind about an edit?
    Un-edit restores the AI's original wording.
 5. **Style the site.** **Design**, in the bar above the preview, opens a
-   gallery of the five designs (Classic, Editorial, Gallery, Index, iDesign)
-   as live miniatures with sample content; picking one applies it at once,
+   gallery of the six designs (Classic, Editorial, Gallery, Index, iDesign, Darkroom)
+   as live miniatures with sample content, each card saying what the design is for; picking one applies it at once, and a badge in the header names the current design (clicking it opens the same gallery),
    and you can always change back the same way. **Site style** sets colors,
    fonts, and corners for the whole site, with a contrast check that warns
    when text would be hard to read. Each design keeps its own fonts, colors,
    and tweaks; your text and layout stay put when you switch. Selecting a
    block opens its inspector in the left panel: fiddle with that one
-   element's size, spacing, color, or corners. Fiddles belong to the
+   element's size, spacing, color, or corners. The headline, subtitle,
+   and intro are blocks too, in their own header row: resize them, move
+   them, or add an image or text block beside them. Fiddles belong to the
    design you made them in, apply at once, and reset per property or all
    at once; the AI never touches them.
 

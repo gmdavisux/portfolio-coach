@@ -29,6 +29,8 @@ export interface PanelModel {
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   file?: { caption: string; hasFile: boolean; fileName: string; meta: string; canMoveUp: boolean; canMoveDown: boolean };
   video?: { caption: string; url: string; hasCover: boolean; canMoveUp: boolean; canMoveDown: boolean };
+  /** Header field: move within the header row. */
+  head?: { canMoveUp: boolean; canMoveDown: boolean };
   /** Hand-edited fields on this block that can be un-edited here. */
   releases?: { path: string; label: string; restorable?: boolean }[];
   /** Per-element style fiddles for the active design (Slice 3 inspector). */
@@ -101,13 +103,19 @@ export function createPanel(actions: PanelActions) {
   const panelEl = () => layer.querySelector<HTMLElement>('[data-testid=image-panel]');
   const modalEl = () => layer.querySelector<HTMLElement>('[data-testid=confirm-remove]');
 
+  function imageSource(m: NonNullable<PanelModel['image']>): string {
+    return `
+      <div class="pcp-field" data-testid="panel-source"><span class="pcp-label">Image file</span>
+        <div class="pcp-choices pcp-actions">
+          <label class="file-btn" title="${m.hasFile ? 'Replace the image file, keep the frame, caption and alt text' : 'Choose an image file for this frame'}"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+          <button type="button" class="ghost small" data-pcp-remove-file data-testid="panel-remove-file" title="Remove the image, keep the frame"${m.hasFile ? '' : ' disabled'}>Remove</button>
+          <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the frame and the image">Delete</button>
+        </div>
+      </div>`;
+  }
+
   function imageBody(m: NonNullable<PanelModel['image']>): string {
     return `
-      <div class="pcp-choices pcp-actions">
-        <label class="file-btn" title="${m.hasFile ? 'Replace the image file, keep the frame, caption and alt text' : 'Choose an image file for this frame'}"><input type="file" accept="image/*" data-testid="panel-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
-        <button type="button" class="ghost small" data-pcp-remove-file data-testid="panel-remove-file" title="Remove the image, keep the frame"${m.hasFile ? '' : ' disabled'}>Remove</button>
-        <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the frame and the image">Delete</button>
-      </div>
       <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
         <input data-pcp-field="caption" data-testid="panel-caption" value="${esc(m.caption)}" placeholder="A short line under the image">
         <small class="pcp-err" data-err-for="caption" role="alert"></small></label>
@@ -131,13 +139,17 @@ export function createPanel(actions: PanelActions) {
       `;
   }
 
+  function cardSource(m: NonNullable<PanelModel['card']>): string {
+    return `
+      <div class="pcp-field" data-testid="panel-source"><span class="pcp-label">${m.hasFile ? 'Card image' : 'Add a card image'}</span>
+        <label class="file-btn" title="Replace the card image file"><input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+        <small class="pcp-hint">An image made for the card, cropped square. The case study page keeps its own image.</small></div>`;
+  }
+
   function cardBody(m: NonNullable<PanelModel['card']>): string {
     const fitOpt = (v: string, label: string) => `<option value="${v}"${m.fit === v ? ' selected' : ''}>${label}</option>`;
     const posOpt = ([v, label]: [string, string]) => `<option value="${v}"${m.position === v ? ' selected' : ''}>${label}</option>`;
     return `
-      <div class="pcp-field"><span class="pcp-label">${m.hasFile ? 'Card image' : 'Add a card image'}</span>
-        <label class="file-btn" title="Replace the card image file"><input type="file" accept="image/*" data-testid="panel-card-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
-        <small class="pcp-hint">An image made for the card, cropped square. The case study page keeps its own image.</small></div>
       <label class="pcp-field"><span class="pcp-label">Crop</span>
         <select data-pcp-card="fit" data-testid="panel-card-fit" aria-label="How the card image is cropped">${fitOpt('cover', 'Crop to fill the square')}${fitOpt('contain', 'Show the whole image')}</select></label>
       <label class="pcp-field"><span class="pcp-label">Crop position</span>
@@ -160,22 +172,29 @@ export function createPanel(actions: PanelActions) {
         </div>
       </section>`;
 
+  function fileSource(m: NonNullable<PanelModel['file']>): string {
+    return `
+      <div class="pcp-field" data-testid="panel-source"><span class="pcp-label">Download file</span>
+        <div class="pcp-choices pcp-actions">
+          <label class="file-btn" title="${m.hasFile ? 'Replace the file, keep the card and caption' : 'Choose the file visitors will download'}"><input type="file" data-testid="panel-download-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
+          <button type="button" class="ghost small" data-pcp-remove-download data-testid="panel-remove-download" title="Remove the file, keep the card"${m.hasFile ? '' : ' disabled'}>Remove</button>
+          <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the card and the file">Delete</button>
+        </div>
+        <small class="pcp-hint">${m.hasFile ? `${esc(m.fileName)} · ${esc(m.meta)}. ` : ''}Up to 10 MB. The file is stored in this browser and copied into the published site.</small>
+        <small class="pcp-err" data-err-for="download" role="alert"></small>
+      </div>`;
+  }
+
   function fileBody(m: NonNullable<PanelModel['file']>): string {
     return `
-      <div class="pcp-choices pcp-actions">
-        <label class="file-btn" title="${m.hasFile ? 'Replace the file, keep the card and caption' : 'Choose the file visitors will download'}"><input type="file" data-testid="panel-download-file" aria-label="${m.hasFile ? 'Replace' : 'Add'}"><span aria-hidden="true">${m.hasFile ? 'Replace' : 'Add'}</span></label>
-        <button type="button" class="ghost small" data-pcp-remove-download data-testid="panel-remove-download" title="Remove the file, keep the card"${m.hasFile ? '' : ' disabled'}>Remove</button>
-        <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete the card and the file">Delete</button>
-      </div>
-      <small class="pcp-hint">${m.hasFile ? `${esc(m.fileName)} · ${esc(m.meta)}. ` : ''}Up to 10 MB. The file is stored in this browser and copied into the published site.</small>
-      <small class="pcp-err" data-err-for="download" role="alert"></small>
       <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
         <input data-pcp-media-caption="file" data-testid="panel-file-caption" value="${esc(m.caption)}" placeholder="A short line under the card"></label>
       ${moveSection('file download', m.canMoveUp, m.canMoveDown)}`;
   }
 
-  function videoBody(m: NonNullable<PanelModel['video']>): string {
+  function videoSource(m: NonNullable<PanelModel['video']>): string {
     return `
+      <div data-testid="panel-source">
       <label class="pcp-field"><span class="pcp-label">YouTube or Vimeo address</span>
         <input data-pcp-video-url data-testid="panel-video-url" value="${esc(m.url)}" placeholder="https://www.youtube.com/watch?v=…" inputmode="url">
         <small class="pcp-hint">Visitors see the cover and a play button. Nothing loads from YouTube or Vimeo until they press play.</small>
@@ -187,6 +206,11 @@ export function createPanel(actions: PanelActions) {
           <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this video block">Delete</button>
         </div>
         <small class="pcp-hint">Without a cover, a plain field with a play button shows. The provider's thumbnail is never fetched.</small></div>
+      </div>`;
+  }
+
+  function videoBody(m: NonNullable<PanelModel['video']>): string {
+    return `
       <label class="pcp-field"><span class="pcp-label">Caption <small>(optional)</small></span>
         <input data-pcp-media-caption="video" data-testid="panel-video-caption" value="${esc(m.caption)}" placeholder="A short line under the video"></label>
       ${moveSection('video', m.canMoveUp, m.canMoveDown)}`;
@@ -215,7 +239,7 @@ export function createPanel(actions: PanelActions) {
           <button type="button" class="ghost" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this block up"${m.canMoveUp ? '' : ' disabled'}>Move up</button>
           <button type="button" class="ghost" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this block down"${m.canMoveDown ? '' : ' disabled'}>Move down</button>
         </div>
-        <small class="pcp-hint">Images placed under this heading move too. The intro stays put.</small>
+        <small class="pcp-hint">Images placed under this heading move too.</small>
         <small class="pcp-err" data-err-for="move" role="alert"></small>
       </section>
       <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this text block">Delete</button>`;
@@ -281,11 +305,11 @@ export function createPanel(actions: PanelActions) {
       color = colorRow(o, 'color', 'Text color', d.color)
         + `<small class="insp-warn" data-insp-warn role="alert">${ins.contrastWarning ? esc(ins.contrastWarning) : ''}</small>`;
     }
-    if (ins.kind === 'text' || ins.kind === 'image' || ins.kind === 'card' || ins.kind === 'file' || ins.kind === 'video') {
+    if (ins.kind === 'text' || ins.kind === 'head' || ins.kind === 'image' || ins.kind === 'card' || ins.kind === 'file' || ins.kind === 'video') {
       space = numRow(o, { key: 'spaceBefore', label: 'Space before', unit: 'px', step: 4, def: 0 })
         + numRow(o, { key: 'spaceAfter', label: 'Space after', unit: 'px', step: 4, def: 0 });
     }
-    if (ins.kind === 'text' || ins.kind === 'card') {
+    if (ins.kind === 'text' || ins.kind === 'head' || ins.kind === 'card') {
       space += numRow(o, { key: 'paddingTop', label: 'Padding top', unit: 'px', step: 4, def: 0 })
         + numRow(o, { key: 'paddingBottom', label: 'Padding bottom', unit: 'px', step: 4, def: 0 })
         + checkRow(o, 'bleed', 'Bleed background full width', false);
@@ -330,12 +354,26 @@ export function createPanel(actions: PanelActions) {
     const title = t.kind === 'card' ? `Card: ${m.name}` : t.kind === 'image' ? `Image: ${m.name}`
       : t.kind === 'file' ? `File: ${m.name}` : t.kind === 'video' ? `Video: ${m.name}`
       : t.kind === 'head' ? m.name : `Text block: ${m.name}`;
-    const options = t.kind === 'head' ? ''
+    const options = t.kind === 'head' ? `<section aria-label="Options"><h3 class="pcp-sub">Options</h3>
+      <section aria-label="Move"><h3 class="pcp-sub">Move</h3>
+        <div class="pcp-choices">
+          <button type="button" class="ghost" data-pcp-move="up" data-testid="panel-move-up" aria-label="Move this header text earlier"${m.head?.canMoveUp ? '' : ' disabled'}>Move up</button>
+          <button type="button" class="ghost" data-pcp-move="down" data-testid="panel-move-down" aria-label="Move this header text later"${m.head?.canMoveDown ? '' : ' disabled'}>Move down</button>
+        </div>
+        <small class="pcp-hint">Moves within the header. Width is on the block in the preview.</small>
+        <small class="pcp-err" data-err-for="move" role="alert"></small>
+      </section></section>`
       : `<section aria-label="Options"><h3 class="pcp-sub">Options</h3>${t.kind === 'card' && m.card ? cardBody(m.card)
         : t.kind === 'image' && m.image ? imageBody(m.image)
         : t.kind === 'file' && m.file ? fileBody(m.file)
         : t.kind === 'video' && m.video ? videoBody(m.video) : textBody(m.text!)}</section>`;
-    const body = inspectorBody(m) + options + releaseBody(m);
+    // Media source first: the file or address a new block needs sits at
+    // the top of the sidebar, above the style inspector.
+    const source = t.kind === 'card' && m.card ? cardSource(m.card)
+      : t.kind === 'image' && m.image ? imageSource(m.image)
+      : t.kind === 'file' && m.file ? fileSource(m.file)
+      : t.kind === 'video' && m.video ? videoSource(m.video) : '';
+    const body = source + inspectorBody(m) + options + releaseBody(m);
     const wrap = document.createElement('div');
     wrap.className = 'pcp-wrap';
     wrap.innerHTML = `
@@ -512,7 +550,7 @@ export function createPanel(actions: PanelActions) {
         if (out) out.textContent = res;
         return;
       }
-      show({ kind: open.kind, index: res } as Target);
+      show(open.kind === 'head' ? open : { kind: open.kind, index: res } as Target);
     }
     else if (b.hasAttribute('data-pcp-card-image')) {
       if (open?.kind === 'image') { actions.makeCardImage(open.index); show(open); }

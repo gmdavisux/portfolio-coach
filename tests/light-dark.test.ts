@@ -71,6 +71,20 @@ describe('light/dark palettes', () => {
           expect(contrastRatio(mix(header, bg, 1 - rulePct), bg), `${at} brand rule visible`)
             .toBeGreaterThanOrEqual(1.5);
         }
+        if (preset.id === 'darkroom') {
+          // Brand color is ink: headline, wordmark, footer name.
+          pairs.push(['brand headline', d.brand, bg], ['brand wordmark', d.brand, bg]);
+          expect(header, `${at} brand default is a color, not plain ink`).not.toBe(text);
+          expect(d.brand, `${at} brand ink needs no adjustment`).toBe(header);
+          // White tile text over the brand overlay composited on a
+          // worst-case pure-white image, at hover opacity and at the
+          // touch scrim's 88% where the text sits.
+          const hover = mix(d.photoOverlay, '#ffffff', 1 - d.photoOverlayOpacity);
+          const scrim = mix(d.photoOverlay, '#ffffff', 0.12);
+          pairs.push(['tile text on hover overlay', '#ffffff', hover]);
+          pairs.push(['tile text on touch scrim', '#ffffff', scrim]);
+          pairs.push(['tile text on empty field', '#ffffff', d.photoOverlay]);
+        }
         if (preset.id === 'idesign') {
           // Frosted nav is the header token at 82%, compositing over
           // the page behind it; its letters are the band inks.

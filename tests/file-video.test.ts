@@ -170,6 +170,39 @@ describe('rendering', () => {
     expect(built).not.toContain('contenteditable');
   });
 
+  it('preview empty media invites the direct gesture; built site has no edit hooks', () => {
+    const project = filledExample();
+    const page = insertVideo(insertFile(pageOf(project), 99).page, 99).page;
+    csOf(project).content = page;
+    const preview = renderPage(project, page, {}, { inlineCss: true, editable: true });
+    // Empty image and file are keyboard-focusable browse targets.
+    expect(preview).toMatch(/data-pc-empty-image="\d+" tabindex="0" role="button"/);
+    expect(preview).toContain('Click to choose an image');
+    expect(preview).toMatch(/data-pc-empty-file="\d+" tabindex="0" role="button"/);
+    expect(preview).toContain('Click to choose a file. It will download from here.');
+    // Empty video carries its own address field and error slot.
+    expect(preview).toContain('data-pc-video-url-input="0"');
+    expect(preview).toContain('data-testid="preview-video-url"');
+    expect(preview).toContain('data-pc-video-url-apply="0"');
+    expect(preview).toContain('data-pc-video-url-error="0"');
+    const built = renderPage(project, page, {});
+    expect(built).not.toContain('data-pc-empty-');
+    expect(built).not.toContain('preview-video-url');
+    expect(built).not.toContain('Click to choose');
+    expect(built).toContain('role="img"');
+  });
+
+  it('preview video plays on the same click as the published page', () => {
+    const { project, page, bySlug } = withMedia();
+    const preview = renderPage(project, page, bySlug, { inlineCss: true, editable: true });
+    expect(preview).toContain('class="pc-video-cover"');
+    expect(preview).toContain('class="pc-video-play"');
+    expect(preview).not.toContain('<iframe');
+    // The click script no longer excludes editable blocks.
+    expect(preview).toContain("closest('.pc-video-play')");
+    expect(preview).not.toContain("btn.closest('[data-pc-block]')");
+  });
+
   it('published zip carries the file bytes, the cover, and media CSS', () => {
     const { project, bySlug, pdf, cover, videoId } = withMedia();
     const { files, warnings } = buildSite(project, bySlug);

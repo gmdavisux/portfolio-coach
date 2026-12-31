@@ -14,6 +14,9 @@ import {
 export interface Preset {
   id: PresetId;
   label: string;
+  /** One or two plain lines on the gallery card: what it features
+   *  and what it is for (Gary, Dec 31). */
+  description: string;
   version: number;
   /** The preset's own fonts and light colors, before its stash tokens. */
   style: SiteStyle;
@@ -31,6 +34,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'classic',
     label: 'Classic',
+    description: 'Color band and card grid in a familiar structure. A safe fit for most portfolios.',
     version: 1,
     style: { ...DEFAULT_SITE_STYLE },
     palettes: {
@@ -43,6 +47,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'editorial',
     label: 'Editorial',
+    description: 'Serif type on warm paper, ruled lists instead of cards. For writing-led work and long case studies.',
     version: 1,
     // Magazine: warm paper, serif display and body (Georgia ships with the
     // device, so the published site stays self-contained), hairlines instead
@@ -66,6 +71,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'gallery',
     label: 'Gallery',
+    description: 'Large type and offset exhibits on a plain field. For visual work that needs room.',
     version: 1,
     // Exhibition: warm-white field, near-black ink, one burnt-orange signal
     // used sparingly, square corners. System sans for display and body: the
@@ -92,6 +98,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'index',
     label: 'Index',
+    description: 'Dense tables, hard borders, mono labels. For technical work with lots of detail.',
     version: 1,
     // Catalog/workbench: near-white field, near-black ink, one cobalt
     // signal, square corners, hard borders. System sans for headlines and
@@ -117,6 +124,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'idesign',
     label: 'iDesign',
+    description: 'Centered statements and flat tiles, product-page style. For polished, minimal portfolios.',
     version: 1,
     // Product-page grammar: slim frosted nav, centered statement, work as
     // large flat tiles alternating white, light gray, and black fields,
@@ -140,6 +148,34 @@ export const PRESETS: readonly Preset[] = [
       dark: { primary: '#2997ff', background: '#000000', text: '#f5f5f7', header: '#161617' },
     },
     slots: { nav: 'frosted-slim', intro: 'centered-statement', listing: 'tiles', caseStudy: 'centered-column' },
+    imageTreatment: 'plain',
+  },
+  {
+    id: 'darkroom',
+    label: 'Darkroom',
+    description: 'Full-bleed image grid, text revealed on hover. For photography and image-led work.',
+    version: 1,
+    // Photography first, usable for anything: quiet intro with the
+    // headline in the brand color, then the work as a full-bleed image
+    // grid with 2px seams and no card chrome. Hover or keyboard focus
+    // darkens a tile with a brand-tinted overlay and reveals the white
+    // title and card text; the overlay is derived dark enough that the
+    // white text holds AA even over a worst-case bright image. Deep
+    // photographic red brand, square corners, system sans throughout.
+    style: {
+      primary: '#9b2226',
+      background: '#fbfaf8',
+      text: '#171717',
+      header: '#8f1d22',
+      headingFont: 'system',
+      bodyFont: 'system',
+      radius: 'square',
+    },
+    palettes: {
+      light: { primary: '#9b2226', background: '#fbfaf8', text: '#171717', header: '#8f1d22' },
+      dark: { primary: '#ff8a7a', background: '#101010', text: '#f4f1ec', header: '#ff9d8a' },
+    },
+    slots: { nav: 'quiet', intro: 'photo-statement', listing: 'photo-grid', caseStudy: 'photo-bleed' },
     imageTreatment: 'plain',
   },
 ];

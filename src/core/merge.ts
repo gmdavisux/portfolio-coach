@@ -221,6 +221,10 @@ function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1):
     const cur = current.images.find((x) => x.id === im.id);
     if (cur && typeof cur.seq === 'number' && im.seq === undefined) im.seq = cur.seq;
   }
+  // The header layout is the person's: fields, widths, and blocks added
+  // into the header row (put back above) keep their places. Items whose
+  // block did not survive drop out in headerItems when rendered.
+  if (current.header) p.header = structuredClone(current.header);
   current.facts.forEach((f, i) => {
     if (!f.handAdded) return;
     p.facts.splice(Math.min(i, p.facts.length), 0, structuredClone(f));

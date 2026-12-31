@@ -1,9 +1,9 @@
 // Pure edit operations on a page's validated content. Each returns a NEW page, or the same page
 // plus an error message when the change is not allowed. The UI applies the result and saves it.
-import { blockSectionIndex, hasLede, maxHeadingLevel, mediaAt, mediaIndex, mediaList, mediaRef, nextMediaSeq, pageBlocks, type MediaKind } from './blocks.ts';
+import { blockSectionIndex, defaultHeaderItems, hasLede, headerItemKey, headerItems, maxHeadingLevel, mediaAt, mediaIndex, mediaList, mediaRef, nextMediaSeq, pageBlocks, type MediaKind } from './blocks.ts';
 import { VIDEO_URL_ERROR, extOf, fileTooLarge, fileTooLargeMessage, parseVideoUrl } from './file-video.ts';
 import type { BlockRef } from './blocks.ts';
-import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeadingLevel, type PageType, type ImageCrop, type PortfolioPageV1, type Removal, type VideoBlock, type Width } from './types.ts';
+import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type FileBlock, type HeaderField, type HeaderItem, type HeadingLevel, type PageType, type ImageCrop, type PortfolioPageV1, type Removal, type VideoBlock, type Width } from './types.ts';
 
 export interface EditResult {
   page: PortfolioPageV1;
@@ -634,6 +634,137 @@ export function insertVideo(page: PortfolioPageV1, at: number): InsertMediaResul
   };
   p.videos = [...(p.videos ?? []), block];
   return { page: p, index: p.videos.length - 1, id: block.id, sectionIndex, createdSection, mapPath: (path) => path };
+}
+
+// ---------- the header section ----------
+
+/** Materialize the header layout on a cloned page, starting from the designed order. */
+function ensureHeader(p: PortfolioPageV1): NonNullable<PortfolioPageV1['header']> {
+  if (!p.header) p.header = { items: defaultHeaderItems(p) };
+  else p.header = { ...p.header, items: headerItems(p) };
+  return p.header;
+}
+
+/** Desktop column span for a header field, like a block width. */
+export function setHeaderFieldWidth(page: PortfolioPageV1, field: HeaderField, width: Width): EditResult {
+  if (!Number.isInteger(width) || width < 1 || width > 12) return { page, error: 'Width must be 1 to 12 columns.' };
+  const p = clone(page);
+  const header = ensureHeader(p);
+  header.widths = { ...header.widths, [field]: width };
+  return { page: p };
+}
+
+export interface InsertHeaderResult {
+  page: PortfolioPageV1;
+  /** The new header item's key, e.g. "image:added-x1". */
+  key: string;
+  /** Index of the new block in its list (sections / images / files / videos). */
+  index: number;
+  id: string;
+  error?: string;
+}
+
+/**
+ * Add a block into the header row, after the item at `afterKey` (or at the
+ * end). The block is handAdded and starts half width, so it can sit beside
+ * a headline the person narrows; its content lives with the other blocks
+ * and the header layout references it by id.
+ */
+export function insertHeaderBlock(
+  page: PortfolioPageV1, kind: 'text' | MediaKind, afterKey?: string,
+): InsertHeaderResult {
+  const p = clone(page);
+  if (p.sections.length === 0) p.sections.push({ id: nextSectionId(p), heading: '', body: '', handAdded: true });
+  const header = ensureHeader(p);
+  let id: string;
+  let index: number;
+  if (kind === 'text') {
+    id = nextSectionId(p);
+    p.sections.push({ id, heading: '', body: '', width: 6, handAdded: true });
+    index = p.sections.length - 1;
+  } else if (kind === 'image') {
+    id = nextMediaId(p, 'added');
+    p.images.push({
+      id, suggestedShot: 'Add a photo', purpose: 'inline', width: 6, alt: 'Photo',
+      sectionIndex: 0, optional: false, seq: nextMediaSeq(p), handAdded: true,
+    });
+    index = p.images.length - 1;
+  } else if (kind === 'file') {
+    id = nextMediaId(p, 'file');
+    p.files = [...(p.files ?? []), {
+      id, name: '', ext: '', size: 0, width: 6, sectionIndex: 0, seq: nextMediaSeq(p), handAdded: true,
+    }];
+    index = p.files.length - 1;
+  } else {
+    id = nextMediaId(p, 'video');
+    p.videos = [...(p.videos ?? []), {
+      id, provider: 'youtube', videoId: '', url: '', width: 6, sectionIndex: 0, seq: nextMediaSeq(p), handAdded: true,
+    }];
+    index = p.videos.length - 1;
+  }
+  const item: HeaderItem = { kind, id };
+  const at = afterKey ? header.items.findIndex((i) => headerItemKey(i) === afterKey) : -1;
+  header.items.splice(at >= 0 ? at + 1 : header.items.length, 0, item);
+  return { page: p, key: headerItemKey(item), index, id };
+}
+
+/**
+ * Move a header item before or after another header item. Fields move
+ * within the header only; they never leave it, so the headline stays the
+ * h1 and the intro keeps its role.
+ */
+export function moveHeaderItem(
+  page: PortfolioPageV1, key: string, targetKey: string, position: 'before' | 'after' = 'before',
+): EditResult {
+  if (key === targetKey) return { page };
+  const p = clone(page);
+  const header = ensureHeader(p);
+  const from = header.items.findIndex((i) => headerItemKey(i) === key);
+  const to = header.items.findIndex((i) => headerItemKey(i) === targetKey);
+  if (from < 0 || to < 0) return { page, error: 'That spot is not in the header.' };
+  const [moved] = header.items.splice(from, 1);
+  const at = header.items.findIndex((i) => headerItemKey(i) === targetKey) + (position === 'after' ? 1 : 0);
+  header.items.splice(at, 0, moved);
+  return { page: p };
+}
+
+/** Move a body block into the header row, before or after a header item. */
+export function moveBlockIntoHeader(
+  page: PortfolioPageV1, ref: BlockRef, targetKey: string, position: 'before' | 'after' = 'after',
+): EditResult {
+  const p = clone(page);
+  const header = ensureHeader(p);
+  let item: HeaderItem;
+  if (ref.kind === 'text') {
+    const s = p.sections[ref.sectionIndex];
+    if (!s) return { page, error: 'No such section.' };
+    if (isLedeSection(p, ref.sectionIndex)) return { page, error: 'The intro is already in the header.' };
+    if (!s.id) s.id = nextSectionId(p);
+    item = { kind: 'text', id: s.id };
+  } else {
+    const b = mediaAt(p, ref);
+    if (!b) return { page, error: `No such ${ref.kind}.` };
+    item = { kind: ref.kind, id: b.id };
+  }
+  if (header.items.some((i) => headerItemKey(i) === headerItemKey(item))) return { page };
+  const at = header.items.findIndex((i) => headerItemKey(i) === targetKey);
+  header.items.splice(at >= 0 ? at + (position === 'after' ? 1 : 0) : header.items.length, 0, item);
+  return { page: p };
+}
+
+/**
+ * Move an added header block back to the body. It rejoins the body rows
+ * where its content sits (a text block at its section spot, media on its
+ * section). Header fields cannot leave.
+ */
+export function moveHeaderBlockOut(page: PortfolioPageV1, key: string): EditResult {
+  const p = clone(page);
+  const header = ensureHeader(p);
+  const at = header.items.findIndex((i) => headerItemKey(i) === key);
+  if (at < 0) return { page, error: 'That block is not in the header.' };
+  if (header.items[at].kind === 'field') return { page, error: 'The headline, subtitle, and intro stay in the header.' };
+  header.items.splice(at, 1);
+  return { page: p };
 }
 
 /**

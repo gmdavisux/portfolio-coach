@@ -1,7 +1,7 @@
 // Site style: one object, one stylesheet. Preview, zip, and GitHub publish all call siteCss().
 // The primary color is set from one hex. There is no separate accent:
 // the primary drives links, buttons, focus rings, and the preview chrome.
-import { EDITORIAL_CSS, GALLERY_CSS, IDESIGN_CSS, INDEX_CSS, MEDIA_CSS, SITE_CSS } from './site-css.ts';
+import { DARKROOM_CSS, EDITORIAL_CSS, GALLERY_CSS, IDESIGN_CSS, INDEX_CSS, MEDIA_CSS, SITE_CSS } from './site-css.ts';
 import type { PresetId } from './types.ts';
 import { CORNER_RADII, FONT_IDS, type CornerRadius, type CustomFont, type FontId, type FontRef, type SiteStyle } from './types.ts';
 
@@ -363,6 +363,11 @@ export interface DerivedColors {
   tileDarkBg: string;
   tileDarkInk: string;
   tileDarkMuted: string;
+  /** Darkroom tile overlay: the brand color mixed toward black until
+   *  white text over it, composited at photoOverlayOpacity over a
+   *  worst-case pure-white image, still meets AA. */
+  photoOverlay: string;
+  photoOverlayOpacity: number;
 }
 
 /** Blend fg toward bg as far as `weight`, but no farther than AA allows. */
@@ -408,6 +413,15 @@ export function derivedColors(input?: unknown): DerivedColors {
   // the letters keep or gain contrast in both modes.
   const btnShift = btnInk === INK_LIGHT ? '#000000' : '#ffffff';
   const onBand = headerInk(s.header, s.text);
+  // Darkroom overlay: brand tint, darkened until white title/card text
+  // holds AA over the overlay composited on a pure-white image, the
+  // worst case a photograph can present. The scrim on touch devices
+  // uses a higher opacity at the text, so it inherits the guarantee.
+  const photoOverlayOpacity = 0.82;
+  let photoOverlay = mixHex(s.header, '#000000', 0.45);
+  while (!meetsAa('#ffffff', mixHex(photoOverlay, '#ffffff', 1 - photoOverlayOpacity))) {
+    photoOverlay = mixHex(photoOverlay, '#000000', 0.12);
+  }
   return {
     link,
     linkHover,
@@ -427,6 +441,8 @@ export function derivedColors(input?: unknown): DerivedColors {
     tileDarkBg: darkPage ? '#f5f5f7' : '#000000',
     tileDarkInk: darkPage ? '#1d1d1f' : '#f5f5f7',
     tileDarkMuted: darkPage ? '#55565a' : '#a1a1a6',
+    photoOverlay,
+    photoOverlayOpacity,
   };
 }
 
@@ -454,11 +470,16 @@ function generateSiteCss(s: SiteStyle, presetId: PresetId = 'classic'): string {
   let css = presetId === 'editorial' ? SITE_CSS + EDITORIAL_CSS
     : presetId === 'gallery' ? SITE_CSS + GALLERY_CSS
     : presetId === 'index' ? SITE_CSS + INDEX_CSS
-    : presetId === 'idesign' ? SITE_CSS + IDESIGN_CSS : SITE_CSS;
+    : presetId === 'idesign' ? SITE_CSS + IDESIGN_CSS
+    : presetId === 'darkroom' ? SITE_CSS + DARKROOM_CSS : SITE_CSS;
   if (fontStack(s.bodyFont, s.customFonts) !== SYSTEM_STACK) {
     css = css.replace(`font-family:${SYSTEM_STACK}`, `font-family:${fontStack(s.bodyFont, s.customFonts)}`);
   }
   const extra: string[] = [];
+  if (presetId === 'darkroom') {
+    const d = derivedColors(s);
+    extra.push(`:root{--pc-photo-overlay:${d.photoOverlay};--pc-photo-overlay-opacity:${d.photoOverlayOpacity}}`);
+  }
   // The nav toggler glyph ships white; on a light bar (Classic's band, or
   // the other designs' paper) it inverts to dark. iDesign's bar is dark
   // in both modes, so it never inverts.

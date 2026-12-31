@@ -50,7 +50,12 @@ The **preview** shows the real page, at desktop width (or "Phone").
      `files/<page>/`, and into the project file. A video block takes a YouTube or Vimeo address
      and an optional cover image; visitors see the cover (or a plain field) and a play button,
      and nothing loads from the provider, not even a thumbnail, until they press play, which
-     builds the player (youtube-nocookie; Vimeo with do-not-track). Both are added by hand only:
+     builds the player (youtube-nocookie; Vimeo with do-not-track). The same press plays it in
+     the preview. For image, file, and video blocks the file or address control sits at the top
+     of the sidebar, above the style inspector. Clicking an empty image or file block (or
+     pressing Enter on it) opens the same file picker as its Add button; an empty video block
+     carries its own address field, applied with Enter or **Add video**, with invalid addresses
+     refused in place. Both are added by hand only:
      the AI never writes them, the revise prompt never shows them, and a revise leaves them
      untouched. They move, resize, caption, and delete like images.
    - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
@@ -72,7 +77,8 @@ can only go one level deeper than the heading before it, so the first heading is
 level that would skip one is shown one level shallower). H3 and H4 use smaller heading sizes
 (`pc-h5`/`pc-h6`), so they read as sub-headings under the H2. **Body text** is Normal,
 Lead (larger) or Small. No custom CSS is added. The intro under
-the headline has its own style and has no picker. These are hand edits like the others: they save, show live,
+the headline has its own style and has no heading/body picker; like the headline and
+subtitle it is a block in the header section (below), with the full inspector. These are hand edits like the others: they save, show live,
 survive Revise with AI, stay on the same block when an earlier block is removed, and export with the same markup.
 
 **Removing things.** An image or a text block removed in Preview is gone from the preview, the
@@ -92,8 +98,8 @@ pages saved before this existed and for a new AI reply that leaves the field out
 border is used in the preview, the downloaded zip, and GitHub publish.
 
 **Design and Site style.** **Design**, in the bar above the preview, opens the theme
-gallery in the preview pane: the five designs as live miniature home pages with fictional
-sample content, each miniature scrolling in place, the current design marked. Picking one
+gallery in the preview pane: the six designs as live miniature home pages with fictional
+sample content, each miniature scrolling in place, each card carrying a short description of what the design features and is for, the current design marked. A badge in the app header names the current design and opens this same gallery when clicked. Picking one
 applies it at once and returns to your real page in the new design; there is no
 see-before-committing step, and changing back is the same gallery. Escape or **Close**
 leaves the gallery unchanged. The designs are Classic (dark band, card
@@ -105,7 +111,11 @@ table of work with the year shown only when the case study states one, sticky sp
 on case studies, oversized footer name), and iDesign (product page: slim frosted nav,
 centered statement intro, work as a two-column tile grid alternating white, light-gray,
 and black fields with "Learn more" pill actions and oversized images, no Work heading,
-home-page text centered, body text on other pages left-aligned, quiet gray footer).
+home-page text centered, body text on other pages left-aligned, quiet gray footer), and
+Darkroom (photography first: quiet intro with the headline in the brand color, work as a
+full-bleed image grid with 2px seams and no text at rest, hover or keyboard focus darkening
+a tile with a brand-tinted overlay to reveal the white title and card text, touch devices
+showing the text on a bottom scrim, full-width images breaking edge to edge).
 A brand-new site opens on that same gallery instead of a blank page. Picking one sets it
 as the site's design and shows the sample full size; the first answer replaces the sample
 with the real preview, and sample content is never saved, published, or exported. **Start
@@ -124,7 +134,7 @@ page background, or on the brand color where it is a field, the drawer says so (
 everything; ×, Escape, Cancel, or a click outside discards it.
 
 **Inspector.** Selecting a block (its **Options** button, clicking an image or a home
-card, or the **Style** button beside the headline, subtitle, or intro) replaces the left
+card, or the headline, subtitle, or intro block) replaces the left
 panel with that element's inspector; **Back**, Escape, the ×, empty preview space, or a
 click outside restores the panel as it was. Style controls sit above the block's existing
 Options. Text gets size, tracking, leading, alignment, color, space before/after, padding,
@@ -143,6 +153,20 @@ them. AI revise never touches them, Undo Edits does not reset them, and deleting
 deletes its overrides in every design. Values are clamped to sane ranges (tracking no
 tighter than -0.04em); low contrast warns, never blocks. Published pages carry the same
 inline styles as the preview; no editing markup ships.
+**Header section.** The headline, subtitle, and intro are blocks in their own header
+row, editable like body blocks: hover outline, width slider and drag handle, move
+within the row, and the full inspector (type, space, color, background, padding,
+radius, bleed). The **+** zone under the header adds a text, image, file, or video
+block into that row; body blocks can be dragged in, and added blocks dragged back
+out, but the headline, subtitle, and intro stay in the header so their roles (the
+h1, the details line, the intro) survive. Body blocks never wrap onto the header
+row, and the navbar is its own thing, never a column in it. Each design's intro
+composition is the row's default layout; a width you set replaces that field's
+default span and carries across designs, while style fiddles stash per design.
+The layout is stored on the page as `header` (item order plus field widths; added
+blocks are referenced by id and marked hand-added), only once you fiddle with it,
+so untouched pages render as designed. The AI never sees or writes it; a revise
+keeps it and the blocks in it.
 
 **Widths and rows.** Width is a number of grid columns, 1 to 12, at desktop size
 (`pc-w-N` in a 12-column CSS grid; always full width on phones). The preview shows a 12-segment
@@ -160,8 +184,7 @@ saved `newRow` flag is dropped: blocks wrap only when they do not fit.
 when it would fit beside the block before. It is stored as `"breakBefore": true` on that section or
 image (only when on; removing it deletes the field). The built site uses the same grid
 rows as always (one `pc-row` per row, no extra class, attribute, marker or CSS), so a break only
-changes how blocks are grouped into rows. The intro under the headline and hero images are not part of the
-rows and cannot have one. A break on a block that already starts a row has no effect (the
+changes how blocks are grouped into rows. Header blocks and hero images are not part of the body rows and cannot have one. A break on a block that already starts a row has no effect (the
 Preview marker says so). It is not in the AI prompt, so no fresh prompt is needed.
 
 **Headings.** Each page's h1 is the headline alone. Details such as the client, project type and
@@ -310,7 +333,7 @@ these fields existed still load. The Notion spec has not been updated with these
 - Hand-edit tracking for sections and facts is by position: if a revised reply inserts or removes
   a section before one you edited, your edit lands on whichever section now sits at that position
   (the review list shows both versions, so you can spot it).
-- Text style is limited to the heading level (H2 to H4) and three body styles. There is no per-word styling, and the page headline and the intro under it are not styleable.
+- Text style is limited to the heading level (H2 to H4) and three body styles. There is no per-word styling beyond bold, italic, links, and color.
 - In-place preview editing covers text, and images (upload, caption, alt text, outline, remove). Removing is also offered for text blocks; their text is edited by clicking it. Blocks still cannot be added back or reordered.
 - No import of an existing site or of `benchdog-works.json` back into the app, so work lives
   in one browser. Clearing site data loses it (the published repo keeps a copy of the answers

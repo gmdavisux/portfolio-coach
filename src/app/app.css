@@ -502,7 +502,7 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .brand .version{font-size:.75rem;font-weight:600;color:rgba(255,255,255,.55);margin-left:.35rem;letter-spacing:.02em}
 
 /* Theme-gallery empty state (Gary, Dec 29): a new site's preview shows
-   the five designs as live miniature home pages with sample content,
+   the six designs as live miniature home pages with sample content,
    instead of a blurred placeholder. Picking one shows it full size,
    still sample. The first answer swaps in the real
    preview. Miniatures are scaled, scrollable iframes inside real
@@ -521,6 +521,11 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .theme-thumb-frame{position:absolute;top:0;left:0;border:0;transform-origin:top left;cursor:pointer}
 .theme-card-label{display:flex;align-items:center;gap:.5rem;padding:.65rem .9rem;font-weight:700}
 .theme-current{font-size:.72rem;font-weight:600;color:var(--primary-d);background:var(--tint);border-radius:999px;padding:.12rem .5rem}
+.theme-card-desc{display:block;padding:0 .9rem .8rem;color:var(--ink-2);font-size:.875rem;line-height:1.45;font-weight:400}
+.stage-title{display:inline-flex;align-items:baseline;gap:.35rem}
+.stage-title [data-stage-name]{overflow:hidden;text-overflow:ellipsis}
+.theme-badge{flex:none;min-height:0;line-height:1.3;font:inherit;font-size:.92em;font-weight:600;color:var(--primary-d);background:transparent;border:1px solid transparent;border-radius:6px;padding:.08rem .3rem;cursor:pointer;white-space:nowrap}
+.theme-badge:hover{background:var(--tint);border-color:var(--primary)}
 
 /* Page switcher in the subbar (replaces the Your site list) */
 .subbar-left{gap:.4rem}

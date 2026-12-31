@@ -8,13 +8,13 @@ import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makePro
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
 import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
-import { headingLevels, maxHeadingLevel, mediaIndex, pageBlocks, type BlockRef, type MediaKind } from '../core/blocks.ts';
+import { headerItemKey, headerItems, headingLevels, inHeader, maxHeadingLevel, mediaIndex, pageBlocks, type BlockRef, type MediaKind } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
 import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
 import { sampleImageUrl, sampleImages, sampleProject, siteNotStarted } from '../core/sample-site.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeFileBlock, removeImage, removeSection, removeVideoBlock } from '../core/remove.ts';
-import { blankPage, canMoveSection, insertFile, insertImage, insertSection, insertVideo, isLedeSection, moveBlock, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setFileMeta, setImageCrop, setImageField, setImageOutline, setMediaCaption, setPageField, setSectionField, setBodyStyle, setHeadingLevel, setVideoUrl, type EditResult } from '../core/edit.ts';
+import { blankPage, canMoveSection, insertFile, insertHeaderBlock, insertImage, insertSection, insertVideo, isLedeSection, moveBlock, moveBlockIntoHeader, moveHeaderBlockOut, moveHeaderItem, moveSection, nextSectionId, setBlockBreak, setBlockWidth, setFileMeta, setHeaderFieldWidth, setImageCrop, setImageField, setImageOutline, setMediaCaption, setPageField, setSectionField, setBodyStyle, setHeadingLevel, setVideoUrl, type EditResult } from '../core/edit.ts';
 import { EDIT_CSS } from '../core/site-css.ts';
 import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
@@ -22,8 +22,8 @@ import { fromSource, pageFromSource } from '../core/source.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, builderGoogleFontsUrl, derivedColors, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleContrastWarnings, styleUsesGoogleFont, type FontRole } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
-import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type ColorMode, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
-import { PRESETS, applyColorMode, applyDesignChoice, colorModeOf, ensureDesignState, isColorMode, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
+import { type BodyStyle, type CornerRadius, type DraftMode, type HeadingLevel, type ImageFile, type ImageStore, type PageDraft, type PageType, type PresentAs, type PortfolioPageV1, type ElementOverrideKey, type FontRef, type ColorMode, type HeaderField, type PresetId, type SiteProject, type SiteStyle, type Width } from '../core/types.ts';
+import { PRESETS, presetOf, applyColorMode, applyDesignChoice, colorModeOf, ensureDesignState, isColorMode, isPresetId, recordStyleEdit, resolvedDesign } from '../core/design.ts';
 import { elementOverride, overrideContrastWarning, purgeElementOverrides, resetElement, resetElementProperty, setElementOverride } from '../core/inspector.ts';
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
@@ -85,7 +85,7 @@ const objectUrls: Record<string, string> = {};
  *  opens it again. */
 const questionsOpen = new Map<string, boolean>();
 /** Theme-gallery empty state, session only. While the site has not
- *  started, the preview shows the five designs with sample content;
+ *  started, the preview shows the six designs with sample content;
  *  picking one shows it full size (still sample). The first answer, or
  *  choosing a blank page, dismisses the gallery for the session. A new
  *  site shows it afresh. */
@@ -433,15 +433,22 @@ function removeCaseButton(): string {
 }
 
 // ---------- the right side: always the preview ----------
+/** Current theme beside the page name in the preview subheader
+ *  (Gary, Dec 31), e.g. "Home (Classic)": clicking it opens the
+ *  Design gallery, same as the Design button. */
+function themeBadge(): string {
+  const label = presetOf(project.activeDesignId ?? 'classic').label;
+  return `<button type="button" class="theme-badge" data-act="open-designs" data-testid="theme-badge" aria-expanded="${themeGalleryOpen || showThemeGallery()}" aria-label="Current theme: ${esc(label)}. Change design" title="Current theme: ${esc(label)}. Change design">(${esc(label)})</button>`;
+}
 function designButton(): string {
   return `<button type="button" class="ghost small" data-act="open-designs" data-testid="designs" aria-expanded="${themeGalleryOpen || showThemeGallery()}">Design</button>`;
 }
 function stageBar(d: PageDraft | undefined): string {
-  if (!d) return `<span class="stage-title">Page</span><span class="spacer"></span>${designButton()}${styleButton()}`;
+  if (!d) return `<span class="stage-title"><span>Page</span>${themeBadge()}</span><span class="spacer"></span>${designButton()}${styleButton()}`;
   const modes = `<span class="btn-group" role="group" aria-label="Preview size">
       <button type="button" data-pmode="desktop" aria-pressed="${previewMode === 'desktop'}" class="ghost small">Desktop</button>
       <button type="button" data-pmode="phone" aria-pressed="${previewMode === 'phone'}" class="ghost small">Phone</button></span>`;
-  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span> </span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d, project).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${designButton()}${styleButton()}`;
+  return `<span class="stage-title"><span data-stage-name>${esc(pageName(d))}</span>${themeBadge()}</span><span class="revise-slot" data-slot="revise-bar">${changedAnswers(d, project).length ? reviseBar(d) : ''}</span><span class="spacer"></span>${modes}${designButton()}${styleButton()}`;
 }
 
 function stageHtml(d: PageDraft): string {
@@ -463,7 +470,7 @@ function sampleHtml(id: PresetId): string {
   return renderPage(sample, home, sampleImages(), { inlineCss: true, design: { id }, imageUrl: sampleImageUrl });
 }
 
-/** The gallery: five live miniature home pages, one per design. The
+/** The gallery: six live miniature home pages, one per design. The
  *  miniature is a scaled iframe inside a real button, so picking is
  *  keyboard accessible and the sample can never be edited. The iframe
  *  takes pointer events so the miniature scrolls in place (Gary,
@@ -476,14 +483,15 @@ function themeGalleryHtml(): string {
       aria-label="Use the ${esc(preset.label)} design" aria-pressed="${project.activeDesignId === preset.id}">
       <span class="theme-thumb${previewMode === 'phone' ? ' phone' : ''}"><iframe class="theme-thumb-frame" data-w="${w}" title="" aria-hidden="true" tabindex="-1" srcdoc="${esc(sampleHtml(preset.id))}"></iframe></span>
       <span class="theme-card-label">${esc(preset.label)}${project.activeDesignId === preset.id ? '<span class="theme-current">Current</span>' : ''}</span>
+      <span class="theme-card-desc">${esc(preset.description)}</span>
     </button>`).join('');
   const started = !siteNotStarted(project);
   return `<div class="theme-gallery" data-testid="theme-gallery-empty">
     <div class="theme-gallery-head">
       <h2>${started ? 'Pick a design' : 'Pick a look to start'}</h2>
       <p>${started
-        ? 'Five designs, shown with sample content. Picking one applies it to your site at once. You can always change back here.'
-        : 'Five designs, shown with sample content. Pick one to see it full size. Answer the questions on the left and the sample becomes your site. You can change designs anytime with the Design button.'}</p>
+        ? 'Six designs, shown with sample content. Picking one applies it to your site at once. You can always change back here.'
+        : 'Six designs, shown with sample content. Pick one to see it full size. Answer the questions on the left and the sample becomes your site. You can change designs anytime with the Design button.'}</p>
       ${started || themeGalleryDismissed
         ? '<button type="button" class="ghost small" data-act="theme-close" data-testid="theme-close">Close</button>'
         : '<button type="button" class="ghost small" data-act="theme-blank" data-testid="theme-blank">Start with a blank page instead</button>'}
@@ -1505,9 +1513,41 @@ function wirePreview(frame: HTMLIFrameElement): void {
     // Escape in the preview (outside a text being edited) closes the drawer too.
     if (e.key === 'Escape' && drawerOpen && !field(e.target)) { e.preventDefault(); setDrawer(false, true); return; }
     const self = e.target as HTMLElement;
+    // While a field inside a block is being edited, keys belong to the
+    // text, even when focus sits on the block wrapper around it.
+    const editing = field(doc.activeElement)
+      ?? field(doc.getSelection()?.anchorNode ?? null);
+    if (editing && self.closest('[data-pc-block]')?.contains(editing)) {
+      const el = editing;
+      if (SINGLE_LINE.has(el.dataset.pcField!) && e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      return;
+    }
     if (e.key.startsWith('Arrow') && (self.hasAttribute('data-pc-block') || self.hasAttribute('data-pc-drag'))) {
       const blk = self.hasAttribute('data-pc-block') ? self : self.closest<HTMLElement>('[data-pc-block]');
       if (blk && arrowOnBlock(blk, e.key)) { e.preventDefault(); return; }
+    }
+    const urlInput = self.closest<HTMLInputElement>('[data-pc-video-url-input]');
+    if (urlInput && e.key === 'Enter') {
+      e.preventDefault();
+      applyPreviewVideoUrl(Number(urlInput.dataset.pcVideoUrlInput), urlInput);
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-empty-image') || self.hasAttribute('data-pc-empty-file'))) {
+      e.preventDefault();
+      browseEmpty(self.hasAttribute('data-pc-empty-image') ? 'image' : 'file',
+        Number(self.dataset.pcEmptyImage ?? self.dataset.pcEmptyFile));
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && self.hasAttribute('data-pc-block')) {
+      const empty = self.querySelector<HTMLElement>('[data-pc-empty-image], [data-pc-empty-file]');
+      if (empty) {
+        e.preventDefault();
+        browseEmpty(empty.hasAttribute('data-pc-empty-image') ? 'image' : 'file',
+          Number(empty.dataset.pcEmptyImage ?? empty.dataset.pcEmptyFile));
+        return;
+      }
+      const emptyVideo = self.querySelector<HTMLInputElement>('[data-pc-video-url-input]');
+      if (emptyVideo) { e.preventDefault(); emptyVideo.focus(); return; }
     }
     if ((e.key === 'Enter' || e.key === ' ') && (self.hasAttribute('data-pc-figure') || self.hasAttribute('data-pc-block') || self.hasAttribute('data-pc-card'))) {
       const hit = self.hasAttribute('data-pc-figure') ? figureOf(self)
@@ -1526,13 +1566,31 @@ function wirePreview(frame: HTMLIFrameElement): void {
     doc.execCommand('insertText', false, text);
   });
   const blockOf = (el: Element | null) => el?.closest<HTMLElement>('[data-pc-block]') ?? null;
-  const refOf = (blk: HTMLElement): BlockRef => blk.dataset.pcBlock === 'text'
+  type AnyRef = BlockRef | { kind: 'head'; field: HeaderField };
+  const refOf = (blk: HTMLElement): AnyRef => blk.dataset.pcBlock === 'head'
+    ? { kind: 'head', field: blk.dataset.pcHeadField as HeaderField }
+    : blk.dataset.pcBlock === 'text'
     ? { kind: 'text', sectionIndex: Number(blk.dataset.pcSection) }
     : blk.dataset.pcBlock === 'file' ? { kind: 'file', fileIndex: Number(blk.dataset.pcFile) }
     : blk.dataset.pcBlock === 'video' ? { kind: 'video', videoIndex: Number(blk.dataset.pcVideo) }
     : { kind: 'image', imageIndex: Number(blk.dataset.pcImage) };
-  const blockSel = (blk: HTMLElement) =>
-    `[data-pc-block="${blk.dataset.pcBlock}"][data-pc-${blk.dataset.pcBlock === 'text' ? 'section' : blk.dataset.pcBlock}="${blk.dataset.pcSection ?? blk.dataset.pcImage ?? blk.dataset.pcFile ?? blk.dataset.pcVideo}"]`;
+  const blockSel = (blk: HTMLElement) => blk.dataset.pcBlock === 'head'
+    ? `[data-pc-block="head"][data-pc-head-field="${blk.dataset.pcHeadField}"]`
+    : `[data-pc-block="${blk.dataset.pcBlock}"][data-pc-${blk.dataset.pcBlock === 'text' ? 'section' : blk.dataset.pcBlock}="${blk.dataset.pcSection ?? blk.dataset.pcImage ?? blk.dataset.pcFile ?? blk.dataset.pcVideo}"]`;
+  /** Header item key for a preview block element, or null in the body. */
+  const headerKeyOf = (blk: HTMLElement): string | null => {
+    if (!blk.closest('.pc-head-row')) return null;
+    const c = current()?.content;
+    if (!c) return null;
+    const ref = refOf(blk);
+    if (ref.kind === 'head') return `field:${ref.field}`;
+    const id = ref.kind === 'text' ? c.sections[ref.sectionIndex]?.id
+      : ref.kind === 'image' ? c.images[ref.imageIndex]?.id
+      : ref.kind === 'file' ? c.files?.[ref.fileIndex]?.id : c.videos?.[ref.videoIndex]?.id;
+    return id ? `${ref.kind}:${id}` : null;
+  };
+  const setWidthOf = (page: PortfolioPageV1, ref: AnyRef, cols: Width): EditResult =>
+    ref.kind === 'head' ? setHeaderFieldWidth(page, ref.field, cols) : setBlockWidth(page, ref, cols);
   const relayout = (res: EditResult, refocus: string) => {
     if (res.error) return;
     commitContent(res.page);
@@ -1552,9 +1610,40 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const card = el?.closest<HTMLElement>('[data-pc-card]');
     return card?.dataset.pcCard ? { kind: 'card', slug: card.dataset.pcCard } : null;
   };
-  const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'text'
+  const targetOfBlock = (blk: HTMLElement): Target | null => blk.dataset.pcBlock === 'head'
+    ? { kind: 'head', field: blk.dataset.pcHeadField as HeaderField }
+    : blk.dataset.pcBlock === 'text'
     ? { kind: 'text', index: Number(blk.dataset.pcSection) }
     : figureOf(blk.querySelector('[data-pc-figure], [data-pc-file-figure], [data-pc-video-figure]'));
+  /** Empty image/file: open its panel (source control at the top), then
+   *  the same browse dialog its Add button opens. Cancelling leaves the
+   *  panel open on the block. */
+  const browseEmpty = (kind: 'image' | 'file', index: number): void => {
+    panel.open({ kind, index });
+    document.querySelector<HTMLInputElement>(
+      kind === 'image' ? '[data-testid="panel-file"]' : '[data-testid="panel-download-file"]')?.click();
+  };
+  /** Apply an address typed into an empty video block itself. Invalid
+   *  addresses are refused in place; nothing changes. */
+  const applyPreviewVideoUrl = (index: number, input: HTMLInputElement): void => {
+    const d = current();
+    if (!d?.content) return;
+    const res = setVideoUrl(d.content, index, input.value);
+    const out = doc.querySelector<HTMLElement>(`[data-pc-video-url-error="${index}"]`);
+    if (res.error) {
+      if (out) out.textContent = res.error;
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      input.select();
+      return;
+    }
+    if (out) out.textContent = '';
+    input.removeAttribute('aria-invalid');
+    commitContent(res.page);
+    previewRefocus = `[data-pc-video-figure="${index}"] .pc-video-play`;
+    reloadPreview();
+    if (panelTarget?.kind === 'video' && panelTarget.index === index) panel.open(panelTarget);
+  };
   /** Crop mode: the full image with a draggable rect. Drag edges or corners
    *  in, drag inside to move, Done saves, Cancel leaves the image alone. */
   const openCropper = (fig: HTMLElement, index: number) => {
@@ -1642,11 +1731,6 @@ function wirePreview(frame: HTMLIFrameElement): void {
   }, true);
   doc.addEventListener('click', (e) => {
     const target = e.target as Element;
-    const inspectBtn = target.closest<HTMLElement>('[data-pc-inspect]');
-    if (inspectBtn) {
-      panel.open({ kind: 'head', field: inspectBtn.dataset.pcInspect as 'headline' | 'subtitle' | 'lede' });
-      return;
-    }
     const cropBtn = target.closest<HTMLElement>('[data-pc-crop]');
     if (cropBtn) {
       const fig = cropBtn.closest<HTMLElement>('[data-pc-figure]');
@@ -1654,6 +1738,24 @@ function wirePreview(frame: HTMLIFrameElement): void {
       return;
     }
     if (target.closest('.pc-cropper')) return;
+    // Play means play, in the preview as on the published page: the
+    // inline script builds the player; the panel does not open.
+    if (target.closest('.pc-video-play')) { closeInsertMenus(doc); return; }
+    const urlApply = target.closest<HTMLElement>('[data-pc-video-url-apply]');
+    if (urlApply) {
+      const index = Number(urlApply.dataset.pcVideoUrlApply);
+      const input = doc.querySelector<HTMLInputElement>(`[data-pc-video-url-input="${index}"]`);
+      if (input) applyPreviewVideoUrl(index, input);
+      return;
+    }
+    if (target.closest('[data-pc-video-url-input]')) return; // typing/pasting in the block
+    const emptyMedia = target.closest<HTMLElement>('[data-pc-empty-image], [data-pc-empty-file]');
+    if (emptyMedia) {
+      closeInsertMenus(doc);
+      browseEmpty(emptyMedia.hasAttribute('data-pc-empty-image') ? 'image' : 'file',
+        Number(emptyMedia.dataset.pcEmptyImage ?? emptyMedia.dataset.pcEmptyFile));
+      return;
+    }
     if (target.closest('a')) e.preventDefault(); // links in the preview do not navigate away
     // Clicking outside an insert zone closes any open insert menu.
     if (!target.closest('.pc-insert')) closeInsertMenus(doc);
@@ -1682,6 +1784,13 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (add) {
       const kind = add.dataset.pcAdd;
       insertAt(add, kind === 'image' || kind === 'file' || kind === 'video' ? kind : 'text');
+      closeInsertMenus(doc);
+      return;
+    }
+    const addHeader = target.closest<HTMLElement>('[data-pc-add-header]');
+    if (addHeader) {
+      const kind = addHeader.dataset.pcAddHeader;
+      insertIntoHeader(addHeader, kind === 'image' || kind === 'file' || kind === 'video' ? kind : 'text');
       closeInsertMenus(doc);
       return;
     }
@@ -1737,27 +1846,59 @@ function wirePreview(frame: HTMLIFrameElement): void {
   bindWidthBars(doc, (bar, cols) => {
     const blk = blockOf(bar);
     if (!blk) return;
-    relayout(setBlockWidth(content(), refOf(blk), cols), `${blockSel(blk)} [data-pc-width]`);
+    relayout(setWidthOf(content(), refOf(blk), cols as Width), `${blockSel(blk)} [data-pc-width]`);
   });
 
   // ----- Slice D: drag to reorder, drag the right edge to resize -----
   const allBlocks = () => [...doc.querySelectorAll<HTMLElement>('[data-pc-block]')];
-  const colsOf = (blk: HTMLElement) => Number(/pc-w-(\d+)/.exec(blk.className)?.[1] ?? 12);
+  const colsOf = (blk: HTMLElement) => Number(blk.dataset.pcCols ?? /pc-w-(\d+)/.exec(blk.className)?.[1] ?? 12);
   const selOfRef = (ref: BlockRef) => ref.kind === 'text'
     ? `[data-pc-block="text"][data-pc-section="${ref.sectionIndex}"]`
     : `[data-pc-block="${ref.kind}"][data-pc-${ref.kind}="${mediaIndex(ref)}"]`;
-  /** Apply a drag/keyboard move: content, hand-edit paths and conflicts move together. */
-  const applyMove = (ref: BlockRef, target: BlockRef | 'end', position: 'before' | 'after'): boolean => {
+  /** Apply a drag/keyboard move: content, hand-edit paths and conflicts move
+   *  together. Header items move within the header row; a body block dropped
+   *  on the header joins it, an added header block dropped on the body
+   *  rejoins the body. Header fields never leave the header. */
+  const applyMove = (src: HTMLElement, target: HTMLElement | 'end', position: 'before' | 'after'): boolean => {
     const d = current();
     if (!d?.content) return false;
-    const res = moveBlock(d.content, ref, target, position);
-    if (res.error || res.page === d.content) return false;
-    d.content = res.page;
-    d.editedFields = (d.editedFields ?? []).flatMap((x) => res.mapPath(x) ?? []);
-    d.conflicts = d.conflicts?.flatMap((x) => { const path = res.mapPath(x.path); return path ? [{ ...x, path }] : []; });
+    const c = d.content;
+    const ref = refOf(src);
+    const srcKey = headerKeyOf(src);
+    const tgtKey = target === 'end' ? null : headerKeyOf(target);
+    const tgtRef = target === 'end' ? null : refOf(target);
+    let page = c;
+    let mapPath: (path: string) => string | null = (path) => path;
+    let refocus = blockSel(src);
+    if (srcKey && tgtKey) {
+      const res = moveHeaderItem(c, srcKey, tgtKey, position);
+      if (res.error) return false;
+      page = res.page;
+    } else if (srcKey) {
+      if (ref.kind === 'head') return false;
+      const out = moveHeaderBlockOut(c, srcKey);
+      if (out.error) return false;
+      const res = moveBlock(out.page, ref, target === 'end' || !tgtRef || tgtRef.kind === 'head' ? 'end' : tgtRef, position);
+      if (res.error) return false;
+      page = res.page; mapPath = res.mapPath; refocus = selOfRef(res.ref);
+    } else if (tgtKey) {
+      if (ref.kind === 'head') return false;
+      const res = moveBlockIntoHeader(c, ref, tgtKey, position);
+      if (res.error) return false;
+      page = res.page;
+    } else {
+      if (ref.kind === 'head' || (tgtRef && tgtRef.kind === 'head')) return false;
+      const res = moveBlock(c, ref, target === 'end' || !tgtRef ? 'end' : tgtRef, position);
+      if (res.error || res.page === c) return false;
+      page = res.page; mapPath = res.mapPath; refocus = selOfRef(res.ref);
+    }
+    if (page === c) return false;
+    d.content = page;
+    d.editedFields = (d.editedFields ?? []).flatMap((x) => mapPath(x) ?? []);
+    d.conflicts = d.conflicts?.flatMap((x) => { const path = mapPath(x.path); return path ? [{ ...x, path }] : []; });
     saveEdited(d);
     panel.close(false);
-    previewRefocus = selOfRef(res.ref);
+    previewRefocus = refocus;
     reloadPreview();
     return true;
   };
@@ -1767,10 +1908,14 @@ function wirePreview(frame: HTMLIFrameElement): void {
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const cols = Math.max(1, Math.min(12, colsOf(blk) + (key === 'ArrowRight' ? 1 : -1)));
       if (cols === colsOf(blk)) return true;
-      relayout(setBlockWidth(content(), ref, cols as Width), blockSel(blk));
+      relayout(setWidthOf(content(), ref, cols as Width), blockSel(blk));
       return true;
     }
-    if (ref.kind === 'text') {
+    const list = allBlocks();
+    const at = list.indexOf(blk);
+    const neighbor = key === 'ArrowUp' ? list[at - 1] : list[at + 1];
+    if (!neighbor) return true;
+    if (ref.kind === 'text' && !headerKeyOf(blk) && !headerKeyOf(neighbor)) {
       const res = moveSection(content(), ref.sectionIndex, key === 'ArrowUp' ? 'up' : 'down');
       if (res.error) return true;
       const d = current()!;
@@ -1782,11 +1927,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
       reloadPreview();
       return true;
     }
-    const list = allBlocks();
-    const at = list.indexOf(blk);
-    const neighbor = key === 'ArrowUp' ? list[at - 1] : list[at + 1];
-    if (!neighbor) return true;
-    applyMove(ref, refOf(neighbor), key === 'ArrowUp' ? 'before' : 'after');
+    applyMove(blk, neighbor, key === 'ArrowUp' ? 'before' : 'after');
     return true;
   };
 
@@ -1841,7 +1982,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
         readout.remove();
         if (!active) return;
         dragSuppressClickUntil = Date.now() + 250;
-        if (commit && cols !== startCols) relayout(setBlockWidth(content(), ref, cols as Width), blockSel(blk));
+        if (commit && cols !== startCols) relayout(setWidthOf(content(), ref, cols as Width), blockSel(blk));
         else showCols(startCols);
       };
       const up = () => done(true);
@@ -1861,7 +2002,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
     const line = doc.createElement('div');
     line.className = 'pc-drop-line';
     line.dataset.testid = 'drop-line';
-    let drop: { target: BlockRef | 'end'; position: 'before' | 'after'; side: boolean } | null = null;
+    let drop: { target: HTMLElement | 'end'; position: 'before' | 'after'; side: boolean } | null = null;
     const pickDrop = (x: number, y: number) => {
       const others = allBlocks().filter((b) => b !== blk);
       if (!others.length) { drop = null; line.remove(); return; }
@@ -1879,7 +2020,7 @@ function wirePreview(frame: HTMLIFrameElement): void {
         ? (x < r.left + r.width / 2 ? 'before' : 'after')
         : (y < r.top + r.height / 2 ? 'before' : 'after');
       const last = others[others.length - 1];
-      drop = best === last && position === 'after' && !inBand ? { target: 'end', position, side: false } : { target: refOf(best), position, side: inBand };
+      drop = best === last && position === 'after' && !inBand ? { target: 'end', position, side: false } : { target: best, position, side: inBand };
       if (inBand) {
         line.style.width = '4px'; line.style.height = `${r.height}px`;
         line.style.left = `${(position === 'before' ? r.left : r.right) - 2}px`;
@@ -1924,19 +2065,18 @@ function wirePreview(frame: HTMLIFrameElement): void {
           // to half width when they would not fit side by side.
           const d = current();
           if (d?.content) {
-            const targetBlk = allBlocks().find((b) => JSON.stringify(refOf(b)) === JSON.stringify(drop!.target));
-            const targetCols = targetBlk ? colsOf(targetBlk) : 12;
-            if (colsOf(blk) + targetCols > 12) {
-              let page = setBlockWidth(d.content, ref, 6).page;
-              page = setBlockWidth(page, drop.target, 6).page;
+            const targetBlk = drop.target as HTMLElement;
+            if (colsOf(blk) + colsOf(targetBlk) > 12) {
+              let page = setWidthOf(d.content, ref, 6).page;
+              page = setWidthOf(page, refOf(targetBlk), 6).page;
               d.content = page;
             }
-            const second = drop.position === 'before' ? drop.target : ref;
-            d.content = setBlockBreak(d.content, second, false).page;
+            const second = drop.position === 'before' ? refOf(targetBlk) : ref;
+            if (second.kind !== 'head') d.content = setBlockBreak(d.content, second, false).page;
             saveEdited(d);
           }
         }
-        applyMove(ref, drop.target, drop.position);
+        applyMove(blk, drop.target, drop.position);
       }
     };
     const up = () => done(true);
@@ -2028,7 +2168,8 @@ function insertAt(el: Element, kind: 'text' | 'image' | 'file' | 'video'): void 
     reloadPreview();
     panel.open({ kind, index: res.index });
     // Land the person on the one thing the new block needs: the address
-    // field for a video. A file's Add button is first in its panel.
+    // field at the top of a video panel (the empty block has one too).
+    // A file's Add button is at the top of its panel.
     if (kind === 'video') document.querySelector<HTMLInputElement>('[data-testid="panel-video-url"]')?.focus();
     return;
   }
@@ -2042,6 +2183,28 @@ function insertAt(el: Element, kind: 'text' | 'image' | 'file' | 'video'): void 
   saveEdited(d);
   reloadPreview();
   panel.open({ kind: 'image', index: res.imageIndex });
+}
+
+/** Add a block into the header row from its insert zone. */
+function insertIntoHeader(el: Element, kind: 'text' | 'image' | 'file' | 'video'): void {
+  const d = current();
+  if (!d) return;
+  const c = ensureContent(d);
+  const afterKey = el.closest<HTMLElement>('[data-pc-insert-header]')?.dataset.pcInsertHeader;
+  const res = insertHeaderBlock(c, kind, afterKey);
+  if (res.error) return;
+  d.content = res.page;
+  const added = kind === 'text' ? [`sections.${res.index}.heading`, `sections.${res.index}.body`]
+    : kind === 'image' ? [`images.${res.id}.alt`, `images.${res.id}.suggestedShot`]
+    : kind === 'file' ? [`files.${res.id}.name`] : [`videos.${res.id}.url`];
+  d.editedFields = addEdited(d.editedFields ?? [], added);
+  saveEdited(d);
+  reloadPreview();
+  if (kind === 'text') previewRefocus = `[data-pc-field="body"][data-pc-section="${res.index}"]`;
+  else {
+    panel.open({ kind, index: res.index });
+    if (kind === 'video') document.querySelector<HTMLInputElement>('[data-testid="panel-video-url"]')?.focus();
+  }
 }
 
 /** Mark the page as hand-edited, save, and refresh its sidebar pill. */
@@ -2114,7 +2277,7 @@ function markPanelTarget(): void {
   doc.querySelectorAll('.pc-panel-target').forEach((el) => el.classList.remove('pc-panel-target'));
   if (!panelTarget) return;
   if (panelTarget.kind === 'head') {
-    doc.querySelector(`[data-pc-inspect="${panelTarget.field}"]`)?.closest('.pc-head-field')?.classList.add('pc-panel-target');
+    doc.querySelector(`[data-pc-block="head"][data-pc-head-field="${panelTarget.field}"]`)?.classList.add('pc-panel-target');
     return;
   }
   const sel = panelTarget.kind === 'card' ? `[data-pc-card="${panelTarget.slug}"]`
@@ -2172,17 +2335,20 @@ function inspectorModel(t: Target): PanelModel['inspector'] {
     ? project.pages.filter((x) => x.pageType === 'caseStudy' && x.content).findIndex((x) => x.content!.slug === t.slug)
     : -1;
   const derived = derivedColors(style);
+  // A Darkroom tile's text is white on the brand-tinted overlay; the
+  // inspector's starting swatches and contrast check follow that field.
+  const photoField = t.kind === 'card' && design.preset.id === 'darkroom' ? derived.photoOverlay : null;
   const tileField = tileIndex < 0 ? null
     : tileIndex % 3 === 2 ? derived.tileDarkBg
     : tileIndex % 3 === 1 ? (design.mode === 'dark' ? '#1d1d1f' : '#f5f5f5') : style.background;
-  const background = override.background ?? (onBand ? style.header : tileField ?? style.background);
+  const background = override.background ?? (onBand ? style.header : photoField ?? tileField ?? style.background);
   return {
     kind: t.kind,
     override,
     defaults: {
       fontSize: 16,
-      color: onBand ? derived.onBand : tileField === derived.tileDarkBg && tileIndex % 3 === 2 ? derived.tileDarkInk : style.text,
-      background: t.kind === 'card' && design.preset.id === 'classic' ? derived.surface : tileField ?? style.background,
+      color: onBand ? derived.onBand : photoField ? '#ffffff' : tileField === derived.tileDarkBg && tileIndex % 3 === 2 ? derived.tileDarkInk : style.text,
+      background: t.kind === 'card' && design.preset.id === 'classic' ? derived.surface : photoField ?? tileField ?? style.background,
       radius: style.radius === 'square' ? 0 : style.radius === 'round' ? 16 : 6,
       captionSize: 14,
       captionItalic: design.preset.id === 'editorial',
@@ -2212,7 +2378,10 @@ const panel = createPanel({
       const d = current();
       if (!d?.content) return null;
       const name = t.field === 'headline' ? 'Headline' : t.field === 'subtitle' ? 'Line under the headline' : 'Intro';
-      return { name, inspector: inspectorModel(t) };
+      const items = headerItems(d.content);
+      const at = items.findIndex((i) => headerItemKey(i) === `field:${t.field}`);
+      return { name, inspector: inspectorModel(t),
+        head: { canMoveUp: at > 0, canMoveDown: at >= 0 && at < items.length - 1 } };
     }
     if (t.kind === 'card') {
       const target = cardDraft(t.slug);
@@ -2246,9 +2415,17 @@ const panel = createPanel({
       const rel = (path: string, label: string) => edited.has(path) ? [{ path, label, restorable: canRestore(d, path) }] : [];
       return { name: s.heading ?? 'Intro', inspector: inspectorModel(t),
         releases: [...rel(`sections.${t.index}.heading`, 'heading'), ...rel(`sections.${t.index}.body`, 'text')],
-        text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') } };
+        text: { isLede: isLedeSection(c, t.index), headingLevel: s.headingLevel === 'none' ? 'none' : (level ?? (s.headingLevel ?? 2)), maxHeadingLevel: maxHeadingLevel(c.sections, t.index), bodyStyle: s.bodyStyle ?? 'normal', ...(s.id && inHeader(c, 'text', s.id)
+          ? (() => { const items = headerItems(c); const at = items.findIndex((i) => headerItemKey(i) === `text:${s.id}`); return { canMoveUp: at > 0, canMoveDown: at >= 0 && at < items.length - 1 }; })()
+          : { canMoveUp: canMoveSection(c, t.index, 'up'), canMoveDown: canMoveSection(c, t.index, 'down') }) } };
     }
     const canMove = (kind: MediaKind) => {
+      const id = (kind === 'image' ? c.images : kind === 'file' ? c.files : c.videos)?.[t.index]?.id;
+      if (id && inHeader(c, kind, id)) {
+        const items = headerItems(c);
+        const at = items.findIndex((i) => headerItemKey(i) === `${kind}:${id}`);
+        return { canMoveUp: at > 0, canMoveDown: at >= 0 && at < items.length - 1 };
+      }
       const bs = pageBlocks(c);
       const at = bs.findIndex((b) => b.kind === kind && mediaIndex(b as Exclude<BlockRef, { kind: 'text' }>) === t.index);
       return { canMoveUp: at > 0, canMoveDown: at >= 0 && at < bs.length - 1 };
@@ -2471,6 +2648,27 @@ const panel = createPanel({
     const d = current();
     const c = d?.content;
     if (!d || !c) return 'Nothing to move.';
+    if (t.kind === 'card') return 'Cards do not move.';
+    // Header fields and blocks in the header row move within that row.
+    const headerKey = t.kind === 'head' ? `field:${t.field}`
+      : t.kind === 'text' ? (c.sections[t.index]?.id ? `text:${c.sections[t.index].id}` : null)
+      : (() => { const id = (t.kind === 'image' ? c.images : t.kind === 'file' ? c.files : c.videos)?.[t.index]?.id; return id ? `${t.kind}:${id}` : null; })();
+    if (headerKey && (t.kind === 'head' || inHeader(c, t.kind as 'text' | MediaKind, headerKey.split(':')[1]))) {
+      const items = headerItems(c);
+      const at = items.findIndex((i) => headerItemKey(i) === headerKey);
+      const neighbor = items[at + (direction === 'up' ? -1 : 1)];
+      if (!neighbor) return 'That is already at the end of the header.';
+      const res = moveHeaderItem(c, headerKey, headerItemKey(neighbor), direction === 'up' ? 'before' : 'after');
+      if (res.error) return res.error;
+      d.content = res.page;
+      saveEdited(d);
+      previewRefocus = t.kind === 'head'
+        ? `[data-pc-block="head"][data-pc-head-field="${t.field}"]`
+        : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
+        : `[data-pc-block="${t.kind}"][data-pc-${t.kind}="${t.index}"]`;
+      reloadPreview();
+      return t.kind === 'head' ? 0 : t.index;
+    }
     if (t.kind === 'image' || t.kind === 'file' || t.kind === 'video') {
       const blocks = pageBlocks(c);
       const at = blocks.findIndex((b) => b.kind === t.kind
@@ -2504,7 +2702,7 @@ const panel = createPanel({
   restoreFocus(t) {
     const doc = app.querySelector<HTMLIFrameElement>('iframe.preview')?.contentDocument;
     const sel = t.kind === 'card' ? `[data-pc-card="${t.slug}"]`
-      : t.kind === 'head' ? `[data-pc-inspect="${t.field}"]`
+      : t.kind === 'head' ? `[data-pc-block="head"][data-pc-head-field="${t.field}"]`
       : t.kind === 'text' ? `[data-pc-block="text"][data-pc-section="${t.index}"]`
       : `[data-pc-block="${t.kind}"][data-pc-${t.kind}="${t.index}"]`;
     doc?.querySelector<HTMLElement>(sel)?.focus();

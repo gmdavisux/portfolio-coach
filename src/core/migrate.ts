@@ -1,6 +1,6 @@
 // Brings saved projects from older versions of the app up to date. Safe to run repeatedly.
 import { validCrop } from './crop.ts';
-import { factInsertAt, factSections, hasLede, toCols } from './blocks.ts';
+import { factInsertAt, factSections, hasLede, headerItems, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
 import { isDraftMode } from './draft-mode.ts';
@@ -97,6 +97,21 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
   });
   if (!p.videos) delete p.videos;
   for (const im of p.images) if (typeof im.seq !== 'number' || !Number.isFinite(im.seq)) delete im.seq;
+  // Header layout: keep only items that point at real blocks, sane field
+  // widths. A layout that is just the designed order with no widths is
+  // dropped back to absent, so untouched pages stay untouched.
+  if (p.header) {
+    const items = headerItems(p);
+    const widths: NonNullable<PortfolioPageV1['header']>['widths'] = {};
+    for (const field of ['headline', 'subtitle', 'lede'] as const) {
+      const w = toCols(p.header.widths?.[field]);
+      if (w !== undefined) widths[field] = w;
+    }
+    const designed = items.every((item, i) => item.kind === 'field'
+      && item.field === (['headline', 'subtitle', 'lede'] as const)[i]);
+    if (designed && !Object.keys(widths).length) delete p.header;
+    else p.header = { items, ...(Object.keys(widths).length ? { widths } : {}) };
+  }
   if (!p.subtitle) {
     const split = splitTitle(p.title, siteNames);
     if (split.headline !== p.title) {

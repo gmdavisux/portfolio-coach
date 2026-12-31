@@ -569,7 +569,7 @@ describe('headings and the page header', () => {
 
   it('puts client and project details in a smaller line under the case study headline', () => {
     const html = page(site(), 'work/pocket-loop/index.html');
-    expect(html).toMatch(/<\/h1>\s*<p class="pc-subtitle[^"]*"[^>]*>Helion Tools · Product design · 2024<\/p>/);
+    expect(html).toMatch(/pc-head-row[\s\S]*<\/h1>[\s\S]*<p class="pc-subtitle[^"]*"[^>]*>Helion Tools · Product design · 2024<\/p>/);
     expect(html).not.toContain('pc-kicker');
   });
 

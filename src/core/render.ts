@@ -9,12 +9,12 @@ import { siteCss } from './style.ts';
 import { resolvedDesign, type DesignChoice, type ResolvedDesign } from './design.ts';
 import { captionOverrideStyle, figureOverrideStyle, imageOverrideStyle, sectionOverrideStyle, styleAttr, textOverrideStyle } from './inspector.ts';
 import type { ElementOverride } from './types.ts';
-import { blockSectionIndex, mediaAt, widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
+import { blockSectionIndex, headerFieldWidth, headerItemKey, headerItems, mediaAt, mediaWidth, sectionWidth, widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
 import { splitTitle } from './titles.ts';
 import { resolveSiteText } from './site-text.ts';
-import type { FileBlock, ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
+import type { FileBlock, HeaderField, HeaderItem, ImageSlot, ImageStore, ImageTreatment, OutFile, PageDraft, PortfolioPageV1, Section, SiteProject } from './types.ts';
 
 /** Nav behavior for generated sites: mobile collapse plus the Work dropdown.
  *  Small vanilla script, no framework. Without it the Work link still jumps
@@ -24,9 +24,10 @@ const NAV_SCRIPT = `<script>(function(){var t=document.querySelector('[data-nav-
 const FILE_LINK_SHIM = `<script>if(location.protocol==='file:')document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(!/^[a-z]+:/i.test(h)&&!/^#/.test(h)){var p=h.split('#');if(p[0]===''||/\\/$/.test(p[0]))a.setAttribute('href',(p[0]||'./')+'index.html'+(p[1]?'#'+p[1]:''));}});</script>`;
 /** Click-to-play: nothing loads from YouTube/Vimeo until the visitor
  *  presses play; only then is the player iframe built, from the embed
- *  address on the field. In the editable preview the block carries
- *  data-pc-block and the press opens its panel instead, so this stays out. */
-const VIDEO_SCRIPT = `<script>document.addEventListener('click',function(e){var btn=e.target.closest?e.target.closest('.pc-video-play'):null;if(!btn||btn.closest('[data-pc-block]'))return;var box=btn.closest('.pc-video');if(!box)return;var f=document.createElement('iframe');f.src=box.getAttribute('data-pc-video-embed');f.title=box.getAttribute('data-pc-video-title')||'Video player';f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';f.allowFullscreen=true;box.replaceChildren(f);});</script>`;
+ *  address on the field. The editable preview uses the same press, so a
+ *  video can be checked in place; clicking elsewhere on the block still
+ *  opens its panel (the preview wiring leaves the play button alone). */
+const VIDEO_SCRIPT = `<script>document.addEventListener('click',function(e){var btn=e.target.closest?e.target.closest('.pc-video-play'):null;if(!btn)return;var box=btn.closest('.pc-video');if(!box)return;var f=document.createElement('iframe');f.src=box.getAttribute('data-pc-video-embed');f.title=box.getAttribute('data-pc-video-title')||'Video player';f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';f.allowFullscreen=true;box.replaceChildren(f);});</script>`;
 export const MANIFEST_PATH = 'benchdog-works.json';
 
 /** True when any page carries a file download or a video. */
@@ -114,8 +115,9 @@ function figure(
     return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov, defaultTreatment))}${edit}>${img}${cropBtn}${caption}</figure>`;
   }
   if (slot.optional && !ctx.opts.editable) return '';
-  return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov, defaultTreatment))}${edit}><div class="pc-placeholder${line}"${styleAttr(imageOverrideStyle(ov))} role="img" aria-label="${esc(slot.alt)}">` +
-    `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span></div>${caption}</figure>`;
+  const emptyEdit = ed(ctx, `data-pc-empty-image="${index}" tabindex="0" role="button" aria-label="Add an image: ${esc(slot.alt)}" title="Click to choose an image"`);
+  return `<figure class="pc-figure ${cls}"${styleAttr(figureOverrideStyle(ov, defaultTreatment))}${edit}><div class="pc-placeholder${line}"${styleAttr(imageOverrideStyle(ov))}${ctx.opts.editable ? emptyEdit : ` role="img" aria-label="${esc(slot.alt)}"`}>` +
+    `<span class="pc-placeholder-tag">Image needed</span><span>${esc(slot.suggestedShot)}</span>${ctx.opts.editable ? '<span class="pc-empty-hint">Click to choose an image</span>' : ''}</div>${caption}</figure>`;
 }
 
 /** Caption under a file card or video, editable in place like an image caption. */
@@ -141,10 +143,14 @@ function fileFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string)
   const edit = ed(ctx, `data-pc-file-figure="${index}"`);
   const cardStyle = styleAttr(imageOverrideStyle(ov));
   if (!href || !slot.name) {
-    return `<figure class="pc-figure pc-file-figure"${edit}><div class="pc-file-card pc-file-missing"${cardStyle}>` +
+    const emptyEdit = ed(ctx, `data-pc-empty-file="${index}" tabindex="0" role="button" aria-label="${slot.name ? 'Add the missing file again' : 'Choose a file to download'}" title="Click to choose a file"`);
+    const meta = ctx.opts.editable
+      ? (slot.name ? 'The file itself is missing. Click to add it again.' : 'Click to choose a file. It will download from here.')
+      : (slot.name ? 'The file itself is missing. Add it again in Options.' : 'Choose a file in Options. It will download from here.');
+    return `<figure class="pc-figure pc-file-figure"${edit}><div class="pc-file-card pc-file-missing"${cardStyle}${emptyEdit}>` +
       `<span class="pc-file-icon">${icon('file')}</span><span class="pc-file-main">` +
       `<span class="pc-file-name">${esc(slot.name || 'File needed')}</span>` +
-      `<span class="pc-file-meta">${slot.name ? 'The file itself is missing. Add it again in Options.' : 'Choose a file in Options. It will download from here.'}</span></span></div>${caption}</figure>`;
+      `<span class="pc-file-meta">${meta}</span></span></div>${caption}</figure>`;
   }
   const meta = [fileTypeLabel(slot.ext), formatFileSize(slot.size)].filter(Boolean).join(' \u00b7 ');
   return `<figure class="pc-figure pc-file-figure"${edit}><a class="pc-file-card" href="${esc(href)}" download="${esc(slot.name)}"${cardStyle}>` +
@@ -165,8 +171,12 @@ function videoFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string
   const caption = mediaCaption(ctx, ov, 'video', index, slot.caption);
   const edit = ed(ctx, `data-pc-video-figure="${index}"`);
   if (!slot.videoId || !validStoredVideo(slot)) {
+    const urlField = ctx.opts.editable
+      ? `<span class="pc-video-url-row"><input type="text" inputmode="url" data-pc-video-url-input="${index}" data-testid="preview-video-url" placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube or Vimeo address" value="${esc(slot.url)}"><button type="button" data-pc-video-url-apply="${index}" data-testid="preview-video-url-apply">Add video</button></span>` +
+        `<span class="pc-video-url-error" data-pc-video-url-error="${index}" role="alert"></span>`
+      : '<span>Paste a YouTube or Vimeo address in Options.</span>';
     return `<figure class="pc-figure pc-video-figure"${edit}><div class="pc-video-empty">` +
-      `<span class="pc-placeholder-tag">Video needed</span><span>Paste a YouTube or Vimeo address in Options.</span></div>${caption}</figure>`;
+      `<span class="pc-placeholder-tag">Video needed</span>${urlField}</div>${caption}</figure>`;
   }
   const coverKey = `${p.slug}/${slot.id}-cover`;
   const cover = ctx.images[coverKey];
@@ -323,10 +333,12 @@ const bleedClass = (o: ElementOverride): string => (o.bleed ? ' pc-ov-bleed' : '
  * the Options icon button and the horizontal width slider, in that order.
  * Options is an icon button with its full label as the accessible name.
  */
-function widthControls(ctx: Ctx, b: Block): string {
+function widthControls(ctx: Ctx, b: { kind: string; width: number }): string {
   if (!ctx.opts.editable) return '';
+  const label = b.kind === 'text' ? 'text block' : b.kind === 'file' ? 'file download'
+    : b.kind === 'head' ? 'header text' : b.kind;
   return `<div class="pc-wctl" role="group" aria-label="Block layout" contenteditable="false">` +
-    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${b.kind === 'text' ? 'text block' : b.kind === 'file' ? 'file download'  : b.kind}">${icon('settings')}</button>` +
+    `<button type="button" data-pc-open aria-label="Options" title="Edit or remove this ${label}">${icon('settings')}</button>` +
     widthBarHtml({ value: b.width, valueAttr: 'data-pc-width', ariaLabel: 'Width on desktop' }) + `</div>` +
     `<button type="button" class="pc-drag" data-pc-drag aria-label="Drag to move this block" title="Drag to move. Arrow keys move and resize a focused block." contenteditable="false">${icon('grip')}</button>` +
     `<div class="pc-resize" data-pc-resize aria-hidden="true" contenteditable="false"></div>`;
@@ -353,7 +365,15 @@ function textVisible(s: Section): boolean {
 }
 
 function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
-  const cls = `${widthClass(b.width)} pc-block`;
+  // A full-width text block starts at the design's reading measure, as a
+  // block span the person can widen, not a hidden max-width on the text
+  // inside a wider block. The text always fills its block.
+  const measureSpan = b.kind === 'text' && b.width >= 12
+    ? { classic: 12, editorial: 8, gallery: 6, index: 7, idesign: p.pageType === 'home' ? 8 : 9, darkroom: 7 }[ctx.design.preset.id]
+    : b.width;
+  const centerCls = ctx.design.preset.id === 'idesign' && b.kind === 'text'
+    ? ` pc-head-center-${measureSpan}` : '';
+  const cls = `${widthClass(measureSpan)} pc-block${centerCls}`;
   if (b.kind === 'text') {
     const s = p.sections[b.sectionIndex];
     const ov = s.id ? overrideOf(ctx, `text:${s.id}`) : {};
@@ -377,7 +397,7 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
     const emptyHtml = ctx.opts.editable && headingRemoved && bodyRemoved
       ? `<div class="pc-empty-block" contenteditable="false">Empty block. Open Options to add a heading or body text back.</div>`
       : '';
-    return `      <div class="${cls}${bleedClass(ov)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, b)}
+    return `      <div class="${cls}${bleedClass(ov)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-block="text" data-pc-section="${i}" tabindex="0"`)}>${widthControls(ctx, { ...b, width: measureSpan })}
         <div class="pc-text">
           ${headingHtml}
           ${bodyHtml}
@@ -397,7 +417,10 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
   // an explicit framed/field override still wins. Narrower images keep the
   // design's field-backed default and their place in the row.
   const galBreak = ctx.design.slots.caseStudy === 'bleed-breaks' && p.pageType === 'caseStudy' && b.width >= 12;
-  return `      <div class="${cls}${bleedClass(iov)}${galBreak ? ' pc-gal-break' : ''}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix, '', false, galBreak ? 'plain' : ctx.design.preset.imageTreatment)}</div>`;
+  // Darkroom: a full-width image breaks edge to edge on any page, the
+  // photograph at viewport width between reading-column text.
+  const drBreak = ctx.design.slots.caseStudy === 'photo-bleed' && b.width >= 12;
+  return `      <div class="${cls}${bleedClass(iov)}${galBreak ? ' pc-gal-break' : ''}${drBreak ? ' pc-dr-break' : ''}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix, '', false, galBreak || drBreak ? 'plain' : ctx.design.preset.imageTreatment)}</div>`;
 }
 
 /** Preview only: a hover target between rows that adds a block here. Never exported.
@@ -466,8 +489,13 @@ function breakMarker(ctx: Ctx, p: PortfolioPageV1, b: Block): string {
 }
 
 /**
- * Top of the page. Home gets the big dark band; every other page gets a plain heading area under
- * the navbar. Either way the h1 is the headline alone, with details in a smaller line below it.
+ * Top of the page: the header section. Headline, subtitle, and intro are
+ * blocks in their own row, editable like body blocks (hover outline,
+ * width, drag, full inspector), and blocks added by hand join the same
+ * row. Body blocks never wrap onto it. Each design's intro composition
+ * is the default layout of that row (see .pc-head-default rules in
+ * site-css); a width the person sets replaces the default span. The
+ * navbar above stays its own thing, never a column in this row.
  */
 function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   const dark = p.pageType === 'home';
@@ -481,93 +509,100 @@ function pageHead(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
     contact: 'Add a short line about how to reach you',
   }[p.pageType];
   const draftId = draftOf(ctx, p)?.id ?? p.slug;
-  const headOv = (field: string) => overrideOf(ctx, `head:${draftId}:${field}`);
-  // Preview only: a small Style button beside each head field opens its
-  // inspector in the left panel. Clicking the words still edits them.
-  const inspectBtn = (field: string, label: string) => ctx.opts.editable
-    ? `<button type="button" class="pc-inspect-btn" data-pc-inspect="${field}" aria-label="Style this ${label}" title="Style this ${label}" contenteditable="false">Style</button>` : '';
-  const subField = subtitle || ctx.opts.editable
-    ? `<p class="pc-subtitle ${muted}"${styleAttr(textOverrideStyle(headOv('subtitle'), 1.15))}${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`
-    : '';
-  const subRaw = releaseWrap(ctx, subField, draftOf(ctx, p), 'subtitle', 'line under the headline');
-  const sub = subField && ctx.opts.editable ? `<span class="pc-head-field">${subRaw}${inspectBtn('subtitle', 'line under the headline')}</span>` : subRaw;
+  const headOv = (field: HeaderField) => overrideOf(ctx, `head:${draftId}:${field}`);
   // The studio or site name lives in the header brand beside the owner
   // name, never as an eyebrow line over the headline. When the headline
   // itself is the site name, the headline is that editable field; otherwise
   // the headline is the page title, as it has always been.
   const headlineIsSiteName = dark && headline.trim().toLowerCase() === ctx.siteName.trim().toLowerCase();
-  const headlineField = `<h1 class="${dark ? 'pc-display-home' : 'pc-display-page'} pc-headline"${styleAttr(textOverrideStyle(headOv('headline'), 2.5))}${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
-  const headlineRaw = headlineIsSiteName
-    ? siteReleaseWrap(ctx, headlineField, 'siteName', 'studio or site name')
-    : releaseWrap(ctx, headlineField, draftOf(ctx, p), 'title', 'headline');
-  const headlineHtml = ctx.opts.editable ? `<span class="pc-head-field">${headlineRaw}${inspectBtn('headline', 'headline')}</span>` : headlineRaw;
-  // An empty intro still renders in the preview, with a placeholder, so it
-  // can be typed in; the built site shows nothing until it has words.
-  const showLede = lede !== null && (lede !== '' || ctx.opts.editable);
-  const ledeRaw = showLede ? releaseWrap(ctx, `<div class="${muted} pc-lede"${styleAttr(textOverrideStyle(headOv('lede'), 1.25))}${ed(ctx, 'data-pc-field="body" data-pc-section="0" data-placeholder="Add intro text"')}>${markdownToHtml(lede ?? '')}</div>`, draftOf(ctx, p), 'sections.0.body', 'intro text') : '';
-  const ledeHtml = showLede && ctx.opts.editable ? `<span class="pc-head-field">${ledeRaw}${inspectBtn('lede', 'intro')}</span>` : ledeRaw;
-  const inner = `
-            ${headlineHtml}
-            ${sub}
-            ${ledeHtml}`;
-  if (ctx.design.slots.intro === 'exhibition') {
-    return `    <div class="pc-container pc-gal-head">
-            ${headlineHtml}
-            <div class="pc-gal-meta">
-            ${sub}
-            ${ledeHtml}
-            </div>
-    </div>`;
-  }
-  if (ctx.design.slots.intro === 'spec-sheet') {
-    if (dark) {
-      return `    <div class="pc-container pc-cat-head">
-          <div class="pc-cat-head-grid">
-            <div>
-            ${headlineHtml}
-            ${sub}
-            ${ledeHtml}
-            </div>
-            ${homeSpecSheet(ctx)}
-          </div>
-    </div>`;
+
+  const fieldInner = (field: HeaderField): string => {
+    if (field === 'headline') {
+      const el = `<h1 class="${dark ? 'pc-display-home' : 'pc-display-page'} pc-headline"${styleAttr(textOverrideStyle(headOv('headline'), 2.5))}${ed(ctx, `data-pc-field="${headlineIsSiteName ? 'site-name' : 'title'}"`)}>${headlineIsSiteName ? esc(headline) : inline(headline)}</h1>`;
+      return headlineIsSiteName
+        ? siteReleaseWrap(ctx, el, 'siteName', 'studio or site name')
+        : releaseWrap(ctx, el, draftOf(ctx, p), 'title', 'headline');
     }
-    return `    <div class="pc-container pc-cat-head">
-            ${headlineHtml}
-            ${sub}
-            ${ledeHtml}
-    </div>`;
+    if (field === 'subtitle') {
+      if (!subtitle && !ctx.opts.editable) return '';
+      const el = `<p class="pc-subtitle ${muted}"${styleAttr(textOverrideStyle(headOv('subtitle'), 1.15))}${ed(ctx, `data-pc-field="subtitle" data-placeholder="${subPlaceholder}"`)}>${inline(subtitle)}</p>`;
+      return releaseWrap(ctx, el, draftOf(ctx, p), 'subtitle', 'line under the headline');
+    }
+    // An empty intro still renders in the preview, with a placeholder, so it
+    // can be typed in; the built site shows nothing until it has words.
+    if (lede === null || (lede === '' && !ctx.opts.editable)) return '';
+    const el = `<div class="${muted} pc-lede"${styleAttr(textOverrideStyle(headOv('lede'), 1.25))}${ed(ctx, 'data-pc-field="body" data-pc-section="0" data-placeholder="Add intro text"')}>${markdownToHtml(lede)}</div>`;
+    return releaseWrap(ctx, el, draftOf(ctx, p), 'sections.0.body', 'intro text');
+  };
+
+  const levels = headingLevels(p.sections);
+  const itemHtml = (item: HeaderItem): string => {
+    if (item.kind === 'field') {
+      const inner = fieldInner(item.field);
+      if (!inner) return '';
+      const ov = headOv(item.field);
+      const width = headerFieldWidth(p, item.field);
+      // The span this design gives the field by default, so width controls
+      // and drag-resize start from the designed size, not from full width.
+      const intro = ctx.design.slots.intro;
+      const defaultSpan = intro === 'band' ? (item.field === 'headline' ? (dark ? 6 : 7) : dark ? 9 : 12)
+        : intro === 'statement' ? (item.field === 'headline' ? 8 : item.field === 'subtitle' ? 5 : 7)
+        : intro === 'exhibition' ? (item.field === 'headline' ? (dark ? 8 : 7) : 6)
+        : intro === 'spec-sheet' ? (item.field === 'headline' ? 6 : dark ? 7 : 12)
+        : intro === 'centered-statement' ? 8
+        : item.field === 'headline' ? (dark ? 8 : 6) : item.field === 'subtitle' ? 8 : 6;
+      const centerCls = ctx.design.preset.id === 'idesign' && width ? ` pc-head-center-${width}` : '';
+      const cls = `pc-col pc-block pc-head-block pc-head-${item.field}${width ? ` pc-w-${width} pc-head-custom` : ' pc-head-default'}${centerCls}${bleedClass(ov)}`;
+      return `      <div class="${cls}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-block="head" data-pc-head-field="${item.field}" data-pc-cols="${width ?? defaultSpan}" tabindex="0"`)}>${widthControls(ctx, { kind: 'head', width: width ?? defaultSpan })}
+        <div class="pc-text">${inner}</div>
+      </div>`;
+    }
+    // A block added into the header row renders exactly like a body block.
+    let block: Block | null = null;
+    if (item.kind === 'text') {
+      const i = p.sections.findIndex((s) => s.id === item.id);
+      if (i < 0) return '';
+      if (!ctx.opts.editable && !textVisible(p.sections[i])) return '';
+      block = { kind: 'text', sectionIndex: i, width: sectionWidth(p.sections[i]), breakBefore: false };
+    } else {
+      const list = item.kind === 'image' ? p.images : item.kind === 'file' ? (p.files ?? []) : (p.videos ?? []);
+      const i = list.findIndex((b) => b.id === item.id);
+      if (i < 0) return '';
+      if (item.kind === 'image' && !ctx.opts.editable && p.images[i].optional && !imgSrc(ctx, p.slug, p.images[i], prefix)) return '';
+      const width = mediaWidth(item.kind, list[i]);
+      block = item.kind === 'image' ? { kind: 'image', imageIndex: i, width, breakBefore: false }
+        : item.kind === 'file' ? { kind: 'file', fileIndex: i, width, breakBefore: false }
+        : { kind: 'video', videoIndex: i, width, breakBefore: false };
+    }
+    return blockHtml(ctx, p, block, prefix, levels);
+  };
+
+  const items = headerItems(p);
+  const customized = !!p.header;
+  // Index home keeps its spec sheet beside the statement by default; it is
+  // design furniture in the header row, not a block the person moves.
+  const spec = ctx.design.slots.intro === 'spec-sheet' && dark
+    ? `\n      <div class="pc-col pc-head-spec">${homeSpecSheet(ctx)}</div>` : '';
+  const row = `    <div class="pc-head-row${customized ? ' pc-head-customized' : ''}">\n${items.map(itemHtml).filter(Boolean).join('\n')}${spec}\n    </div>`;
+  // Preview only: add a block into the header row. Absolute overlay on the
+  // section's bottom edge, so the preview matches the published page.
+  const insert = ctx.opts.editable
+    ? `\n    <div class="pc-insert pc-head-insert" data-pc-insert-header="${esc(headerItemKey(items[items.length - 1]))}" contenteditable="false" tabindex="0" role="group" aria-label="Add a block to the header">` +
+      `<button type="button" class="pc-insert-btn" data-pc-insert-btn aria-label="Add a block to the header" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>` +
+      `<div class="pc-insert-menu" role="menu" aria-label="Add a block to the header"><button type="button" role="menuitem" data-pc-add-header="text">Add text block</button><button type="button" role="menuitem" data-pc-add-header="image">Add image</button><button type="button" role="menuitem" data-pc-add-header="file">Add file</button><button type="button" role="menuitem" data-pc-add-header="video">Add video</button></div></div>`
+    : '';
+  const section = (cls: string) => `    <div class="${cls} pc-head-section">\n${row}${insert}\n    </div>`;
+  switch (ctx.design.slots.intro) {
+    case 'exhibition': return section('pc-container pc-gal-head');
+    case 'spec-sheet': return section('pc-container pc-cat-head');
+    case 'photo-statement': return section('pc-container pc-dr-head');
+    case 'centered-statement': return section('pc-id-head');
+    case 'statement': return section('pc-container pc-content pc-ed-head');
+    default:
+      return dark
+        ? `    <div class="pc-container-fluid pc-hero">\n      <div class="pc-container pc-head-section">\n${row}${insert}\n      </div>\n    </div>`
+        : section('pc-container pc-content pc-head');
   }
-  if (ctx.design.slots.intro === 'centered-statement') {
-    return `    <div class="pc-id-head">
-            ${headlineHtml}
-            ${sub}
-            ${ledeHtml}
-    </div>`;
-  }
-  if (ctx.design.slots.intro === 'statement') {
-    return `    <div class="pc-container pc-content pc-ed-head">
-            ${headlineHtml}
-            <div class="pc-ed-meta">
-            ${sub}
-            ${ledeHtml}
-            </div>
-    </div>`;
-  }
-  const top = dark
-    ? `    <div class="pc-container-fluid pc-hero">
-      <div class="pc-container">
-        <div class="pc-hero-row">
-          <div class="pc-hero-text">
-            ${inner}
-          </div>
-        </div>
-      </div>
-    </div>`
-    : `    <div class="pc-container pc-content pc-head">
-            ${inner}
-    </div>`;
-  return top;
 }
 
 /** A year plainly stated in existing content, or ''. Sources, in order:
@@ -770,11 +805,40 @@ function workTiles(ctx: Ctx, prefix: string): string {
     </section>`;
 }
 
+/** Darkroom listing: the work as a full-bleed contact sheet. Image
+ *  tiles edge to edge with 2px seams, no chrome, no text at rest.
+ *  Hover or keyboard focus darkens the tile with the brand-tinted
+ *  overlay and reveals the white title and card text; touch devices
+ *  always show the text on a bottom scrim (see DARKROOM_CSS). A case
+ *  study with no image is a brand field tile with its white title and
+ *  card text showing at rest. Image tiles sit on the page background,
+ *  so transparent images read as page.
+ *  The whole tile is the link, as in every other listing. */
+function workPhotoGrid(ctx: Ctx, prefix: string): string {
+  const work = ctx.pages.filter((p) => p.pageType === 'caseStudy');
+  if (!work.length) return '';
+  const tiles = work.map((p) => {
+    const photo = cardPhoto(ctx, p, prefix);
+    const ov = overrideOf(ctx, `card:${p.slug}`);
+    const media = photo
+      ? `<img src="${esc(photo.src)}" class="pc-dr-img" alt="${esc(photo.alt)}" loading="lazy" style="object-fit:${photo.fit};object-position:${esc(photo.position)}">`
+      : '';
+    return `<a class="pc-dr-tile${photo ? '' : ' pc-dr-empty'}${bleedClass(ov)}" href="${prefix}${pageDir(p)}"${styleAttr(sectionOverrideStyle(ov))}${ed(ctx, `data-pc-card="${p.slug}"`)}>${media}<span class="pc-dr-shade" aria-hidden="true"></span><span class="pc-dr-main">${releaseWrap(ctx, `<h3 class="pc-card-title pc-dr-title"${styleAttr(textOverrideStyle(ov, 1.35))}${ed(ctx, 'data-pc-field="card-title"')}>${esc(stripInline(heading(ctx, p).headline))}</h3>`, draftOf(ctx, p), 'title', 'card title')}${releaseWrap(ctx, `<p class="pc-card-text"${styleAttr(textOverrideStyle(ov))}${ed(ctx, 'data-pc-field="card-text"')}>${esc(p.metaDescription)}</p>`, draftOf(ctx, p), 'metaDescription', 'card text')}</span></a>`;
+  }).join('\n        ');
+  return `    <section class="pc-dr-work" id="work">
+      <div class="pc-container pc-dr-work-head">${siteReleaseWrap(ctx, `<h2${ed(ctx, 'data-pc-field="work-heading" data-placeholder="Work"')}>${esc(ctx.workHeading)}</h2>`, 'workHeading', 'work heading')}</div>
+      <div class="pc-dr-grid">
+        ${tiles}
+      </div>
+    </section>`;
+}
+
 function workListing(ctx: Ctx, prefix: string): string {
   if (ctx.design.slots.listing === 'index') return workIndex(ctx, prefix);
   if (ctx.design.slots.listing === 'offset') return workGallery(ctx, prefix);
   if (ctx.design.slots.listing === 'table') return workCatalog(ctx, prefix);
   if (ctx.design.slots.listing === 'tiles') return workTiles(ctx, prefix);
+  if (ctx.design.slots.listing === 'photo-grid') return workPhotoGrid(ctx, prefix);
   return workCards(ctx, prefix);
 }
 
@@ -822,11 +886,13 @@ function caseStudyPager(ctx: Ctx, page: PortfolioPageV1, prefix: string): string
 /** Minimal home used only when the Home page has not been written yet. */
 function fallbackHome(ctx: Ctx): string {
   const head = ctx.design.slots.intro === 'spec-sheet'
-    ? `    <div class="pc-container pc-cat-head"><div class="pc-cat-head-grid"><div>${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>${homeSpecSheet(ctx)}</div></div>`
+    ? `    <div class="pc-container pc-cat-head pc-head-section"><div class="pc-head-row"><div class="pc-col pc-head-block pc-head-headline pc-head-default"><div class="pc-text">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div><div class="pc-col pc-head-spec">${homeSpecSheet(ctx)}</div></div></div>`
     : ctx.design.slots.intro === 'exhibition'
     ? `    <div class="pc-container pc-gal-head">${siteReleaseWrap(ctx, `<h1 class="pc-display-home pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : ctx.design.slots.intro === 'statement'
     ? `    <div class="pc-container pc-content pc-ed-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
+    : ctx.design.slots.intro === 'photo-statement'
+    ? `    <div class="pc-container pc-dr-head">${siteReleaseWrap(ctx, `<h1 class="pc-display-home pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : ctx.design.slots.intro === 'centered-statement'
     ? `    <div class="pc-id-head">${siteReleaseWrap(ctx, `<h1 class="pc-headline"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div>`
     : `    <div class="pc-container-fluid pc-hero"><div class="pc-container">${siteReleaseWrap(ctx, `<h1 class="pc-display-home"${ed(ctx, 'data-pc-field="site-name" data-placeholder="Site name"')}>${esc(ctx.siteName)}</h1>`, 'siteName', 'studio or site name')}</div></div>`;
