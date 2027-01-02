@@ -7,14 +7,30 @@ export function isDraftMode(v: unknown): v is DraftMode {
   return typeof v === 'string' && (DRAFT_MODES as readonly string[]).includes(v);
 }
 
+/** The mode the person actually selected, if any. Absent means the method
+ *  selection still has to be made; Robot is the offered default there. */
+export function selectedDraftMode(project: SiteProject): DraftMode | undefined {
+  return isDraftMode(project.settings.draftMode) ? project.settings.draftMode : undefined;
+}
+
 /**
- * The mode in effect. A saved choice wins. Anything else (a fresh site, a
- * save from before modes existed, an unknown value) defaults to Copypasta,
- * so the mode card starts closed with that selection and the empty-state
- * message can name it right away. Change opens the card to pick another.
+ * The mode to offer/use as the current default. A saved choice wins. A
+ * fresh site defaults to Robot, expanded for its API key but not selected
+ * until connected. Migration gives older started projects Copypasta, so
+ * this default never pulls work already under way behind a key prompt.
  */
 export function draftModeOf(project: SiteProject): DraftMode {
-  return isDraftMode(project.settings.draftMode) ? project.settings.draftMode : 'paste';
+  return selectedDraftMode(project) ?? 'api';
+}
+
+/** True when no page has answers, pasted writing, copy, or site words.
+ *  Kept here (rather than importing sample-site) for migration decisions. */
+export function projectNotStarted(project: SiteProject): boolean {
+  const s = project.settings;
+  if ([s.workType, s.ownerName, s.siteName, s.workHeading].some((v) => (v ?? '').trim())) return false;
+  return project.pages.every((d) =>
+    !d.content && !(d.sourceText ?? '').trim()
+    && Object.values(d.answers ?? {}).every((v) => !(v ?? '').trim()));
 }
 
 /**
@@ -44,7 +60,7 @@ export function effectiveDraftMode(project: SiteProject, servedLocally: boolean)
 
 /** True when a saved Nerd choice is being held back by a hosted page. */
 export function nerdUnavailable(project: SiteProject, servedLocally: boolean): boolean {
-  return !servedLocally && draftModeOf(project) === 'local';
+  return !servedLocally && selectedDraftMode(project) === 'local';
 }
 
 /** True when a page has neither copy nor any answer started, so the
@@ -53,4 +69,3 @@ export function nerdUnavailable(project: SiteProject, servedLocally: boolean): b
 export function pageNotStarted(d: { content?: unknown; answers: Record<string, string> }): boolean {
   return !d.content && Object.values(d.answers).every((v) => (v ?? '').trim() === '');
 }
-

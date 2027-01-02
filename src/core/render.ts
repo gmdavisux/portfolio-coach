@@ -160,9 +160,11 @@ function fileFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string)
 }
 
 /**
- * A click-to-play video: the uploaded cover, or a plain field naming the
- * provider, with a play button. No iframe and no provider thumbnail, so
- * nothing loads from YouTube/Vimeo until the visitor presses play (see
+ * A click-to-play video: the locally stored cover (fetched once from
+ * the provider when the address was added, or the person's own upload),
+ * or a plain field naming the provider, with a play button. No iframe
+ * and no hotlinked thumbnail, so nothing loads from YouTube/Vimeo until
+ * the visitor presses play (see
  * VIDEO_SCRIPT). Without script, a plain link to the video page shows.
  */
 function videoFigure(ctx: Ctx, p: PortfolioPageV1, index: number, prefix: string): string {

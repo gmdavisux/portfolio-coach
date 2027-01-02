@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  AiError, GEMINI_MODEL, geminiError, geminiGenerate, geminiGenerateUrl, geminiReplyText,
+  AiError, GEMINI_MODEL, GEMINI_MODELS, RECOMMENDED_GEMINI_MODEL, geminiError, geminiGenerate, geminiGenerateUrl, geminiReplyText,
   geminiRequestBody, normalizeOllamaAddress, ollamaGenerate, ollamaListModels,
-  ollamaModelNames, ollamaReplyText, ollamaRequestBody, validateGeminiKey, type FetchFn,
+  ollamaModelNames, ollamaReplyText, ollamaRequestBody, plausibleGeminiKey, resolveGeminiModel, validateGeminiKey, type FetchFn,
 } from '../src/core/ai-transport.ts';
 
 const res = (status: number, body: unknown): Response =>
@@ -12,7 +12,7 @@ describe('gemini transport', () => {
   it('builds the generateContent request with the key in a header, not the URL', async () => {
     const fetchFn = vi.fn<FetchFn>(async () =>
       res(200, { candidates: [{ content: { parts: [{ text: 'draft ' }, { text: 'reply' }] } }] }));
-    await expect(geminiGenerate('secret-key', 'the prompt', fetchFn)).resolves.toBe('draft reply');
+    await expect(geminiGenerate('secret-key', 'the prompt', GEMINI_MODEL, fetchFn)).resolves.toBe('draft reply');
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toBe(geminiGenerateUrl());
     expect(url).toContain(GEMINI_MODEL);
@@ -24,13 +24,13 @@ describe('gemini transport', () => {
 
   it('validates a key with a model read, spending no generation', async () => {
     const fetchFn = vi.fn<FetchFn>(async () => res(200, { name: `models/${GEMINI_MODEL}` }));
-    await expect(validateGeminiKey('k', fetchFn)).resolves.toBeUndefined();
+    await expect(validateGeminiKey('k', GEMINI_MODEL, fetchFn)).resolves.toBeUndefined();
     expect(fetchFn.mock.calls[0][1]?.method).toBeUndefined();
   });
 
   it('maps errors to plain kinds', async () => {
     const bad = vi.fn<FetchFn>(async () => res(400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } }));
-    await expect(validateGeminiKey('nope', bad)).rejects.toMatchObject({ kind: 'bad-key' });
+    await expect(validateGeminiKey('nope', GEMINI_MODEL, bad)).rejects.toMatchObject({ kind: 'bad-key' });
     expect(geminiError(429, {}).kind).toBe('quota');
     expect(geminiError(429, {}).message).toContain('midnight Pacific');
     expect(geminiError(404, {}).kind).toBe('model');
@@ -40,7 +40,37 @@ describe('gemini transport', () => {
 
   it('network failure is its own kind', async () => {
     const down = vi.fn<FetchFn>(async () => { throw new TypeError('Failed to fetch'); });
-    await expect(geminiGenerate('k', 'p', down)).rejects.toMatchObject({ kind: 'network' });
+    await expect(geminiGenerate('k', 'p', GEMINI_MODEL, down)).rejects.toMatchObject({ kind: 'network' });
+  });
+
+  it('offers three curated models and resolves removed choices to recommended', () => {
+    expect(GEMINI_MODELS.map((m) => m.id)).toEqual([
+      'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-helium',
+    ]);
+    expect(RECOMMENDED_GEMINI_MODEL.id).toBe('gemini-3.5-flash-lite');
+    expect(resolveGeminiModel('gemini-helium').name).toBe('Gemini Helium');
+    expect(resolveGeminiModel('gemini-removed').id).toBe(RECOMMENDED_GEMINI_MODEL.id);
+    expect(resolveGeminiModel('').id).toBe(RECOMMENDED_GEMINI_MODEL.id);
+    expect(resolveGeminiModel(undefined).id).toBe(RECOMMENDED_GEMINI_MODEL.id);
+  });
+
+  it('accepts plausible keys of either prefix family, rejects short or spaced text', () => {
+    expect(plausibleGeminiKey('AIzaSy1234567890abcd')).toBe(true);
+    expect(plausibleGeminiKey('AQ.Ab1234567890abcd')).toBe(true);
+    expect(plausibleGeminiKey('short-key')).toBe(false);
+    expect(plausibleGeminiKey('12345678 12345678')).toBe(false);
+    expect(plausibleGeminiKey('   ')).toBe(false);
+  });
+
+  it('validates and generates with the selected model', async () => {
+    const fetchFn = vi.fn<FetchFn>(async () =>
+      res(200, { candidates: [{ content: { parts: [{ text: 'ok' }] } }] }));
+    await validateGeminiKey('k', 'gemini-helium', fetchFn);
+    expect(fetchFn.mock.calls[0][0]).toContain('/models/gemini-helium');
+    await geminiGenerate('k', 'p', 'gemini-3.8-flash', fetchFn);
+    expect(fetchFn.mock.calls[1][0]).toContain('/models/gemini-3.8-flash:generateContent');
+    await geminiGenerate('k', 'p', 'gemini-removed', fetchFn);
+    expect(fetchFn.mock.calls[2][0]).toContain(`/models/${RECOMMENDED_GEMINI_MODEL.id}:generateContent`);
   });
 
   it('blocked and empty replies are plain errors', () => {

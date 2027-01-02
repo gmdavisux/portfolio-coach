@@ -47,15 +47,26 @@ The **preview** shows the real page, at desktop width (or "Phone").
    - The insert menu between rows adds a text block, an image, a **file download**, or a **video**.
      A file block is a download card (name, type, size, Download) for a PDF or document up to
      10 MB; the bytes are stored in this browser and copied into the published site under
-     `files/<page>/`, and into the project file. A video block takes a YouTube or Vimeo address
-     and an optional cover image; visitors see the cover (or a plain field) and a play button,
-     and nothing loads from the provider, not even a thumbnail, until they press play, which
+     `files/<page>/`, and into the project file. A video block takes a YouTube or Vimeo address;
+     when the address is added or changed to another video, the provider's cover image is
+     fetched once and stored in the project like an uploaded image, then published as a local
+     file. Visitors see the cover (or a plain field) and a play button, and nothing loads from
+     the provider, not even a thumbnail, until they press play, which
      builds the player (youtube-nocookie; Vimeo with do-not-track). The same press plays it in
-     the preview. For image, file, and video blocks the file or address control sits at the top
-     of the sidebar, above the style inspector. Clicking an empty image or file block (or
-     pressing Enter on it) opens the same file picker as its Add button; an empty video block
+     the preview. A cover you upload yourself is never replaced by a fetched one, and removing
+     a cover sticks until the address changes to another video. If the cover fetch fails, the
+     video is still added, a plain field shows, and a note says so. For image, file, and video blocks the file or address control sits at the top
+     of the sidebar, above the style inspector, and the panel opens scrolled to that top.
+     Clicking an empty image or file block (or
+     pressing Enter on it) opens the same file picker as its Add button. On a touch screen
+     the first tap on an image, file, video, or card opens its panel at once (hover would
+     otherwise eat that tap), and an empty image or file opens the panel only, since iOS
+     blocks a picker opened programmatically; the Add button at the top of the panel is
+     the tap that opens Photos or Files. An empty video block
      carries its own address field, applied with Enter or **Add video**, with invalid addresses
-     refused in place. Both are added by hand only:
+     refused in place. A Vimeo vanity address (vimeo.com/username/video-name, no numeric id) is
+     looked up at Vimeo when applied and stored in its numeric form; that lookup and the
+     one-time cover fetch are the only times the pasted address is sent anywhere. Both are added by hand only:
      the AI never writes them, the revise prompt never shows them, and a revise leaves them
      untouched. They move, resize, caption, and delete like images.
    - Hover over a block, or Tab to it, to see a **width** bar, **Add break before** and **Options**.
@@ -69,6 +80,50 @@ The **preview** shows the real page, at desktop width (or "Phone").
 
 Edits save as you type, show up in the preview and Page settings, and are used by the zip and by
 GitHub publishing. Picking another file for an image replaces it in place.
+
+**Draft methods.** The expanded method card opens with a short explainer:
+a "Choose a writing method" heading, then let AI draft from your answers to edit from
+there, or write each page yourself, staying in control of the final
+copy either way. It shows at the first-run gate and in the
+change-method view, not on the collapsed card. A new site opens the
+left drawer to method selection only, Robot expanded and marked
+Recommended for a Gemini API key, with no radio selected until a
+method works. Copypasta and Animal
+proceed to the questions at once.
+Robot and Nerd setup expand inside their option rectangles as
+accordions, never in a floating dialog; clicking an expanded header
+collapses its small controls without changing the working radio, and
+their radios select only after connecting. Connected
+Robot shows a curated three-model menu (Flash-Lite recommended, Flash,
+Helium) with free-allowance notes; changing model applies at once and
+the choice is stored in this browser. A stored model Google later
+retires resolves to the recommended model, and a model-not-found draft
+error offers that switch. Disconnect erases the Gemini key (or Ollama
+choice) and selects Copypasta. **Animal mode.** No AI: **Make page from my answers** places the
+answers by rule. Home: the value line headlines, the second line
+subtitles, clients wanted lists, the hero description becomes an
+image slot. About: credential subtitles, who-you-are intros, headed
+sections for who you help, services and tools as lists, background,
+and the personal line as lead text. Contact: location subtitles,
+how-projects-start intros, email and links become links. Case study:
+project name headlines, client and year subtitle, role intros, then
+headed sections (problem, real problem, constraints, research,
+concepts, CAD, manufacturing, outcome, results as lead text,
+testimonial); described images become slots near the section they
+sound like. Inside any answer, blank lines split paragraphs, Markdown
+headings/lists/bold/italic/links are honored, a short standalone line
+or a "Label:" line becomes a heading, comma lists become lists in
+list-like answers, bare addresses become links, and a metric line is
+promoted to a lead Results block. Markdown is never required and
+words are never rewritten; steering and must-stay-private answers
+never publish. Pasted writing splits by the same rules. Updating
+from changed answers or writing merges against hand edits exactly
+like an AI revise: hand edits stay, conflicts are named for the
+person to choose, and Un-edit restores the parser's original.
+
+Older projects with work under way keep
+Copypasta rather than meeting a key prompt; a saved key or Ollama model
+with no project method selected is adopted as connected.
 
 **Text style.** Each text block can have a heading level and a body style, set in its Options
 panel in Preview. **Heading level** is H2 (the default), H3 or H4, and

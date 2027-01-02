@@ -2,6 +2,7 @@
 // "Remove this?" confirmation. They live outside the preview iframe (so the style drawer and the
 // preview's scaling never hide them) and call back into main.ts to change the page.
 import { escapeHtml as esc } from '../core/markdown.ts';
+import { vimeoVanityUrl } from '../core/file-video.ts';
 import { icon } from '../core/icons.ts';
 import { BODY_STYLES, HEADING_LEVELS, type BodyStyle, type CardImageFit, type ElementOverride, type ElementOverrideKey, type HeadingLevel, type ImageTreatment } from '../core/types.ts';
 import type { OverrideContrastWarning } from '../core/inspector.ts';
@@ -29,7 +30,7 @@ export interface PanelModel {
   image?: { caption: string; alt: string; outline: boolean; description: string; hasFile: boolean; isCardImage: boolean; canCardImage: boolean; canMoveUp: boolean; canMoveDown: boolean };
   card?: { fit: CardImageFit; position: string; alt: string; hasFile: boolean; heroId: string };
   file?: { caption: string; hasFile: boolean; fileName: string; meta: string; canMoveUp: boolean; canMoveDown: boolean };
-  video?: { caption: string; url: string; hasCover: boolean; canMoveUp: boolean; canMoveDown: boolean };
+  video?: { caption: string; url: string; hasCover: boolean; coverNote?: string; canMoveUp: boolean; canMoveDown: boolean };
   /** Header field: move within the header row. */
   head?: { canMoveUp: boolean; canMoveDown: boolean };
   /** Hand-edited fields on this block that can be un-edited here. */
@@ -63,8 +64,11 @@ export interface PanelActions {
   removeDownload(index: number): void;
   /** Caption under a file card or video. */
   setMediaCaption(kind: 'file' | 'video', index: number, value: string): void;
-  /** Paste a YouTube/Vimeo address. Returns a plain refusal or undefined. */
-  setVideoUrl(index: number, url: string): string | undefined;
+  /** Paste a YouTube/Vimeo address. A Vimeo vanity address is looked up
+   *  and stored in canonical numeric form, returned as url. The
+   *  provider's cover is fetched once and stored locally unless a custom
+   *  cover exists; note says plainly when that fetch failed. */
+  setVideoUrl(index: number, url: string): Promise<{ error?: string; url?: string; note?: string; hasCover?: boolean }>;
   replaceCover(index: number, file: File): Promise<void>;
   removeCover(index: number): void;
   /** Returns an error message when the block cannot be removed. */
@@ -207,6 +211,7 @@ export function createPanel(actions: PanelActions) {
       <label class="pcp-field"><span class="pcp-label">YouTube or Vimeo address</span>
         <input data-pcp-video-url data-testid="panel-video-url" value="${esc(m.url)}" placeholder="https://www.youtube.com/watch?v=…" inputmode="url">
         <small class="pcp-hint">Visitors see the cover and a play button. Nothing loads from YouTube or Vimeo until they press play.</small>
+        <small class="pcp-hint" data-video-url-status role="status"></small>
         <small class="pcp-err" data-err-for="video-url" role="alert"></small></label>
       <div class="pcp-field"><span class="pcp-label">Cover image <small>(optional)</small></span>
         <div class="pcp-choices pcp-actions">
@@ -214,7 +219,8 @@ export function createPanel(actions: PanelActions) {
           <button type="button" class="ghost small" data-pcp-remove-cover data-testid="panel-remove-cover" title="Remove the cover; a plain field shows instead"${m.hasCover ? '' : ' disabled'}>Remove</button>
           <button type="button" class="danger small" data-pcp-remove data-testid="panel-remove" title="Delete this video block">Delete</button>
         </div>
-        <small class="pcp-hint">Without a cover, a plain field with a play button shows. The provider's thumbnail is never fetched.</small></div>
+        ${m.coverNote ? `<small class="pcp-hint" data-testid="panel-video-cover-note" role="status">${esc(m.coverNote)}</small>` : ''}
+        <small class="pcp-hint">Adding an address fetches the provider's cover once and stores it here, so visitors load nothing from YouTube or Vimeo until they press play. Replace it with your own, or remove it and a plain field shows instead.</small></div>
       </div>`;
   }
 
@@ -397,7 +403,15 @@ export function createPanel(actions: PanelActions) {
     const mount = actions.mount();
     (mount ?? document.body).appendChild(layer);
     actions.onOpen(t);
-    panelEl()!.focus();
+    // The media source (Add/Replace, download file, video address, card
+    // image) is the first thing in the panel body for every media kind;
+    // open at the top so it is the first thing seen, not wherever a
+    // previous panel or a focus scroll left the body. Focus must not
+    // scroll the body away from that top either (iPhone especially).
+    const bodyEl = layer.querySelector<HTMLElement>('.dlg-body');
+    if (bodyEl) bodyEl.scrollTop = 0;
+    panelEl()!.focus({ preventScroll: true });
+    if (bodyEl) bodyEl.scrollTop = 0;
   }
 
   function close(restore: boolean): void {
@@ -660,10 +674,33 @@ export function createPanel(actions: PanelActions) {
       return;
     }
     if (el.hasAttribute('data-pcp-video-url') && open.kind === 'video') {
-      const err = actions.setVideoUrl(open.index, el.value);
       const out = layer.querySelector<HTMLElement>('[data-err-for="video-url"]');
-      if (out) out.textContent = err ?? '';
-      el.toggleAttribute('aria-invalid', !!err);
+      const status = layer.querySelector<HTMLElement>('[data-video-url-status]');
+      // A Vimeo vanity address needs a lookup, and the cover is fetched
+      // once; the field waits for both.
+      el.disabled = true;
+      if (status) status.textContent = vimeoVanityUrl(el.value) ? 'Checking Vimeo…' : el.value.trim() ? 'Adding video…' : '';
+      if (out) out.textContent = '';
+      const res = await actions.setVideoUrl(open.index, el.value);
+      if (!el.isConnected) return;
+      el.disabled = false;
+      if (status) status.textContent = res.note ?? '';
+      if (out) out.textContent = res.error ?? '';
+      el.toggleAttribute('aria-invalid', !!res.error);
+      if (!res.error && res.url !== undefined) el.value = res.url;
+      if (!res.error && res.hasCover !== undefined) {
+        // The fetched cover landed (or not): keep the cover controls honest.
+        const remove = layer.querySelector<HTMLButtonElement>('[data-testid="panel-remove-cover"]');
+        if (remove) remove.disabled = !res.hasCover;
+        const coverInput = layer.querySelector<HTMLInputElement>('[data-testid="panel-video-cover"]');
+        const coverLabel = coverInput?.closest('label');
+        if (coverInput && coverLabel) {
+          coverInput.setAttribute('aria-label', res.hasCover ? 'Replace cover' : 'Add cover');
+          coverLabel.title = res.hasCover ? 'Replace the cover image' : 'Choose a cover image';
+          const word = coverLabel.querySelector('span');
+          if (word) word.textContent = res.hasCover ? 'Replace' : 'Add';
+        }
+      }
       return;
     }
     if (open.kind === 'text' && el.dataset.pcpStyle) {

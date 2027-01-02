@@ -39,10 +39,46 @@ async function jsonBody(res: Response): Promise<Record<string, unknown>> {
 
 // ---------------- Gemini (Robot mode) ----------------
 
-/** One place to change when Google retires or renames the model. Flash-Lite:
- *  stable, on the free tier, and its daily free allowance is far above what
- *  building a portfolio needs, unlike Flash at about 20 requests a day. */
-export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+/** Curated Robot models. This list is the one place to update when Google
+ *  introduces or retires a model: add/remove an entry and, if needed, move
+ *  `recommended`. Stored choices that leave the list resolve to the
+ *  recommended model instead of breaking. */
+export interface GeminiModelChoice {
+  id: string;
+  name: string;
+  detail: string;
+  recommended?: boolean;
+}
+export const GEMINI_MODELS: readonly GeminiModelChoice[] = [
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    detail: 'Capable, fast, about 500 requests a day.',
+    recommended: true,
+  },
+  {
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
+    detail: 'Stronger, only about 20 free requests a day.',
+  },
+  {
+    id: 'gemini-helium',
+    name: 'Gemini Helium',
+    detail: 'Powerful, only about 20 free requests a day.',
+  },
+];
+export const RECOMMENDED_GEMINI_MODEL = GEMINI_MODELS.find((m) => m.recommended) ?? GEMINI_MODELS[0];
+/** Back-compatible name for the recommended/default model. */
+export const GEMINI_MODEL = RECOMMENDED_GEMINI_MODEL.id;
+export function resolveGeminiModel(saved: string | null | undefined): GeminiModelChoice {
+  return GEMINI_MODELS.find((m) => m.id === saved) ?? RECOMMENDED_GEMINI_MODEL;
+}
+/** A key long enough to be worth asking Google about. No prefix check:
+ *  Google keys have used more than one prefix, and validation decides. */
+export function plausibleGeminiKey(key: string): boolean {
+  const k = key.trim();
+  return k.length >= 16 && !/\s/.test(k);
+}
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export function geminiModelUrl(model = GEMINI_MODEL): string {
@@ -90,13 +126,13 @@ export function geminiReplyText(body: Record<string, unknown>): string {
 }
 
 /** Lightweight key check: reading the model spends no generation quota. */
-export async function validateGeminiKey(key: string, fetchFn: FetchFn = realFetch): Promise<void> {
-  const res = await call(fetchFn, geminiModelUrl(), { headers: { 'x-goog-api-key': key } }, 30_000);
+export async function validateGeminiKey(key: string, model = GEMINI_MODEL, fetchFn: FetchFn = realFetch): Promise<void> {
+  const res = await call(fetchFn, geminiModelUrl(resolveGeminiModel(model).id), { headers: { 'x-goog-api-key': key } }, 30_000);
   if (!res.ok) throw geminiError(res.status, await jsonBody(res));
 }
 
-export async function geminiGenerate(key: string, prompt: string, fetchFn: FetchFn = realFetch): Promise<string> {
-  const res = await call(fetchFn, geminiGenerateUrl(), {
+export async function geminiGenerate(key: string, prompt: string, model = GEMINI_MODEL, fetchFn: FetchFn = realFetch): Promise<string> {
+  const res = await call(fetchFn, geminiGenerateUrl(resolveGeminiModel(model).id), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: geminiRequestBody(prompt),

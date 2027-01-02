@@ -6,6 +6,7 @@ const PROJECT_KEY = 'benchdog-works.project.v1';
 const TOKEN_KEY = 'benchdog-works.github-token';
 const PUBLISH_KEY = 'benchdog-works.publish-target';
 const GEMINI_KEY = 'benchdog-works.gemini-key';
+const GEMINI_MODEL_KEY = 'benchdog-works.gemini-model';
 const OLLAMA_KEY = 'benchdog-works.ollama';
 
 export function loadProject(): SiteProject | null {
@@ -34,6 +35,14 @@ export const geminiKeyStore = {
   get: () => localStorage.getItem(GEMINI_KEY) ?? '',
   set: (k: string) => localStorage.setItem(GEMINI_KEY, k),
   clear: () => localStorage.removeItem(GEMINI_KEY),
+};
+
+/** The curated Gemini model id the person picked, browser only. A removed
+ *  id is resolved back to the recommended model by the transport list. */
+export const geminiModelStore = {
+  get: () => localStorage.getItem(GEMINI_MODEL_KEY) ?? '',
+  set: (id: string) => localStorage.setItem(GEMINI_MODEL_KEY, id),
+  clear: () => localStorage.removeItem(GEMINI_MODEL_KEY),
 };
 
 export interface OllamaChoice { address: string; model: string }

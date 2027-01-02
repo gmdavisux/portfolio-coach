@@ -2,7 +2,7 @@ import { PRESENT_AS_OPTIONS, missingRequired, pageTypeLabel, presentAsOf, questi
 import { buildPrompt, buildRevisePrompt, changedAnswers } from '../core/prompt.ts';
 import { extractHandback, looksLikeReply } from '../core/extract.ts';
 import { buildSite, cardImageIndex, headingParts, projectHasMedia, renderPage } from '../core/render.ts';
-import { fileTooLarge, fileTooLargeMessage, fileTypeLabel, formatFileSize } from '../core/file-video.ts';
+import { fetchVideoCover, fileTooLarge, fileTooLargeMessage, fileTypeLabel, formatFileSize, resolveVideoAddress, shouldFetchVideoCover, videoCoverFetchNote, videoCoverIdentity } from '../core/file-video.ts';
 import { makeZip } from '../core/zip.ts';
 import { decryptProjectFile, encryptProjectFile, isEncryptedProjectFile, makeProjectFile, parseProjectFile, withEditableFile, type ImportedProject } from '../core/project-file.ts';
 import { publishToGitHub, pagesUrlFor } from '../core/publish.ts';
@@ -10,7 +10,7 @@ import { escapeHtml as esc, inline, markdownToHtml } from '../core/markdown.ts';
 import { exampleProject, EXAMPLE_REPLIES } from '../core/example.ts';
 import { headerItemKey, headerItems, headingLevels, inHeader, maxHeadingLevel, mediaIndex, pageBlocks, type BlockRef, type MediaKind } from '../core/blocks.ts';
 import { addEdited, changedPaths, displayValue, releaseEditedField, takeAi, mergeRevision } from '../core/merge.ts';
-import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../core/draft-mode.ts';
+import { effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted, selectedDraftMode } from '../core/draft-mode.ts';
 import { sampleImageUrl, sampleImages, sampleProject, siteNotStarted } from '../core/sample-site.ts';
 import { migrateProject } from '../core/migrate.ts';
 import { dropRemoved, removeFileBlock, removeImage, removeSection, removeVideoBlock } from '../core/remove.ts';
@@ -19,6 +19,7 @@ import { EDIT_CSS } from '../core/site-css.ts';
 import { icon } from '../core/icons.ts';
 import { formatSelection, normalizeColor, normalizeUrl, selectionColor, type InlineFormat } from '../core/format.ts';
 import { fromSource, pageFromSource } from '../core/source.ts';
+import { pageFromAnswers } from '../core/animal.ts';
 import { bindWidthBars, WIDTH_BAR_CSS } from '../core/width-bar.ts';
 import { DEFAULT_SITE_STYLE, FONT_OPTIONS, builderGoogleFontsUrl, derivedColors, canonicalHex, customFontCssUrl, customFontId, fontOptionsFor, isFontChoiceForRole, isRadius, sanitizeCustomFontName, siteCss, styleFieldContrastWarnings, styleUsesGoogleFont, type FontRole, type StyleContrastWarning } from '../core/style.ts';
 import { derivedSiteText, resolveSiteText, siteNameVariants } from '../core/site-text.ts';
@@ -28,14 +29,14 @@ import { elementOverride, overrideContrastWarningInfo, purgeElementOverrides, re
 import { createPanel, type PanelModel, type Target } from './preview-panel.ts';
 import { countEvent, initStats } from './stats.ts';
 import { dragCrop, fullCrop, isFullCrop, type CropEdge, type ImageCrop } from '../core/crop.ts';
-import { drawerStore, geminiKeyStore, imageDb, loadProject, ollamaStore, publishTargetStore, saveProject, tokenStore } from './store.ts';
-import { AiError, GEMINI_MODEL, OLLAMA_DEFAULT_ADDRESS, geminiGenerate, normalizeOllamaAddress, ollamaGenerate, ollamaListModels, validateGeminiKey } from '../core/ai-transport.ts';
+import { drawerStore, geminiKeyStore, geminiModelStore, imageDb, loadProject, ollamaStore, publishTargetStore, saveProject, tokenStore } from './store.ts';
+import { AiError, GEMINI_MODELS, OLLAMA_DEFAULT_ADDRESS, RECOMMENDED_GEMINI_MODEL, geminiGenerate, normalizeOllamaAddress, ollamaGenerate, ollamaListModels, plausibleGeminiKey, resolveGeminiModel, validateGeminiKey } from '../core/ai-transport.ts';
 import { pageSettingsHtml, type SettingsSection } from './page-settings.ts';
 
 // ---------------- state ----------------
 const blank = (): SiteProject => ({
   version: 1,
-  settings: { siteUrl: '', workType: '', draftMode: 'paste', showCredit: true },
+  settings: { siteUrl: '', workType: '', showCredit: true },
   // A new project starts on today's default look, pinned explicitly so a
   // later default change never recolors a site that already exists.
   style: { ...DEFAULT_SITE_STYLE },
@@ -49,6 +50,19 @@ function newDraft(t: PageType): PageDraft {
 type Mode = 'build' | 'settings' | 'publish';
 
 let project: SiteProject = migrateProject(loadProject() ?? blank());
+/** Nerd mode needs Ollama on this computer, which a hosted page cannot
+ *  reach, so it is offered only when the app is served locally. A saved
+ *  Nerd choice on a hosted page falls back to Copypasta (see
+ *  effectiveDraftMode) and is kept for the next local visit. */
+const servedLocally = isServedLocally(location.protocol, location.hostname);
+// A returning browser with a saved connection and a project that has not
+// chosen a method is already working: adopt that connection rather than
+// putting a first-run gate in front of it. An explicit project choice is
+// never overridden.
+if (!selectedDraftMode(project)) {
+  if (geminiKeyStore.get()) project.settings.draftMode = 'api';
+  else if (servedLocally && ollamaStore.get().model) project.settings.draftMode = 'local';
+}
 let images: Record<string, ImageFile> = {}; // key: draftId/imageId
 let view: string = project.pages[0].id; // a draft id; the stage always previews this page
 let mode: Mode = 'build';
@@ -79,6 +93,9 @@ let customFontBusy = false;
 interface CheckResult { errors: string[]; warnings: string[]; kept?: boolean; merged?: number }
 const results: Record<string, CheckResult> = {};
 const objectUrls: Record<string, string> = {};
+/** "Could not fetch the cover" notes, session only, keyed draftId/blockId.
+ *  Shown in the video panel until the cover or address changes. */
+const videoCoverNotes = new Map<string, string>();
 /** Questions accordion open state per page, for this session only. Unset means
  *  the default for when the page is first shown: open before it is built,
  *  closed once it has copy. A successful check closes it; removing the copy
@@ -101,29 +118,28 @@ let themeGalleryOpen = false;
 const workTypeAtUnlock = new Map<string, string>();
 /** Present as when a page's answers were unlocked, restored by Cancel Edit. */
 const presentAsAtUnlock = new Map<string, PresentAs | undefined>();
-/** Draft mode card, session only: true while Change has it expanded.
- *  It starts closed, showing the default Copypasta selection. */
+/** Draft method card, session only. It is open while choosing/changing;
+ *  Robot or Nerd can expand inline for setup or connected controls. A
+ *  connected-mode radio is selected only once that mode actually works:
+ *  while its form is open, the previous working mode (if any) stays
+ *  selected, and on first run no radio is selected. */
 let draftCardOpen = false;
-/** The radio shown selected in the expanded card. Picking an option saves
- *  it at once, except Robot/Nerd setup, which saves only on a successful
- *  connect; Copypasta is the default selection. */
-let pendingDraftMode: DraftMode = 'paste';
-/** Nerd mode needs Ollama on this computer, which a hosted page cannot
- *  reach, so it is offered only when the app is served locally. A saved
- *  Nerd choice on a hosted page falls back to Copypasta (see
- *  effectiveDraftMode) and is kept for the next local visit. */
-const servedLocally = isServedLocally(location.protocol, location.hostname);
+let expandedDraftMode: 'api' | 'local' | null = null;
 const effectiveMode = () => effectiveDraftMode(project, servedLocally);
 const nerdHeldBack = () => nerdUnavailable(project, servedLocally);
 const NERD_HELD_BACK_NOTE = 'Nerd mode uses AI on your own computer, so it is not available on this hosted page. Copypasta mode is in use here. Your Nerd choice is kept for when you run the app on your computer.';
 /** Connected modes, session only: setup feedback, busy flags, failures. */
 let connectError = '';
+let connectErrorMode: 'api' | 'local' | null = null;
+let connectModelError = false;
 let connectBusy = false;
 let ollamaModels: string[] | null = null;
-/** Connect dialog: choosing Robot/Nerd without a connection opens setup as
- *  a modal over the still-expanded options; the mode saves only on connect.
- *  Cancel, Escape, or a failed attempt reverts the radio to the current mode. */
-let connectModal: DraftMode | null = null;
+let geminiKeyDraft = '';
+let ollamaAddressDraft = ollamaStore.get().address || OLLAMA_DEFAULT_ADDRESS;
+let geminiModelMenuOpen = false;
+let geminiModelActive = 0;
+let geminiModelTypeahead = '';
+let geminiModelTypeaheadAt = 0;
 let aiBusyId = '';
 let aiBusySince = 0;
 let aiBusyTimer: ReturnType<typeof setInterval> | undefined;
@@ -263,7 +279,7 @@ function status(d: PageDraft): { cls: string; text: string } {
   if (d.content && changedAnswers(d, project).length) return { cls: 'mid', text: 'Answers changed' };
   if (d.content) return { cls: 'done', text: d.manualEdits ? 'Page ready (edited)' : 'Page ready' };
   if (missingLabels(d).length) return { cls: 'todo', text: 'Answer questions' };
-  return { cls: 'mid', text: 'Prompt ready' };
+  return { cls: 'mid', text: effectiveMode() === 'manual' ? 'Answers ready' : 'Prompt ready' };
 }
 
 let drawnKey = '';
@@ -405,13 +421,14 @@ function controlsHtml(d: PageDraft | undefined): string {
   const seg = (id: Mode, label: string) => `<button type="button" data-mode="${id}" data-testid="mode-${id}" aria-pressed="${m === id}"${id === 'settings' && !canSettings ? ' disabled title="Available once the draft reply has been checked"' : ''}>${label}</button>`;
   const publish = m === 'publish';
   const pageCount = project.pages.length;
+  const firstRun = firstRunMethodGate();
   return `
-  <div class="ctl-head">
+  ${firstRun ? '' : `<div class="ctl-head">
     <div class="seg" role="group" aria-label="Controls">${seg('build', 'Build')}${seg('settings', 'Page settings')}${seg('publish', 'Publish Site')}</div>
     ${publish ? `<div class="ctl-heading"><div class="ctl-name">${pageCount} page${pageCount === 1 ? '' : 's'}</div></div>` : ''}
-  </div>
-  <div class="ctl-scroll" data-testid="controls">${m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
-  ${connectModalHtml()}${importModalHtml()}${passwordModalHtml()}`;
+  </div>`}
+  <div class="ctl-scroll" data-testid="controls">${firstRun ? draftModeCard() : m === 'publish' ? publishPanel() : m === 'settings' ? (d.content ? settingsPanel(d, d.content) : unbuiltSettingsPanel()) : buildPanel(d)}</div>
+  ${importModalHtml()}${passwordModalHtml()}`;
 }
 
 function settingsPanel(d: PageDraft, c: PortfolioPageV1): string {
@@ -490,7 +507,7 @@ function themeGalleryHtml(): string {
   const started = !siteNotStarted(project);
   return `<div class="theme-gallery" data-testid="theme-gallery-empty">
     <div class="theme-gallery-head">
-      <h2>${started ? 'Pick a design' : 'Pick a look to start'}</h2>
+      <h2>${started ? 'Pick a design' : 'Pick a look'}</h2>
       <p>${started
         ? 'Six designs, shown with sample content. Picking one applies it to your site at once. You can always change back here.'
         : 'Six designs, shown with sample content. Pick one to see it full size. Answer the questions on the left and the sample becomes your site. You can change designs anytime with the Design button.'}</p>
@@ -585,14 +602,14 @@ function guardSampleLinks(frame: HTMLIFrameElement): void {
   guard();
 }
 
-const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string }[] = [
+const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string; recommended?: boolean }[] = [
+  {
+    id: 'api', label: 'Connect with an API key', badge: 'Robot mode', recommended: true,
+    help: 'Free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>. No Card needed.',
+  },
   {
     id: 'paste', label: 'Paste my facts into an AI', badge: 'Copypasta mode',
     help: 'No setup. Answers go to your AI.',
-  },
-  {
-    id: 'api', label: 'Connect with an API key', badge: 'Robot mode',
-    help: 'Free Gemini key. Answers go to Google.',
   },
   {
     id: 'local', label: 'Use AI on this computer', badge: 'Nerd mode',
@@ -600,22 +617,129 @@ const DRAFT_OPTIONS: { id: DraftMode; label: string; badge: string; help: string
   },
   {
     id: 'manual', label: 'Write it myself', badge: 'Animal mode',
-    help: 'No AI. Switch anytime.',
+    help: 'No AI. Your answers become the page.',
   },
 ];
 const draftOption = (id: DraftMode) => DRAFT_OPTIONS.find((o) => o.id === id)!;
 
+/** True when the selected method can draft now. Copypasta/Animal always
+ *  can; Robot needs a key and Nerd needs a chosen Ollama model. A held-back
+ *  Nerd choice is working as Copypasta on a hosted page. */
+function workingDraftMode(): boolean {
+  if (nerdHeldBack()) return true;
+  const selected = selectedDraftMode(project);
+  if (!selected) return false;
+  if (selected === 'paste' || selected === 'manual') return true;
+  return aiConnected(selected);
+}
+/** Until a method works, Build shows method selection only. */
+function methodGate(): boolean { return !workingDraftMode(); }
+function firstRunMethodGate(): boolean { return methodGate() && siteNotStarted(project); }
+
+/** Put the method card in its starting state for the current project:
+ *  open with Robot (or the chosen connected mode) expanded at the gate,
+ *  closed once a method works. */
+function syncDraftCardState(): void {
+  geminiModelMenuOpen = false;
+  connectError = '';
+  connectErrorMode = null;
+  connectModelError = false;
+  if (methodGate()) {
+    draftCardOpen = true;
+    const selected = selectedDraftMode(project);
+    expandedDraftMode = selected === 'api' || selected === 'local' ? selected : 'api';
+    if (firstRunMethodGate()) drawerOpen = true;
+  } else {
+    draftCardOpen = false;
+    expandedDraftMode = null;
+  }
+}
+syncDraftCardState();
+
+/** Robot/Nerd are accordions inside their option rectangles. Clicking an
+ *  expanded header collapses its controls without changing the working
+ *  radio; clicking a connected mode's collapsed header reopens them. */
+function toggleDraftAccordion(mode: 'api' | 'local'): void {
+  if (connectBusy) return;
+  expandedDraftMode = expandedDraftMode === mode ? null : mode;
+  geminiModelMenuOpen = false;
+  renderControls();
+  app.querySelector<HTMLElement>(`[data-testid=draft-mode-${mode}]`)?.focus();
+}
+
+function geminiModelMenuHtml(): string {
+  const current = resolveGeminiModel(geminiModelStore.get());
+  return `<div class="gemini-model" data-gemini-model-menu>
+    <button type="button" class="gemini-model-btn" data-act="gemini-model-toggle" data-testid="gemini-model" aria-haspopup="listbox" aria-expanded="${geminiModelMenuOpen}" aria-controls="gemini-model-listbox" aria-label="Gemini model, ${esc(current.name)}">
+      <span>${esc(current.name)}</span><span class="chev" aria-hidden="true">${icon('chevronDown')}</span>
+    </button>
+    ${geminiModelMenuOpen ? `<div class="gemini-model-list" id="gemini-model-listbox" role="listbox" aria-label="Gemini model" data-testid="gemini-model-list">
+      ${GEMINI_MODELS.map((m, i) => `<button type="button" class="gemini-model-option${i === geminiModelActive ? ' active' : ''}" role="option" aria-selected="${m.id === current.id}" tabindex="-1" data-act="gemini-model-option" data-model="${m.id}" data-index="${i}" data-testid="gemini-model-${m.id}">
+        <span class="gemini-model-name">${esc(m.name)}${m.recommended ? ' <span class="mode-badge">Recommended</span>' : ''}</span>
+        <span class="gemini-model-detail">${esc(m.detail)}</span>
+      </button>`).join('')}
+    </div>` : ''}
+  </div>`;
+}
+
+function robotPanelHtml(): string {
+  if (aiConnected('api') && selectedDraftMode(project) === 'api') {
+    const current = resolveGeminiModel(geminiModelStore.get());
+    return `<div class="draft-connect" id="draft-panel-api" data-testid="robot-connected">
+      <div class="draft-connect-label" id="gemini-connected-label">Connected to Gemini</div>
+      <div class="draft-connect-row">${geminiModelMenuHtml()}
+        <button type="button" class="danger-outline" data-act="ai-disconnect" data-testid="ai-disconnect">Disconnect</button>
+      </div>
+      <p class="draft-connect-help" data-testid="gemini-model-help">${esc(current.detail)}</p>
+      ${connectErrorMode === 'api' && connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
+    </div>`;
+  }
+  return `<div class="draft-connect" id="draft-panel-api" data-testid="robot-setup">
+    <label class="draft-connect-label" for="gemini-key-input">Google API key</label>
+    <div class="draft-connect-row">
+      <input id="gemini-key-input" type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your API key" value="${esc(geminiKeyDraft)}">
+      <button type="button" class="connect-btn" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy || !plausibleGeminiKey(geminiKeyDraft) ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Connect'}</button>
+    </div>
+    <p class="draft-connect-help">Key stays in your browser, sent only to Google.</p>
+    ${connectErrorMode === 'api' && connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}${connectModelError ? ` <button type="button" class="ghost small" data-act="gemini-use-recommended" data-testid="gemini-use-recommended">Use ${esc(RECOMMENDED_GEMINI_MODEL.name)}</button>` : ''}</div>` : ''}
+  </div>`;
+}
+
+function nerdPanelHtml(): string {
+  const saved = ollamaStore.get();
+  const connected = aiConnected('local') && selectedDraftMode(project) === 'local';
+  const models = ollamaModels ?? (saved.model ? [saved.model] : []);
+  return `<div class="draft-connect" id="draft-panel-local" data-testid="${connected ? 'nerd-connected' : 'nerd-setup'}">
+    <div class="draft-connect-label">${connected ? 'Connected to Ollama' : 'Ollama address'}</div>
+    ${connected ? `<div class="draft-connect-row">
+      <label class="visually-hidden" for="ollama-model-select">Ollama model</label>
+      <select id="ollama-model-select" data-testid="ollama-model">${models.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
+      <button type="button" class="danger-outline" data-act="ai-disconnect" data-testid="ai-disconnect">Disconnect</button>
+    </div>
+    <p class="draft-connect-help">${esc(saved.address || OLLAMA_DEFAULT_ADDRESS)}. Answers never leave this computer.</p>` : `
+    <div class="draft-connect-row">
+      <input data-testid="ollama-address" value="${esc(ollamaAddressDraft)}" autocomplete="off" aria-label="Ollama address">
+      <button type="button" class="connect-btn" data-act="ollama-check" data-testid="ollama-check"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Check connection'}</button>
+    </div>
+    <p class="draft-connect-help">Answers never leave this computer. Make sure Ollama is running.</p>
+    ${ollamaModels ? (ollamaModels.length ? `<label class="q"><span class="qtext">Model</span>
+      <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+      <div class="row"><button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button></div>`
+      : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}`}
+    ${connectErrorMode === 'local' && connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
+  </div>`;
+}
+
 /**
- * The draft mode card at the top of Build, before any questions. It starts
- * closed, showing the default Copypasta selection; Change expands it.
- * Picking an option saves and collapses it again, while Close collapses it
- * with no change. The choice is site-wide, so this card is identical on
- * every page.
+ * Method selection. First run: Robot expanded, no radio selected, and no
+ * other Build steps until a method works. Once working, the card closes
+ * to the chosen method with Change. Robot/Nerd controls live inside
+ * their option rectangles as accordions, never in a floating dialog.
  */
 function draftModeCard(): string {
-  const chosen = effectiveMode();
-  if (!draftCardOpen) {
-    const o = draftOption(chosen);
+  const gate = methodGate();
+  if (!draftCardOpen && !gate) {
+    const o = draftOption(effectiveMode());
     return `<section class="draft-card" data-testid="draft-mode-card">
       <div class="draft-top">
         <span class="draft-choice">${o.label} <span class="mode-badge">${o.badge}</span></span>
@@ -624,22 +748,27 @@ function draftModeCard(): string {
       ${nerdHeldBack() ? `<div class="draft-body"><span class="draft-short" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</span></div>` : ''}
     </section>`;
   }
-  const selected = pendingDraftMode;
+  const working = workingDraftMode();
+  const checkedMode = working ? effectiveMode() : null;
   return `<section class="draft-card" data-testid="draft-mode-card">
-    <div class="draft-top">
-      <span class="draft-question" id="draft-mode-question">Draft text</span>
-      <button type="button" class="ghost small draft-toggle-btn" data-act="draft-close" data-testid="draft-close" aria-expanded="true" aria-controls="draft-mode-options">Close</button>
+    <div class="draft-top draft-top-open">
+      <div class="draft-explainer" id="draft-method-explainer" data-testid="draft-method-explainer"><h2>Choose a writing method</h2><p>Let AI draft from your answers to edit from there, or write each page yourself. Either way, you stay in control of the final copy.</p></div>
+      ${working ? '<button type="button" class="ghost small draft-toggle-btn" data-act="draft-close" data-testid="draft-close" aria-expanded="true" aria-controls="draft-mode-options">Close</button>' : ''}
     </div>
     <div class="draft-body">
-      <fieldset class="draft-fieldset" id="draft-mode-options" aria-labelledby="draft-mode-question">
+      <fieldset class="draft-fieldset" id="draft-mode-options" aria-label="Writing method" aria-describedby="draft-method-explainer">
       ${DRAFT_OPTIONS.filter((o) => servedLocally || o.id !== 'local').map((o) => `
-      <label class="draft-option">
-        <input type="radio" name="draft-mode" value="${o.id}" data-testid="draft-mode-${o.id}"${selected === o.id ? ' checked' : ''}>
-        <span class="draft-option-text">
-          <span class="draft-option-label">${o.label} <span class="mode-badge">${o.badge}</span></span>
-          <span class="draft-help">${o.help}</span>
-        </span>
-      </label>${chosen === o.id && aiConnected(o.id) ? connectedLine(o.id) : ''}`).join('')}
+      <div class="draft-option${expandedDraftMode === o.id ? ' expanded' : ''}${checkedMode === o.id ? ' checked' : ''}" data-testid="draft-option-${o.id}">
+        <label class="draft-option-head"${o.id === 'api' || o.id === 'local' ? ` data-draft-head="${o.id}"` : ''}>
+          <input type="radio" name="draft-mode" value="${o.id}" data-testid="draft-mode-${o.id}"${checkedMode === o.id ? ' checked' : ''}${o.id === 'api' || o.id === 'local' ? ` aria-controls="draft-panel-${o.id}" aria-expanded="${expandedDraftMode === o.id}"` : ''}>
+          <span class="draft-option-text">
+            <span class="draft-option-label"><span>${o.label}</span><span class="draft-badges"><span class="mode-badge">${o.badge}</span>${o.recommended ? '<span class="mode-badge" data-testid="robot-recommended-badge">Recommended</span>' : ''}</span></span>
+            <span class="draft-help">${o.help}</span>
+          </span>
+        </label>
+        ${expandedDraftMode === o.id && o.id === 'api' ? robotPanelHtml() : ''}
+        ${expandedDraftMode === o.id && o.id === 'local' ? nerdPanelHtml() : ''}
+      </div>`).join('')}
       </fieldset>
       ${nerdHeldBack() ? `<p class="draft-mode-note" data-testid="nerd-unavailable">${NERD_HELD_BACK_NOTE}</p>` : ''}
     </div>
@@ -703,17 +832,17 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
     </div>` : ''}
     ${paste ? `<label class="q"><span class="qtext">Your writing, or copy from your existing site</span>
       <textarea data-source rows="10" data-testid="source-text" placeholder="Paste it here."${disabled ? ' disabled' : ''}>${esc(d.sourceText ?? '')}</textarea></label>
-    <div class="q"><span class="qtext">What should AI do with it?</span>
+    ${effectiveMode() === 'manual' ? `<div class="q"><span class="qhelp">Your words are split into blocks below. Headings, lists, and Markdown are honored, never required. No AI.</span></div>` : `<div class="q"><span class="qtext">What should AI do with it?</span>
       <label class="check"><input type="radio" name="source-choice" value="keep" data-testid="source-keep" ${d.sourceChoice !== 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Keep my words. Structure only.</label>
       <label class="check"><input type="radio" name="source-choice" value="improve" data-testid="source-improve" ${d.sourceChoice === 'improve' ? 'checked' : ''}${disabled ? ' disabled' : ''}> Improve my words.</label>
       <span class="qhelp">${d.content ? 'Edit it and rerun to rebuild the page from your writing.' : 'Answers are filled in from your writing where it supports them.'}</span>
-      ${d.content ? `<div class="row"><button type="button" class="ghost small" data-act="source-rerun" data-testid="source-rerun"${(d.sourceText ?? '').trim() && (d.sourceText ?? '') !== (d.acceptedSourceText ?? '') ? '' : ' disabled'}>Rerun from my writing</button></div>` : ''}</div>` : ''}
+      ${d.content ? `<div class="row"><button type="button" class="ghost small" data-act="source-rerun" data-testid="source-rerun"${(d.sourceText ?? '').trim() && (d.sourceText ?? '') !== (d.acceptedSourceText ?? '') ? '' : ' disabled'}>Rerun from my writing</button></div>` : ''}</div>`}` : ''}
     ${d.content && !paste ? `<div class="notice lock-note" data-testid="answers-notice">
       <div class="lock-head"><strong>${isLocked ? 'Answers are locked' : 'Answers are unlocked'}</strong>
       ${isLocked
         ? '<button type="button" class="ghost small" data-act="unlock" data-testid="unlock-to-edit">Unlock to Edit</button>'
         : '<button type="button" class="ghost small" data-act="cancel-edit" data-testid="cancel-edit">Cancel Edit</button>'}</div>
-      <p>Changed answers need <em>Revise</em>. Hand edits stay.</p>
+      <p>${effectiveMode() === 'manual' ? 'Changed answers need <em>Update page</em> below.' : 'Changed answers need <em>Revise</em>.'} Hand edits stay.</p>
     </div>` : ''}
     <div data-slot="stale">${staleNotice(d)}</div>
     <label class="q">
@@ -740,84 +869,20 @@ function questionsSection(d: PageDraft, num: number, disabled = false): string {
   `;
 }
 
-/** True when the chosen connected mode has what it needs to draft. */
+/** True when a connected mode has what it needs to draft. */
 function aiConnected(mode: DraftMode): boolean {
   if (mode === 'api') return !!geminiKeyStore.get();
   if (mode === 'local') return servedLocally && !!ollamaStore.get().model;
   return false;
 }
 
-/** Choosing a different option disconnects: erase the Gemini key and the
- *  Ollama choice from this browser. `keep` is the mode just connected. */
+/** Choosing a different working option disconnects the other connected
+ *  mode: erase the Gemini key and the Ollama choice from this browser.
+ *  `keep` is the mode just connected. The Gemini model choice stays, so
+ *  reconnecting returns to it; disconnect itself erases the key. */
 function clearConnections(keep?: DraftMode): void {
   if (keep !== 'api') geminiKeyStore.clear();
   if (keep !== 'local' && servedLocally) { ollamaStore.clear(); ollamaModels = null; }
-}
-
-function connectedLine(mode: DraftMode): string {
-  const what = mode === 'api' ? `Connected to Gemini (${GEMINI_MODEL})` : `Connected to Ollama (${esc(ollamaStore.get().model)})`;
-  return `<p class="connected-line" data-testid="connected-line"><span>${what}</span>
-    <button type="button" class="ghost small" data-act="ai-disconnect" data-testid="ai-disconnect">Disconnect</button></p>`;
-}
-
-function robotSetupBody(): string {
-  return `
-    <p>Get a free key from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">Google AI Studio</a>. No card needed.</p>
-    <label class="q"><span class="qtext">Gemini API key</span>
-      <input type="password" data-testid="gemini-key" autocomplete="off" placeholder="Paste your key"></label>
-    <ul class="advice">
-      <li>Key stays in this browser; sent only to Google.</li>
-      <li>Answers go to Google Gemini.</li>
-      <li>Free tier: Google may use what you send to improve its products.</li>
-      <li>Disconnect anytime to erase the key.</li>
-    </ul>
-    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}`;
-}
-function robotSetup(): string {
-  return `<section class="step" data-testid="robot-setup">
-    <h2><span class="num">1</span> Connect Gemini</h2>
-    ${robotSetupBody()}
-    <div class="row"><button type="button" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking the key…' : 'Connect'}</button></div>
-  </section>`;
-}
-
-function nerdSetupBody(): string {
-  const saved = ollamaStore.get();
-  const address = saved.address || OLLAMA_DEFAULT_ADDRESS;
-  return `
-    <p>Answers never leave this computer.</p>
-    <label class="q"><span class="qtext">Ollama address</span>
-      <input data-testid="ollama-address" value="${esc(address)}" autocomplete="off"></label>
-    ${ollamaModels ? (ollamaModels.length ? `<label class="q"><span class="qtext">Model</span>
-      <select data-testid="ollama-model">${ollamaModels.map((m) => `<option value="${esc(m)}"${m === saved.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>`
-      : '<div class="notice">Ollama answered, but it has no models yet. Pull one first, for example with ollama pull in a terminal, then check again.</div>') : ''}
-    ${connectError ? `<div class="errors" data-testid="connect-error">${esc(connectError)}</div>` : ''}
-    <p class="qhelp">Make sure Ollama is running, then check again.</p>`;
-}
-function nerdActions(): string {
-  const hasModels = !!(ollamaModels && ollamaModels.length);
-  return `<button type="button" class="${hasModels ? 'ghost' : ''}" data-act="ollama-check" data-testid="ollama-check"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking…' : 'Check connection'}</button>${hasModels ? '<button type="button" data-act="ollama-use" data-testid="ollama-use">Use this model</button>' : ''}`;
-}
-function nerdSetup(): string {
-  return `<section class="step" data-testid="nerd-setup">
-    <h2><span class="num">1</span> Connect Ollama</h2>
-    ${nerdSetupBody()}
-    <div class="row">${nerdActions()}</div>
-  </section>`;
-}
-
-function connectModalHtml(): string {
-  if (!connectModal || (connectModal === 'local' && !servedLocally)) return '';
-  const api = connectModal === 'api';
-  const title = api ? 'Connect Gemini' : 'Connect Ollama';
-  const actions = api
-    ? `<button type="button" data-act="gemini-connect" data-testid="gemini-connect"${connectBusy ? ' disabled' : ''}>${connectBusy ? 'Checking the key…' : 'Connect'}</button>`
-    : nerdActions();
-  return `<div class="pcm-backdrop"><div class="pcm connect-modal" role="dialog" aria-modal="true" aria-label="${title}" data-testid="connect-modal">
-    <div class="dlg-head"><h2><span class="num">2</span> ${title}</h2></div>
-    <div class="dlg-body" data-testid="${api ? 'robot-setup' : 'nerd-setup'}">${api ? robotSetupBody() : nerdSetupBody()}</div>
-    <div class="dlg-foot"><button type="button" class="ghost" data-act="connect-cancel" data-testid="connect-cancel">Cancel</button>${actions}</div>
-  </div></div>`;
 }
 
 /** Open-project-file button plus its hidden file picker, in Publish Site. */
@@ -881,68 +946,60 @@ function confirmModalHtml(): string {
   </div></div>`;
 }
 
-/** Save a picked draft mode at once and collapse the card. Switching away
- *  disconnects the other connected mode; the picked mode keeps its own
- *  connection. On a hosted page, picking Copypasta is only the fallback for
- *  a kept Nerd choice, so it closes without overwriting that choice. */
+/** Save a picked working draft mode and collapse the card. Switching away
+ *  disconnects the other connected mode. On a hosted page, picking
+ *  Copypasta is only the fallback for a kept Nerd choice, so it closes
+ *  without overwriting that choice. */
 function saveDraftMode(mode: DraftMode): void {
   if (nerdHeldBack() && mode === 'paste') {
-    pendingDraftMode = effectiveMode();
     draftCardOpen = false;
-    connectModal = null;
+    expandedDraftMode = null;
     connectError = '';
+    connectErrorMode = null;
     renderControls();
     app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
     return;
   }
-  if (mode !== effectiveMode()) clearConnections(mode);
+  if (mode !== selectedDraftMode(project)) clearConnections(mode);
   project.settings.draftMode = mode;
-  pendingDraftMode = mode;
   draftCardOpen = false;
-  connectModal = null;
+  expandedDraftMode = null;
+  geminiModelMenuOpen = false;
   connectError = '';
+  connectErrorMode = null;
+  connectModelError = false;
   countEvent(`draft-mode-${mode}`);
   persist();
   render();
   app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
 }
 
-/** A connect attempt was cancelled or failed: put the radio back on the
- *  mode still in effect. The card stays open showing that current mode;
- *  on failure the dialog stays up too, so the error can be read and the
- *  attempt retried. */
-function revertDraftPick(): void {
-  pendingDraftMode = effectiveMode();
-}
-
-function cancelConnect(): void {
-  connectModal = null;
-  connectError = '';
-  revertDraftPick();
-  renderControls();
-  app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
-}
-
-/** A connected mode finished setup: save the mode, close dialog and card. */
-function finishConnect(mode: DraftMode): void {
+/** A connected mode finished setup: it becomes the selected radio, and
+ *  its connected controls stay expanded above the now-available steps. */
+function finishConnect(mode: 'api' | 'local'): void {
   clearConnections(mode);
   project.settings.draftMode = mode;
-  pendingDraftMode = mode;
-  connectModal = null;
-  draftCardOpen = false;
+  draftCardOpen = true;
+  expandedDraftMode = mode;
   connectError = '';
+  connectErrorMode = null;
+  connectModelError = false;
   countEvent(`draft-mode-${mode}`);
   persist();
   render();
 }
 
+const aiFailureKind: Record<string, string> = {};
 function aiFailureBlock(d: PageDraft): string {
   const msg = aiFailure[d.id];
   if (!msg) return '';
+  const modelGone = effectiveMode() === 'api' && aiFailureKind[d.id] === 'model'
+    && resolveGeminiModel(geminiModelStore.get()).id !== RECOMMENDED_GEMINI_MODEL.id;
   return `<div class="errors" data-testid="ai-failure"><strong>That draft did not happen.</strong>
     <p>${esc(msg)}</p>
     <p>Nothing is lost. Your answers and page are as they were.</p>
-    <div class="row"><button type="button" class="ghost small" data-act="fallback-paste" data-testid="fallback-paste">Use Copypasta mode instead</button></div></div>`;
+    <div class="row">${modelGone ? `<button type="button" class="ghost small" data-act="gemini-use-recommended" data-testid="gemini-use-recommended">Use ${esc(RECOMMENDED_GEMINI_MODEL.name)}</button>` : ''}
+    <button type="button" class="ghost small" data-act="fallback-paste" data-testid="fallback-paste">Use Copypasta mode instead</button></div></div>`;
 }
 
 /** Connected drafting step: one button, same prompt, same checker. */
@@ -966,24 +1023,39 @@ function aiDraftStep(d: PageDraft, mode: DraftMode): string {
   </section>`;
 }
 
+/** Animal step: the answers (or pasted writing) become the page by
+ *  rule, no AI. Updating merges against hand edits like a revise. */
+function animalStep(d: PageDraft): string {
+  const res = results[d.id];
+  if (d.startPath === 'paste') {
+    const changed = (d.sourceText ?? '').trim() && (d.sourceText ?? '') !== (d.acceptedSourceText ?? '');
+    return `<section class="step" id="animal-make">
+    <h2><span class="num">2</span> ${d.content ? 'Update the page' : 'Make the page'}</h2>
+    <p>Your words, split into blocks. Headings, lists, and Markdown are honored, never required. No AI. Review and edit in the preview.</p>
+    <div class="row"><button type="button" data-act="source-split" data-testid="source-split"${fromSource(d) && (!d.content || changed) ? '' : ' disabled'}>${d.content ? 'Update page from my writing' : 'Make page from my writing'}</button></div>
+    ${res ? resultBlock(res) : ''}
+    ${conflictsBlock(d)}
+  </section>`;
+  }
+  const missing = missingLabels(d);
+  const changed = changedAnswers(d, project).length > 0;
+  return `<section class="step" id="animal-make">
+    <h2><span class="num">2</span> ${d.content ? 'Update the page' : 'Make the page'}</h2>
+    <p>Your answers become the page: headline, sections, and image places, in your words. No AI. Headings, lists, and Markdown inside an answer are honored, never required. Review and edit in the preview.</p>
+    ${missing.length && !d.content ? '<div class="notice">Answer the questions above first.</div>' : ''}
+    <div class="row"><button type="button" data-act="animal-make" data-testid="animal-make"${(missing.length && !d.content) || (d.content && !changed) ? ' disabled' : ''}>${d.content ? 'Update page from my answers' : 'Make page from my answers'}</button></div>
+    ${res ? resultBlock(res) : ''}
+    ${conflictsBlock(d)}
+  </section>`;
+}
+
 function buildPanel(d: PageDraft): string {
+  if (methodGate()) return draftModeCard();
   const chosen = effectiveMode();
-  if (chosen === 'manual') return `${draftModeCard()}${questionsSection(d, 1)}${!d.content && d.startPath === 'paste' ? `<section class="step">
-    <h2><span class="num">2</span> Make the page</h2>
-    <p>Your words, split into blocks. No AI.</p>
-    <div class="row"><button type="button" data-act="source-split" data-testid="source-split"${fromSource(d) ? '' : ' disabled'}>Make page from my writing</button></div>
-  </section>` : ''}`;
+  if (chosen === 'manual') return `${draftModeCard()}${questionsSection(d, 1)}<div data-slot="animal-step">${animalStep(d)}</div>`;
   const missing = missingLabels(d);
   const res = results[d.id];
   if (chosen === 'api' || chosen === 'local') {
-    if (!aiConnected(chosen)) {
-      // Setup before questions; the questions wait, disabled, below it.
-      return `
-  ${draftModeCard()}
-  ${chosen === 'api' ? robotSetup() : nerdSetup()}
-  ${questionsSection(d, 2, true)}
-`;
-    }
     return `
   ${draftModeCard()}
   ${questionsSection(d, 1)}
@@ -1019,6 +1091,11 @@ function buildPanel(d: PageDraft): string {
  *  mode it can only take you to the copy-the-prompt step, and says so. */
 function reviseButton(cls: string, testid = ''): string {
   const mode = effectiveMode();
+  if (mode === 'manual') {
+    const d = current();
+    const paste = d?.startPath === 'paste';
+    return `<button type="button" class="${cls}" data-act="${paste ? 'source-split' : 'animal-make'}"${testid ? ` data-testid="${testid}"` : ''}>Update page from my ${paste ? 'writing' : 'answers'}</button>`;
+  }
   const connected = (mode === 'api' || mode === 'local') && aiConnected(mode);
   const act = connected ? 'ai-draft' : 'goto-revise';
   const label = connected ? 'Revise the draft' : 'Go to Revise the draft';
@@ -1030,7 +1107,7 @@ function staleNotice(d: PageDraft, withButton = false): string {
   if (!d.content) return '';
   const n = changedAnswers(d, project).length;
   if (!n) return '';
-  return `<div class="notice stale" data-testid="stale">Answers changed. ${withButton ? reviseButton('small') : 'Use <em>Revise</em> below.'}</div>`;
+  return `<div class="notice stale" data-testid="stale">Answers changed. ${withButton ? reviseButton('small') : effectiveMode() === 'manual' ? 'Use <em>Update page</em> below.' : 'Use <em>Revise</em> below.'}</div>`;
 }
 
 function reviseStep(d: PageDraft): string {
@@ -1046,21 +1123,24 @@ const showVal = (path: string, v: unknown) => { const s = displayValue(path, v);
 function conflictsBlock(d: PageDraft): string {
   const cs = d.conflicts ?? [];
   if (!cs.length) return '';
+  const manual = effectiveMode() === 'manual';
+  const who = manual ? (d.startPath === 'paste' ? 'Your writing' : 'Your answers') : 'AI';
+  const whose = manual ? (d.startPath === 'paste' ? 'From your writing' : 'From your answers') : "AI's";
   return `<div class="conflicts" data-testid="conflicts">
-    <strong>AI changed ${cs.length === 1 ? 'a field' : `${cs.length} fields`} you edited.</strong>
+    <strong>${who} changed ${cs.length === 1 ? 'a field' : `${cs.length} fields`} you edited.</strong>
     <p>Yours is on the page. Choose per field.</p>
     <div class="row"><button type="button" class="small" data-act="keep-all" data-testid="keep-all">Keep all mine</button>
-      <button type="button" class="ghost small" data-act="take-all" data-testid="take-all">Use all of the AI's</button></div>
+      <button type="button" class="ghost small" data-act="take-all" data-testid="take-all">Use all ${manual ? `from your ${d.startPath === 'paste' ? 'writing' : 'answers'}` : "of the AI's"}</button></div>
     <ol>${cs.map((c, i) => `<li data-testid="conflict-${i}"><div class="clabel">${esc(c.label)}</div>
-      <div class="cvals"><div><span>Yours</span><p>${showVal(c.path, c.mine)}</p></div><div><span>AI's</span><p>${showVal(c.path, c.ai)}</p></div></div>
+      <div class="cvals"><div><span>Yours</span><p>${showVal(c.path, c.mine)}</p></div><div><span>${whose}</span><p>${showVal(c.path, c.ai)}</p></div></div>
       <div class="row"><button type="button" class="small" data-conflict-keep="${i}">Keep mine</button>
-        <button type="button" class="ghost small" data-conflict-take="${i}">Use AI's</button></div></li>`).join('')}</ol></div>`;
+        <button type="button" class="ghost small" data-conflict-take="${i}">Use ${manual ? 'that' : "AI's"}</button></div></li>`).join('')}</ol></div>`;
 }
 
 /** Compact prompt in the subbar when changed answers leave the page out of date. */
 function reviseBar(d: PageDraft): string {
   const stale = changedAnswers(d, project).length > 0;
-  return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Answers changed.' : 'Rework this page? Hand edits stay.'}
+  return `<div class="revise-bar${stale ? ' stale' : ''}">${stale ? 'Answers changed.' : effectiveMode() === 'manual' ? 'Your answers, placed by rule. Hand edits stay.' : 'Rework this page? Hand edits stay.'}
     ${reviseButton('small ghost', 'goto-revise')}</div>`;
 }
 
@@ -1687,26 +1767,79 @@ function wirePreview(frame: HTMLIFrameElement): void {
     document.querySelector<HTMLInputElement>(
       kind === 'image' ? '[data-testid="panel-file"]' : '[data-testid="panel-download-file"]')?.click();
   };
+  // Touch: the first tap on a media block must open its panel at once.
+  // Hover reveals the block controls (toolbar, drag, crop, caption line),
+  // and iOS Safari spends the first tap on that hover change instead of
+  // firing click, so a click-only path needs a second tap (Gary, iPhone,
+  // Dec 31). Act on pointerup for a short, still touch tap and swallow
+  // the click that follows, so nothing runs twice. An empty image/file
+  // opens its panel only: iOS blocks the programmatic picker click
+  // browseEmpty makes, so the Add button at the top of the panel is the
+  // tap that opens Photos/Files. Desktop clicks keep browseEmpty.
+  const touchTargetOf = (target: Element): Target | null => {
+    if (target.closest('[data-pc-field], input, textarea, select, .pc-crop-btn, .pc-cropper, .pc-video-play, [data-pc-video-url-input], [data-pc-video-url-apply], [data-pc-drag], [data-pc-resize], .pc-wctl'))
+      return null;
+    const empty = target.closest<HTMLElement>('[data-pc-empty-image], [data-pc-empty-file]');
+    if (empty) return {
+      kind: empty.hasAttribute('data-pc-empty-image') ? 'image' : 'file',
+      index: Number(empty.dataset.pcEmptyImage ?? empty.dataset.pcEmptyFile),
+    };
+    return figureOf(target) ?? cardOf(target);
+  };
+  let touchTap: { id: number; x: number; y: number; at: number; hit: Target } | null = null;
+  let touchSuppressClickUntil = 0;
+  doc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') { touchTap = null; return; }
+    const hit = touchTargetOf(e.target as Element);
+    touchTap = hit ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: Date.now(), hit } : null;
+  });
+  doc.addEventListener('pointerup', (e) => {
+    const tap = touchTap;
+    touchTap = null;
+    if (!tap || e.pointerType !== 'touch' || e.pointerId !== tap.id) return;
+    if (Date.now() - tap.at > 700 || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 12) return;
+    const hit = touchTargetOf(e.target as Element);
+    if (!hit || hit.kind !== tap.hit.kind
+      || (hit.kind === 'card' ? hit.slug !== (tap.hit as { slug?: string }).slug
+        : (hit as { index?: number }).index !== (tap.hit as { index?: number }).index)) return;
+    e.preventDefault();
+    touchSuppressClickUntil = Date.now() + 700;
+    closeInsertMenus(doc);
+    panel.open(hit);
+  });
+  doc.addEventListener('pointercancel', () => { touchTap = null; });
+  doc.addEventListener('click', (e) => {
+    if (Date.now() < touchSuppressClickUntil && touchTargetOf(e.target as Element)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
   /** Apply an address typed into an empty video block itself. Invalid
    *  addresses are refused in place; nothing changes. */
-  const applyPreviewVideoUrl = (index: number, input: HTMLInputElement): void => {
-    const d = current();
-    if (!d?.content) return;
-    const res = setVideoUrl(d.content, index, input.value);
+  const applyPreviewVideoUrl = async (index: number, input: HTMLInputElement): Promise<void> => {
     const out = doc.querySelector<HTMLElement>(`[data-pc-video-url-error="${index}"]`);
+    const apply = doc.querySelector<HTMLButtonElement>(`[data-pc-video-url-apply="${index}"]`);
+    // A Vimeo vanity address needs a lookup; say so on the button.
+    input.disabled = true;
+    if (apply) { apply.disabled = true; apply.textContent = 'Adding…'; }
+    if (out) out.textContent = '';
+    input.removeAttribute('aria-invalid');
+    const res = await applyVideoAddress(index, input.value);
     if (res.error) {
+      input.disabled = false;
+      if (apply) { apply.disabled = false; apply.textContent = 'Add video'; }
       if (out) out.textContent = res.error;
       input.setAttribute('aria-invalid', 'true');
       input.focus();
       input.select();
       return;
     }
-    if (out) out.textContent = '';
-    input.removeAttribute('aria-invalid');
-    commitContent(res.page);
     previewRefocus = `[data-pc-video-figure="${index}"] .pc-video-play`;
     reloadPreview();
-    if (panelTarget?.kind === 'video' && panelTarget.index === index) panel.open(panelTarget);
+    // A failed cover fetch still added the video; open its panel so the
+    // plain note (and the Add cover control) is right there.
+    if (res.note || (panelTarget?.kind === 'video' && panelTarget.index === index))
+      panel.open({ kind: 'video', index });
   };
   /** Crop mode: the full image with a draggable rect. Drag edges or corners
    *  in, drag inside to move, Done saves, Cancel leaves the image alone. */
@@ -2162,6 +2295,77 @@ function commitContent(page: PortfolioPageV1, d: PageDraft = current()!): void {
   saveEdited(d);
 }
 
+/**
+ * Apply a pasted video address. A Vimeo vanity address is looked up at
+ * Vimeo first and stored in its canonical numeric form; every other
+ * form applies at once. When the block has no cover of the person's
+ * own, the provider's cover is fetched once and stored locally like an
+ * uploaded cover, so preview and the published page never hotlink it;
+ * a custom cover is never replaced, and a removed cover stays removed
+ * until the address changes to another video. A failed cover fetch
+ * keeps the video, leaves the plain field, and returns a plain note.
+ * The caller shows the loading state. If the page or block moved on
+ * while a lookup ran, nothing is applied.
+ */
+async function applyVideoAddress(index: number, url: string): Promise<{ error?: string; url?: string; note?: string; hasCover?: boolean }> {
+  const d = current();
+  const block = d?.content?.videos?.[index];
+  if (!d?.content || !block) return { error: 'Nothing to change.' };
+  const resolved = await resolveVideoAddress(url);
+  if ('error' in resolved) return { error: resolved.error };
+  const now = current();
+  if (!now?.content || now.id !== d.id || now.content.videos?.[index]?.id !== block.id)
+    return { error: 'Nothing was changed.' };
+  const before = now.content.videos[index];
+  const coverKey = `${now.id}/${before.id}-cover`;
+  const hasCover = !!images[coverKey];
+  const parsed = resolved.parsed;
+  const fetchCover = !!parsed && shouldFetchVideoCover(before, parsed, hasCover);
+  const res = setVideoUrl(now.content, index, resolved.url);
+  if (res.error) return { error: res.error };
+  const b = res.page.videos![index];
+  if (!parsed) {
+    // Clearing the address takes a fetched cover with it; a custom
+    // cover (and a removed cover's suppression) stays for next time.
+    if (before.coverSource === 'provider') {
+      discardImageFile(coverKey);
+      delete b.coverSource;
+      delete b.coverFor;
+    }
+  } else if (fetchCover) {
+    // The old fetched cover belongs to another video (or its bytes are
+    // gone); drop it now so a failed fetch shows the plain field, not
+    // the wrong video's cover.
+    if (hasCover) discardImageFile(coverKey);
+    b.coverSource = 'provider';
+    b.coverFor = videoCoverIdentity(parsed);
+  } else if (!before.coverSource && hasCover) {
+    b.coverSource = 'custom'; // older save: name the cover as their own
+    delete b.coverFor;
+  }
+  commitContent(res.page, now);
+  videoCoverNotes.delete(`${now.id}/${before.id}`);
+  if (!parsed || !fetchCover) return { url: resolved.url, hasCover: !!images[coverKey] };
+  const cover = await fetchVideoCover(parsed, { thumbnailUrl: resolved.thumbnailUrl });
+  // The person may have changed the address, replaced the cover with
+  // their own, or removed it while the fetch ran; any of those wins.
+  const draft = project.pages.find((p) => p.id === now.id);
+  const live = draft?.content?.videos?.find((v) => v.id === before.id);
+  const stillWanted = !!draft && !!live
+    && live.coverSource === 'provider'
+    && live.coverFor === videoCoverIdentity(parsed)
+    && live.provider === parsed.provider && live.videoId === parsed.videoId;
+  if (!stillWanted) return { url: resolved.url, hasCover: !!images[coverKey] };
+  if (!cover) {
+    const note = videoCoverFetchNote(parsed.provider);
+    videoCoverNotes.set(`${now.id}/${before.id}`, note);
+    return { url: resolved.url, note, hasCover: false };
+  }
+  await storeImageBytes(coverKey, cover.ext, cover.data);
+  persist();
+  return { url: resolved.url, hasCover: true };
+}
+
 /** Keep the page's name in step after its menu label changes (the case-study name comes from it).
     Only the page in view owns the headings; in Publish Site mode the drawer heading is the
     page count, which has no data-page-name hook, so it is left alone. */
@@ -2293,8 +2497,21 @@ function saveEdited(d: PageDraft): void {
  *  from the answers. No confirmation: the words on the page only change
  *  when an original is restored or a later revise replaces them. */
 function originalFor(d: PageDraft, path?: string): PortfolioPageV1 | null {
-  if (!d.content || !d.rawReply) return null;
+  if (!d.content) return null;
   const taken = project.pages.filter((p) => p.id !== d.id && p.content).map((p) => p.content!.slug);
+  if (!d.rawReply) {
+    // Animal page: the original is what the parser made from the
+    // accepted answers (or pasted writing), so Un-edit restores it.
+    const original = d.startPath === 'paste' && d.acceptedSourceText
+      ? pageFromSource({ ...d, sourceText: d.acceptedSourceText }, taken)
+      : d.acceptedAnswers
+        ? pageFromAnswers({ ...d, answers: d.acceptedAnswers }, { workType: project.settings.workType, presentAs: d.acceptedPresentAs ?? presentAsOf(project), takenSlugs: taken })
+        : null;
+    if (!original) return null;
+    const kept = dropRemoved(original, d.removed);
+    if (path === 'slug' && taken.includes(kept.slug)) return null;
+    return kept;
+  }
   const r = extractHandback(d.rawReply, { expectedPageType: d.pageType, takenSlugs: taken, siteNames: siteNames() });
   if (!r.ok || r.page.pageType !== d.content.pageType) return null;
   const original = dropRemoved(r.page, d.removed);
@@ -2506,7 +2723,8 @@ const panel = createPanel({
       if (!b) return null;
       return { name: b.caption?.trim() || (b.videoId ? `${b.provider === 'youtube' ? 'YouTube' : 'Vimeo'} video` : 'New video'),
         inspector: inspectorModel(t), releases: [],
-        video: { caption: b.caption ?? '', url: b.url, hasCover: !!images[`${d.id}/${b.id}-cover`], ...canMove('video') } };
+        video: { caption: b.caption ?? '', url: b.url, hasCover: !!images[`${d.id}/${b.id}-cover`],
+          coverNote: videoCoverNotes.get(`${d.id}/${b.id}`), ...canMove('video') } };
     }
     const im = c.images[t.index];
     if (!im) return null;
@@ -2631,21 +2849,22 @@ const panel = createPanel({
     const res = setMediaCaption(d.content, kind, index, value);
     if (!res.error) { commitContent(res.page); reloadPreviewSoon(); }
   },
-  setVideoUrl(index, url) {
-    const d = current();
-    if (!d?.content) return 'Nothing to change.';
-    const res = setVideoUrl(d.content, index, url);
-    if (res.error) return res.error;
-    commitContent(res.page);
+  async setVideoUrl(index, url) {
+    const res = await applyVideoAddress(index, url);
+    if (res.error) return res;
     reloadPreview();
-    return undefined;
+    return res;
   },
   async replaceCover(index, file) {
     const d = current();
     const b = d?.content?.videos?.[index];
     if (!d || !b) return;
     await storeImageFile(`${d.id}/${b.id}-cover`, file);
-    persist();
+    // Their own cover: address changes never replace it with a fetched one.
+    b.coverSource = 'custom';
+    delete b.coverFor;
+    videoCoverNotes.delete(`${d.id}/${b.id}`);
+    saveEdited(d);
     reloadPreview();
   },
   removeCover(index) {
@@ -2653,7 +2872,12 @@ const panel = createPanel({
     const b = d?.content?.videos?.[index];
     if (!d || !b) return;
     discardImageFile(`${d.id}/${b.id}-cover`);
-    persist();
+    // Removed by hand: no refetch for this video; another address fetches.
+    b.coverSource = 'none';
+    if (b.videoId) b.coverFor = videoCoverIdentity(b);
+    else delete b.coverFor;
+    videoCoverNotes.delete(`${d.id}/${b.id}`);
+    saveEdited(d);
     reloadPreview();
   },
   setCardField(slug, field, value) {
@@ -2696,7 +2920,10 @@ const panel = createPanel({
     if (res.error || !res.removal) return res.error;
     if (t.kind === 'image') discardImageFile(`${d.id}/${c.images[t.index].id}`);
     if (t.kind === 'file') discardImageFile(`${d.id}/${c.files![t.index].id}`);
-    if (t.kind === 'video') discardImageFile(`${d.id}/${c.videos![t.index].id}-cover`);
+    if (t.kind === 'video') {
+      discardImageFile(`${d.id}/${c.videos![t.index].id}-cover`);
+      videoCoverNotes.delete(`${d.id}/${c.videos![t.index].id}`);
+    }
     const goneId = overrideIdFor(t);
     if (goneId) purgeElementOverrides(project, [goneId]);
     d.content = res.page;
@@ -2775,14 +3002,19 @@ const panel = createPanel({
   },
 });
 
-/** Keep a chosen photo (replacing any earlier one for the same slot) in memory and in the browser's storage. */
-async function storeImageFile(key: string, file: File): Promise<void> {
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace('jpeg', 'jpg');
-  const f: ImageFile = { ext, data: new Uint8Array(await file.arrayBuffer()) };
+/** Keep image bytes (replacing any earlier ones for the same slot) in memory and in the browser's storage. */
+async function storeImageBytes(key: string, ext: string, data: Uint8Array): Promise<void> {
+  const f: ImageFile = { ext, data };
   images[key] = f;
   URL.revokeObjectURL(objectUrls[key] ?? '');
   delete objectUrls[key];
   await imageDb.put(key, f).catch(() => {});
+}
+
+/** Keep a chosen photo (replacing any earlier one for the same slot) in memory and in the browser's storage. */
+async function storeImageFile(key: string, file: File): Promise<void> {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace('jpeg', 'jpg');
+  await storeImageBytes(key, ext, new Uint8Array(await file.arrayBuffer()));
 }
 
 /** Store a download's bytes. Returns a plain refusal when the browser
@@ -3230,6 +3462,13 @@ app.addEventListener('input', (e) => {
   if (onStyleField(e.target)) return;
   const el = e.target as HTMLInputElement;
   const d = current();
+  if (el.dataset.testid === 'gemini-key') {
+    geminiKeyDraft = el.value;
+    const btn = app.querySelector<HTMLButtonElement>('[data-testid=gemini-connect]');
+    if (btn) btn.disabled = connectBusy || !plausibleGeminiKey(geminiKeyDraft);
+    return;
+  }
+  if (el.dataset.testid === 'ollama-address') { ollamaAddressDraft = el.value; return; }
   const form = el.closest('[data-form]');
   if (form && d) {
     d.answers[el.name] = el.value;
@@ -3273,19 +3512,34 @@ app.addEventListener('change', async (e) => {
   const el = e.target as HTMLInputElement;
   const d = current();
   if (el.name === 'draft-mode' && isDraftMode(el.value)) {
-    // Selecting saves and closes at once. The exception is a connected
-    // mode that is not set up yet: its connect dialog opens over the
-    // still-expanded options, and the card closes only after a successful
-    // connect. Cancel or failure reverts the radio to the current mode.
+    // Copypasta/Animal save at once. Robot/Nerd expand inline and do not
+    // become the selected radio until connected; the previous working
+    // mode (or no mode on first run) remains selected meanwhile.
     if (el.value === 'local' && !servedLocally) return;
-    pendingDraftMode = el.value;
     if ((el.value === 'api' || el.value === 'local') && !aiConnected(el.value)) {
-      connectModal = el.value;
+      draftCardOpen = true;
+      expandedDraftMode = el.value;
+      geminiModelMenuOpen = false;
       connectError = '';
+      connectErrorMode = null;
+      connectModelError = false;
       renderControls();
       app.querySelector<HTMLElement>(el.value === 'api' ? '[data-testid=gemini-key]' : '[data-testid=ollama-address]')?.focus();
+    } else if ((el.value === 'api' || el.value === 'local') && selectedDraftMode(project) === el.value) {
+      draftCardOpen = true;
+      expandedDraftMode = el.value;
+      renderControls();
     } else {
       saveDraftMode(el.value);
+    }
+    return;
+  }
+  if (el.dataset.testid === 'ollama-model' && selectedDraftMode(project) === 'local' && aiConnected('local')) {
+    const model = (el as unknown as HTMLSelectElement).value;
+    if (model) {
+      ollamaStore.set({ address: normalizeOllamaAddress(ollamaAddressDraft), model });
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=ollama-model]')?.focus();
     }
     return;
   }
@@ -3356,6 +3610,8 @@ function refreshPromptAndNav(d: PageDraft): void {
     revise.innerHTML = changedAnswers(d, project).length ? reviseBar(d) : '';
     fitPreview();
   }
+  const animalSlot = app.querySelector('[data-slot=animal-step]');
+  if (animalSlot && effectiveMode() === 'manual') animalSlot.innerHTML = animalStep(d);
   const aiSlot = app.querySelector('[data-slot=ai-draft]');
   const aiMode = effectiveMode();
   if (aiSlot && (aiMode === 'api' || aiMode === 'local') && aiBusyId !== d.id) aiSlot.innerHTML = aiDraftStep(d, aiMode);
@@ -3378,7 +3634,87 @@ function refreshPromptAndNav(d: PageDraft): void {
   }
 }
 
+function focusGeminiModelOption(index: number): void {
+  geminiModelActive = (index + GEMINI_MODELS.length) % GEMINI_MODELS.length;
+  renderControls();
+  app.querySelector<HTMLElement>(`[data-testid="gemini-model-${GEMINI_MODELS[geminiModelActive].id}"]`)?.focus();
+}
+function openGeminiModelMenu(index?: number): void {
+  const current = resolveGeminiModel(geminiModelStore.get());
+  geminiModelMenuOpen = true;
+  geminiModelActive = index ?? GEMINI_MODELS.findIndex((m) => m.id === current.id);
+  renderControls();
+  app.querySelector<HTMLElement>(`[data-testid="gemini-model-${GEMINI_MODELS[geminiModelActive].id}"]`)?.focus();
+}
+function closeGeminiModelMenu(focusButton = false): void {
+  if (!geminiModelMenuOpen) return;
+  geminiModelMenuOpen = false;
+  renderControls();
+  if (focusButton) app.querySelector<HTMLElement>('[data-testid=gemini-model]')?.focus();
+}
+function chooseGeminiModel(id: string): void {
+  geminiModelStore.set(resolveGeminiModel(id).id);
+  geminiModelMenuOpen = false;
+  connectError = '';
+  connectErrorMode = null;
+  connectModelError = false;
+  renderControls();
+  app.querySelector<HTMLElement>('[data-testid=gemini-model]')?.focus();
+}
+
 app.addEventListener('keydown', (e) => {
+  const target = e.target as HTMLElement;
+  if (target.matches?.('[data-testid=gemini-key]') && e.key === 'Enter') {
+    e.preventDefault();
+    app.querySelector<HTMLButtonElement>('[data-testid=gemini-connect]')?.click();
+    return;
+  }
+  const draftRadio = target.closest?.('input[name=draft-mode]') as HTMLInputElement | null;
+  if (draftRadio && (draftRadio.value === 'api' || draftRadio.value === 'local')
+    && (e.key === 'Enter' || e.key === ' ')
+    && (expandedDraftMode === draftRadio.value
+      || (selectedDraftMode(project) === draftRadio.value && aiConnected(draftRadio.value)))) {
+    e.preventDefault();
+    toggleDraftAccordion(draftRadio.value);
+    return;
+  }
+  const modelButton = target.closest?.('[data-testid=gemini-model]');
+  if (modelButton && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    const current = GEMINI_MODELS.findIndex((m) => m.id === resolveGeminiModel(geminiModelStore.get()).id);
+    openGeminiModelMenu(e.key === 'ArrowDown' ? current : current - 1);
+    return;
+  }
+  const modelOption = target.closest?.('[data-act=gemini-model-option]') as HTMLElement | null;
+  if (modelOption) {
+    const index = Number(modelOption.dataset.index ?? geminiModelActive);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      focusGeminiModelOption(e.key === 'Home' ? 0 : e.key === 'End' ? GEMINI_MODELS.length - 1 : index + (e.key === 'ArrowDown' ? 1 : -1));
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      chooseGeminiModel(modelOption.dataset.model ?? '');
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); closeGeminiModelMenu(true); return; }
+    if (e.key === 'Tab') { closeGeminiModelMenu(false); return; }
+    if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const now = Date.now();
+      geminiModelTypeahead = now - geminiModelTypeaheadAt > 700 ? e.key.toLowerCase() : geminiModelTypeahead + e.key.toLowerCase();
+      geminiModelTypeaheadAt = now;
+      const found = GEMINI_MODELS.findIndex((m) => m.name.toLowerCase().replace(/^gemini\s+/, '').startsWith(geminiModelTypeahead)
+        || m.name.toLowerCase().startsWith(geminiModelTypeahead));
+      if (found >= 0) { e.preventDefault(); focusGeminiModelOption(found); }
+      return;
+    }
+  }
+  if (e.key === 'Escape' && geminiModelMenuOpen) {
+    e.preventDefault();
+    closeGeminiModelMenu(true);
+    return;
+  }
   if (e.key === 'Escape' && adviceOpen) {
     e.preventDefault();
     adviceOpen = false;
@@ -3407,11 +3743,6 @@ app.addEventListener('keydown', (e) => {
     e.preventDefault();
     pendingImport = null;
     renderControls();
-    return;
-  }
-  if (e.key === 'Escape' && connectModal) {
-    e.preventDefault();
-    cancelConnect();
     return;
   }
   if (e.key === 'Escape' && closeInsertMenus()) { e.preventDefault(); return; }
@@ -3536,6 +3867,62 @@ function checkReply(d: PageDraft): void {
   acceptReply(d, app.querySelector<HTMLTextAreaElement>('[data-reply]')!.value);
 }
 
+/** Animal make/update: place the parsed page, merging against hand
+ *  edits exactly like an AI revise. Hand edits stay; where the new
+ *  parse differs, the conflict is named for the person to choose. */
+function applyAnimalPage(d: PageDraft, parsed: PortfolioPageV1): void {
+  const page = dropRemoved(parsed, d.removed);
+  const warnings: string[] = [];
+  if (page.images.length < parsed.images.length || page.sections.length < parsed.sections.length)
+    warnings.push('Something you removed earlier would have come back, so it was left out again.');
+  const accept = () => {
+    d.acceptedAnswers = { ...d.answers };
+    d.acceptedPresentAs = presentAsOf(project);
+    if (fromSource(d)) d.acceptedSourceText = d.sourceText;
+    d.answersUnlocked = false;
+    questionsOpen.set(d.id, false);
+    workTypeAtUnlock.delete(d.id); presentAsAtUnlock.delete(d.id);
+  };
+  if (d.content && d.manualEdits && !d.editedFields) {
+    pendingConfirm = {
+      title: 'Replace your hand edits?',
+      body: 'This page has edits you made by hand that are not tracked field by field. Replacing it will overwrite them (text and widths).',
+      actionLabel: 'Replace anyway',
+      danger: true,
+      onConfirm: () => {
+        d.content = page; d.manualEdits = false; d.editedFields = []; d.conflicts = []; accept();
+        results[d.id] = { errors: [], warnings, merged: 0 };
+        persist(); render();
+      },
+      onCancel: () => {
+        results[d.id] = { errors: [], warnings: [], kept: true };
+        persist(); render();
+      },
+    };
+  } else if (d.content) {
+    const m = mergeRevision(d.content, page, d.editedFields ?? []);
+    d.content = m.page;
+    d.editedFields = m.edited;
+    d.conflicts = m.conflicts;
+    d.manualEdits = m.edited.length > 0;
+    if (m.dropped.length)
+      warnings.push(`The new parse no longer has ${m.dropped.length === 1 ? 'a part' : 'some parts'} you had edited (${m.dropped.map((x) => x.label).join('; ')}), so ${m.dropped.length === 1 ? 'that edit was' : 'those edits were'} dropped.`);
+    results[d.id] = { errors: [], warnings, merged: m.edited.length };
+    accept();
+  } else {
+    d.content = page;
+    d.conflicts = [];
+    d.editedFields = [];
+    d.manualEdits = false;
+    countEvent('page-drafted');
+    results[d.id] = { errors: [], warnings };
+    accept();
+  }
+  persist();
+  render();
+  if (pendingConfirm) app.querySelector<HTMLElement>('[data-testid=confirm-cancel]')?.focus();
+}
+
 /** The one accept path, shared by paste and connected modes: check the reply
  *  and build or update the page. Returns true when the reply was usable. */
 function acceptReply(d: PageDraft, reply: string): boolean {
@@ -3608,6 +3995,7 @@ async function runAiDraft(d: PageDraft): Promise<void> {
   aiBusyId = d.id;
   aiBusySince = Date.now();
   delete aiFailure[d.id];
+  delete aiFailureKind[d.id];
   renderControls();
   clearInterval(aiBusyTimer);
   aiBusyTimer = setInterval(() => {
@@ -3619,13 +4007,15 @@ async function runAiDraft(d: PageDraft): Promise<void> {
   try {
     const prompt = d.content ? buildRevisePrompt(d, project) : buildPrompt(d, project);
     const reply = mode === 'api'
-      ? await geminiGenerate(geminiKeyStore.get(), prompt)
+      ? await geminiGenerate(geminiKeyStore.get(), prompt, resolveGeminiModel(geminiModelStore.get()).id)
       : await ollamaGenerate(ollamaStore.get().address || OLLAMA_DEFAULT_ADDRESS, ollamaStore.get().model, prompt);
     if (!acceptReply(d, reply)) {
       aiFailure[d.id] = 'The AI reply did not pass the checker, so nothing was applied. The problems are listed above. Trying again spends another request.';
+      aiFailureKind[d.id] = 'checker';
     }
   } catch (e) {
     aiFailure[d.id] = e instanceof AiError ? e.message : 'Something went wrong while drafting. Try again.';
+    aiFailureKind[d.id] = e instanceof AiError ? e.kind : 'http';
   } finally {
     aiBusyId = '';
     clearInterval(aiBusyTimer);
@@ -3645,8 +4035,9 @@ app.addEventListener('submit', (e) => {
 function loadExample(): void {
 countEvent('example-loaded');
 styleOpen = false;
-questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false; draftCardOpen = false; pendingDraftMode = 'paste';
+questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false;
 project = migrateProject(exampleProject());
+syncDraftCardState();
 const cs = project.pages.find((p) => p.pageType === 'caseStudy')!;
 cs.rawReply = EXAMPLE_REPLIES.caseStudy;
 images = {};
@@ -3668,7 +4059,22 @@ app.addEventListener('click', async (e) => {
   if ((e.target as HTMLElement).hasAttribute?.('data-advice-backdrop')) { adviceOpen = false; render(); return; }
   // Clicking in the app chrome (outside the preview) closes any open insert menu.
   closeInsertMenus();
+  if (geminiModelMenuOpen && !(e.target as HTMLElement).closest('[data-gemini-model-menu]')) closeGeminiModelMenu(false);
   if (openFontPicker && !(e.target as HTMLElement).closest('[data-font-picker]')) closeFontPicker();
+  const draftHead = (e.target as HTMLElement).closest<HTMLElement>('[data-draft-head]');
+  if (draftHead && !(e.target as HTMLElement).closest('a')) {
+    const mode = draftHead.dataset.draftHead;
+    if ((mode === 'api' || mode === 'local')
+      && (expandedDraftMode === mode
+        || (selectedDraftMode(project) === mode && aiConnected(mode)))) {
+      // Accordion toggle only: do not let the label check/uncheck the
+      // radio. An unconnected collapsed header falls through to the
+      // radio change handler, which expands its setup.
+      e.preventDefault();
+      toggleDraftAccordion(mode);
+      return;
+    }
+  }
   // Clicking a locked answer field offers to unlock, right where the
   // person tried to type. Disabled fields do not fire clicks themselves,
   // so this listens on the label around them.
@@ -3926,8 +4332,10 @@ app.addEventListener('click', async (e) => {
     case 'reset-confirm':
       resetConfirm = false;
       styleOpen = false;
-      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false; draftCardOpen = false; pendingDraftMode = 'paste';
+      questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false;
       project = blank();
+      geminiKeyDraft = '';
+      syncDraftCardState();
       images = {};
       for (const k of Object.keys(results)) delete results[k];
       for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }
@@ -4004,65 +4412,109 @@ app.addEventListener('click', async (e) => {
       break;
     }
     case 'draft-close':
-      // Close only collapses the card. Selecting an option is what saves.
-      pendingDraftMode = effectiveMode();
+      // Close only collapses a working method card; setup in progress is
+      // abandoned and the working radio remains selected.
+      if (!workingDraftMode()) break;
       draftCardOpen = false;
+      expandedDraftMode = null;
+      geminiModelMenuOpen = false;
       connectError = '';
+      connectErrorMode = null;
+      connectModelError = false;
       renderControls();
       app.querySelector<HTMLElement>('[data-testid=draft-change]')?.focus();
       break;
-    case 'draft-change':
-      pendingDraftMode = effectiveMode();
+    case 'draft-change': {
       draftCardOpen = true;
+      const selected = selectedDraftMode(project);
+      expandedDraftMode = (selected === 'api' || selected === 'local') && aiConnected(selected) ? selected : null;
       renderControls();
-      app.querySelector<HTMLElement>(`[data-testid=draft-mode-${pendingDraftMode}]`)?.focus();
+      app.querySelector<HTMLElement>(`[data-testid=draft-mode-${effectiveMode()}]`)?.focus();
       break;
+    }
+    case 'gemini-model-toggle':
+      if (geminiModelMenuOpen) closeGeminiModelMenu(true);
+      else openGeminiModelMenu();
+      break;
+    case 'gemini-model-option':
+      chooseGeminiModel(el.dataset.model ?? '');
+      break;
+    case 'gemini-use-recommended': {
+      geminiModelStore.set(RECOMMENDED_GEMINI_MODEL.id);
+      connectError = '';
+      connectErrorMode = null;
+      connectModelError = false;
+      for (const id of Object.keys(aiFailure)) { delete aiFailure[id]; delete aiFailureKind[id]; }
+      if (selectedDraftMode(project) === 'api' && aiConnected('api')) {
+        draftCardOpen = true;
+        expandedDraftMode = 'api';
+      }
+      renderControls();
+      app.querySelector<HTMLElement>('[data-testid=gemini-model]')?.focus();
+      break;
+    }
     case 'gemini-connect': {
-      const key = app.querySelector<HTMLInputElement>('[data-testid=gemini-key]')?.value.trim() ?? '';
-      if (!key) { connectError = 'Paste your Gemini key first.'; revertDraftPick(); renderControls(); break; }
-      connectBusy = true; connectError = ''; renderControls();
+      const key = geminiKeyDraft.trim();
+      if (!plausibleGeminiKey(key)) break;
+      const model = resolveGeminiModel(geminiModelStore.get());
+      connectBusy = true; connectError = ''; connectErrorMode = null; connectModelError = false; renderControls();
       try {
-        await validateGeminiKey(key);
+        await validateGeminiKey(key, model.id);
         geminiKeyStore.set(key);
+        if (!geminiModelStore.get()) geminiModelStore.set(RECOMMENDED_GEMINI_MODEL.id);
+        geminiKeyDraft = '';
         finishConnect('api');
       } catch (err) {
         connectError = err instanceof AiError ? err.message : 'That key did not check out. Nothing was saved.';
-        revertDraftPick();
+        connectErrorMode = 'api';
+        connectModelError = err instanceof AiError && err.kind === 'model' && model.id !== RECOMMENDED_GEMINI_MODEL.id;
       } finally {
         connectBusy = false;
         renderControls();
+        if (connectErrorMode === 'api') app.querySelector<HTMLElement>('[data-testid=gemini-key]')?.focus();
       }
       break;
     }
     case 'ollama-check': {
-      const address = normalizeOllamaAddress(app.querySelector<HTMLInputElement>('[data-testid=ollama-address]')?.value ?? '');
-      connectBusy = true; connectError = ''; renderControls();
+      const address = normalizeOllamaAddress(ollamaAddressDraft);
+      ollamaAddressDraft = address;
+      connectBusy = true; connectError = ''; connectErrorMode = null; renderControls();
       try {
         ollamaModels = await ollamaListModels(address);
-        ollamaStore.set({ address, model: ollamaStore.get().model });
+        // Remember the address without pretending a model is connected:
+        // only a saved model makes Nerd the selected working radio.
+        if (selectedDraftMode(project) === 'local' && ollamaStore.get().model)
+          ollamaStore.set({ address, model: ollamaStore.get().model });
       } catch (err) {
         ollamaModels = null;
         connectError = err instanceof AiError ? err.message : 'Could not reach Ollama.';
-        revertDraftPick();
+        connectErrorMode = 'local';
       } finally {
         connectBusy = false;
         renderControls();
+        if (connectErrorMode === 'local') app.querySelector<HTMLElement>('[data-testid=ollama-address]')?.focus();
       }
       break;
     }
     case 'ollama-use': {
-      const address = normalizeOllamaAddress(app.querySelector<HTMLInputElement>('[data-testid=ollama-address]')?.value ?? '');
+      const address = normalizeOllamaAddress(ollamaAddressDraft);
       const model = app.querySelector<HTMLSelectElement>('[data-testid=ollama-model]')?.value ?? '';
-      if (model) { ollamaStore.set({ address, model }); finishConnect('local'); renderControls(); }
+      if (model) { ollamaStore.set({ address, model }); finishConnect('local'); }
       break;
     }
-    case 'connect-cancel':
-      cancelConnect();
-      break;
     case 'ai-disconnect': {
       clearConnections();
+      geminiKeyDraft = '';
+      project.settings.draftMode = 'paste';
+      draftCardOpen = true;
+      expandedDraftMode = null;
+      geminiModelMenuOpen = false;
       connectError = '';
+      connectErrorMode = null;
+      connectModelError = false;
+      persist();
       renderControls();
+      app.querySelector<HTMLElement>('[data-testid=draft-mode-paste]')?.focus();
       break;
     }
     case 'ai-draft':
@@ -4070,9 +4522,11 @@ app.addEventListener('click', async (e) => {
       break;
     case 'fallback-paste':
       clearConnections();
+      geminiKeyDraft = '';
       project.settings.draftMode = 'paste';
-      pendingDraftMode = 'paste';
       draftCardOpen = false;
+      expandedDraftMode = null;
+      geminiModelMenuOpen = false;
       persist();
       render();
       break;
@@ -4095,40 +4549,20 @@ app.addEventListener('click', async (e) => {
       app.querySelector<HTMLElement>(d.startPath === 'paste' ? '[data-testid=source-text]' : '[data-form] input, [data-form] textarea')?.focus();
       break;
     }
-    case 'source-split': {
-      if (!d || !fromSource(d)) return;
-      d.content = pageFromSource(d);
-      countEvent('page-drafted');
-      d.editedFields = ['title', ...d.content.sections.flatMap((_, i) => [`sections.${i}.heading`, `sections.${i}.body`])];
-      d.manualEdits = true;
-      d.conflicts = [];
-      d.acceptedAnswers = { ...d.answers };
-      d.acceptedSourceText = d.sourceText;
-      d.acceptedPresentAs = presentAsOf(project);
-      d.answersUnlocked = false;
-      questionsOpen.set(d.id, false);
-      persist();
-      render();
+    case 'animal-make': {
+      if (!d || d.startPath === 'paste') return;
+      applyAnimalPage(d, pageFromAnswers(d, {
+        workType: project.settings.workType,
+        presentAs: presentAsOf(project),
+        takenSlugs: project.pages.filter((x) => x.id !== d.id && x.content).map((x) => x.content!.slug),
+      }));
       break;
     }
+    case 'source-split':
     case 'source-rerun': {
       if (!d || !fromSource(d)) return;
-      askConfirm({
-        title: 'Rebuild from your writing?',
-        body: 'The current page is replaced by a new draft from your edited writing. Hand edits to the page are lost.',
-        actionLabel: 'Rebuild',
-        danger: true,
-        onConfirm: () => {
-          d.content = undefined;
-          d.editedFields = [];
-          d.manualEdits = false;
-          d.conflicts = [];
-          d.answersUnlocked = false;
-          questionsOpen.set(d.id, true);
-          persist();
-          render();
-        },
-      });
+      applyAnimalPage(d, pageFromSource(d,
+        project.pages.filter((x) => x.id !== d.id && x.content).map((x) => x.content!.slug)));
       break;
     }
     case 'toggle-questions':
@@ -4236,11 +4670,11 @@ app.addEventListener('click', async (e) => {
       pendingImport = null;
       importError = '';
       styleOpen = false;
-      connectModal = null;
       questionsOpen.clear(); workTypeAtUnlock.clear(); presentAsAtUnlock.clear(); themeGalleryPick = null; themeGalleryDismissed = false; themeGalleryOpen = false;
-      draftCardOpen = false;
       project = incoming.project;
-      pendingDraftMode = effectiveMode();
+      if (!selectedDraftMode(project) && geminiKeyStore.get()) project.settings.draftMode = 'api';
+      else if (!selectedDraftMode(project) && servedLocally && ollamaStore.get().model) project.settings.draftMode = 'local';
+      syncDraftCardState();
       images = incoming.images;
       for (const k of Object.keys(results)) delete results[k];
       for (const k of Object.keys(objectUrls)) { URL.revokeObjectURL(objectUrls[k]); delete objectUrls[k]; }

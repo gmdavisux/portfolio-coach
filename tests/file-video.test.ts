@@ -5,7 +5,9 @@ import {
   insertFile, insertVideo, moveBlock, setBlockWidth, setFileMeta, setMediaCaption, setVideoUrl,
 } from '../src/core/edit.ts';
 import {
-  MAX_FILE_BYTES, fileTooLargeMessage, formatFileSize, parseVideoUrl, videoEmbedUrl,
+  MAX_FILE_BYTES, VIDEO_RESOLVE_ERROR, fetchVideoCover, fileTooLargeMessage, formatFileSize,
+  parseVideoUrl, resolveVideoAddress, shouldFetchVideoCover, videoCoverFetchNote,
+  videoEmbedUrl, vimeoVanityUrl,
 } from '../src/core/file-video.ts';
 import { extractHandback } from '../src/core/extract.ts';
 import { mergeRevision } from '../src/core/merge.ts';
@@ -92,6 +94,227 @@ describe('video address parsing', () => {
     const res = setVideoUrl(page, 0, 'https://example.com/video/1');
     expect(res.error).toMatch(/not a YouTube or Vimeo video address/);
     expect(res.page).toBe(page);
+  });
+
+  it('recognizes Vimeo vanity addresses, share parameters dropped', () => {
+    expect(vimeoVanityUrl('https://vimeo.com/donhertzfeldt/papertrail?share=copy&fl=cl&fe=ci'))
+      .toBe('https://vimeo.com/donhertzfeldt/papertrail');
+    expect(vimeoVanityUrl('vimeo.com/some-user/my_video-2')).toBe('https://vimeo.com/some-user/my_video-2');
+    for (const url of [
+      'https://vimeo.com/123456789', 'https://vimeo.com/123456789/abcdef1234',
+      'https://vimeo.com/donhertzfeldt', 'https://vimeo.com/channels/staffpicks',
+      'https://vimeo.com/about/team', 'https://player.vimeo.com/video/123456789',
+      'https://example.com/donhertzfeldt/papertrail',
+    ]) expect(vimeoVanityUrl(url), url).toBeNull();
+  });
+
+  it('resolves a vanity address through oEmbed to the canonical numeric form', async () => {
+    const calls: string[] = [];
+    const fetchFn = async (input: string) => {
+      calls.push(input);
+      return {
+        ok: true,
+        json: async () => ({
+          html: '<iframe src="https://player.vimeo.com/video/1234190827?app_id=122963" width="640"></iframe>',
+          thumbnail_url: 'https://i.vimeocdn.com/video/2210099538-d_1280?region=us',
+        }),
+      };
+    };
+    const res = await resolveVideoAddress(
+      'https://vimeo.com/donhertzfeldt/papertrail?share=copy&fl=cl&fe=ci', fetchFn);
+    expect(calls).toEqual([
+      'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2Fdonhertzfeldt%2Fpapertrail&width=1280',
+    ]);
+    expect(res).toEqual({
+      parsed: { provider: 'vimeo', videoId: '1234190827' },
+      url: 'https://vimeo.com/1234190827',
+      thumbnailUrl: 'https://i.vimeocdn.com/video/2210099538-d_1280?region=us',
+    });
+    // Stored exactly like a pasted numeric address.
+    const { page } = withMedia();
+    if (!('url' in res)) throw new Error('expected a resolved address');
+    const stored = setVideoUrl(page, 0, res.url);
+    expect(stored.error).toBeUndefined();
+    expect(stored.page.videos![0]).toMatchObject({
+      provider: 'vimeo', videoId: '1234190827', url: 'https://vimeo.com/1234190827',
+    });
+  });
+
+  it('numeric, unlisted, player, and YouTube forms never touch the network', async () => {
+    const fetchFn = async () => { throw new Error('network must not be called'); };
+    for (const url of [
+      'https://vimeo.com/123456789',
+      'https://vimeo.com/123456789/abcdef1234',
+      'https://player.vimeo.com/video/123456789?h=abcdef1234',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      '',
+    ]) {
+      const res = await resolveVideoAddress(url, fetchFn);
+      expect('error' in res, url).toBe(false);
+    }
+    const bad = await resolveVideoAddress('https://vimeo.com/channels/staffpicks', fetchFn);
+    expect(bad).toEqual({ error: expect.stringMatching(/not a YouTube or Vimeo/) });
+  });
+
+  it('a failed lookup refuses plainly: offline, private, or no player in the reply', async () => {
+    const vanity = 'https://vimeo.com/donhertzfeldt/papertrail';
+    const offline = await resolveVideoAddress(vanity, async () => { throw new Error('offline'); });
+    expect(offline).toEqual({ error: VIDEO_RESOLVE_ERROR });
+    const priv = await resolveVideoAddress(vanity, async () => ({
+      ok: false, json: async () => ({}),
+    }));
+    expect(priv).toEqual({ error: VIDEO_RESOLVE_ERROR });
+    const empty = await resolveVideoAddress(vanity, async () => ({
+      ok: true, json: async () => ({ html: '<p>no player</p>' }),
+    }));
+    expect(empty).toEqual({ error: VIDEO_RESOLVE_ERROR });
+    expect(VIDEO_RESOLVE_ERROR).toMatch(/Nothing was changed/);
+  });
+});
+
+describe('provider cover fetch', () => {
+  const jpeg = (bytes = [255, 216, 255, 224]) => ({
+    ok: true,
+    headers: { get: (n: string) => (n === 'content-type' ? 'image/jpeg' : String(bytes.length)) },
+    arrayBuffer: async () => new Uint8Array(bytes).buffer,
+  });
+  const notFound = {
+    ok: false,
+    headers: { get: () => 'image/jpeg' },
+    arrayBuffer: async () => new ArrayBuffer(0),
+  };
+
+  it('fetches the YouTube maxres cover, stored as local bytes', async () => {
+    const calls: string[] = [];
+    const cover = await fetchVideoCover(
+      { provider: 'youtube', videoId: 'dQw4w9WgXcQ' },
+      { fetchFn: async (input) => { calls.push(input); return jpeg(); } });
+    expect(calls).toEqual(['https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg']);
+    expect(cover?.ext).toBe('jpg');
+    expect([...cover!.data]).toEqual([255, 216, 255, 224]);
+  });
+
+  it('falls back to hqdefault when maxres does not exist', async () => {
+    const calls: string[] = [];
+    const cover = await fetchVideoCover(
+      { provider: 'youtube', videoId: 'dQw4w9WgXcQ' },
+      { fetchFn: async (input) => { calls.push(input); return input.includes('maxres') ? notFound : jpeg([1, 2]); } });
+    expect(calls).toEqual([
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+    ]);
+    expect([...cover!.data]).toEqual([1, 2]);
+  });
+
+  it('a failed fetch is null, never a guess: offline, non-image, oversize', async () => {
+    const yt = { provider: 'youtube', videoId: 'dQw4w9WgXcQ' } as const;
+    expect(await fetchVideoCover(yt, { fetchFn: async () => { throw new Error('offline'); } })).toBeNull();
+    expect(await fetchVideoCover(yt, {
+      fetchFn: async () => ({
+        ok: true,
+        headers: { get: () => 'text/html' },
+        arrayBuffer: async () => new Uint8Array([60]).buffer,
+      }),
+    })).toBeNull();
+    expect(await fetchVideoCover(yt, {
+      fetchFn: async () => ({
+        ok: true,
+        headers: { get: (n: string) => (n === 'content-type' ? 'image/jpeg' : String(9 * 1024 * 1024)) },
+        arrayBuffer: async () => new ArrayBuffer(0),
+      }),
+    })).toBeNull();
+    expect(videoCoverFetchNote('youtube')).toMatch(/Could not fetch the YouTube cover image\. The video was added/);
+  });
+
+  it('Vimeo cover reuses the vanity lookup thumbnail, no second oEmbed', async () => {
+    const calls: string[] = [];
+    const cover = await fetchVideoCover(
+      { provider: 'vimeo', videoId: '1234190827' },
+      {
+        thumbnailUrl: 'https://i.vimeocdn.com/video/2210099538-d_1280?region=us',
+        fetchFn: async (input) => { calls.push(input); return jpeg(); },
+      });
+    expect(calls).toEqual(['https://i.vimeocdn.com/video/2210099538-d_1280?region=us']);
+    expect(cover?.ext).toBe('jpg');
+  });
+
+  it('numeric Vimeo looks up oEmbed at 1280 wide, hash included', async () => {
+    const calls: string[] = [];
+    const cover = await fetchVideoCover(
+      { provider: 'vimeo', videoId: '123456789', hash: 'abcdef1234' },
+      {
+        fetchFn: async (input) => {
+          calls.push(input);
+          if (input.includes('oembed')) {
+            return {
+              ok: true,
+              json: async () => ({ thumbnail_url: 'https://i.vimeocdn.com/video/99-d_1280' }),
+            };
+          }
+          return jpeg();
+        },
+      });
+    expect(calls).toEqual([
+      'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F123456789%2Fabcdef1234&width=1280',
+      'https://i.vimeocdn.com/video/99-d_1280',
+    ]);
+    expect(cover).not.toBeNull();
+  });
+
+  it('refuses a thumbnail address off the provider CDN', async () => {
+    const calls: string[] = [];
+    const cover = await fetchVideoCover(
+      { provider: 'vimeo', videoId: '123456789' },
+      {
+        thumbnailUrl: 'https://evil.example.com/cover.jpg',
+        fetchFn: async (input) => {
+          calls.push(input);
+          return { ok: true, json: async () => ({ thumbnail_url: 'https://evil.example.com/cover.jpg' }) };
+        },
+      });
+    expect(cover).toBeNull();
+    expect(calls.every((c) => !c.includes('evil.example.com'))).toBe(true);
+  });
+
+  it('decides fetch by cover origin: custom protected, removal sticks per video', () => {
+    const yt = { provider: 'youtube', videoId: 'dQw4w9WgXcQ' } as const;
+    const other = { provider: 'vimeo', videoId: '123456789' } as const;
+    // Fresh block, or older save with no cover bytes: fetch.
+    expect(shouldFetchVideoCover({}, yt, false)).toBe(true);
+    // Older save with cover bytes: their own cover, never replaced.
+    expect(shouldFetchVideoCover({}, yt, true)).toBe(false);
+    expect(shouldFetchVideoCover({ coverSource: 'custom' }, other, true)).toBe(false);
+    // Fetched cover for this video: no refetch; another video: replace.
+    expect(shouldFetchVideoCover({ coverSource: 'provider', coverFor: 'youtube:dQw4w9WgXcQ' }, yt, true)).toBe(false);
+    expect(shouldFetchVideoCover({ coverSource: 'provider', coverFor: 'youtube:dQw4w9WgXcQ' }, other, true)).toBe(true);
+    // Fetched cover bytes missing: refetch on re-apply.
+    expect(shouldFetchVideoCover({ coverSource: 'provider', coverFor: 'youtube:dQw4w9WgXcQ' }, yt, false)).toBe(true);
+    // Removed by hand: sticks for this video, another address fetches.
+    expect(shouldFetchVideoCover({ coverSource: 'none', coverFor: 'youtube:dQw4w9WgXcQ' }, yt, false)).toBe(false);
+    expect(shouldFetchVideoCover({ coverSource: 'none', coverFor: 'youtube:dQw4w9WgXcQ' }, other, false)).toBe(true);
+  });
+
+  it('migration keeps known cover origins and drops malformed ones', () => {
+    const { project } = withMedia();
+    const raw = structuredClone(project);
+    const v = csOf(raw).content!.videos![0];
+    v.coverSource = 'provider';
+    v.coverFor = 'youtube:dQw4w9WgXcQ';
+    let migrated = migrateProject(raw);
+    expect(csOf(migrated).content!.videos![0]).toMatchObject({
+      coverSource: 'provider', coverFor: 'youtube:dQw4w9WgXcQ',
+    });
+    const bad = structuredClone(project);
+    const bv = csOf(bad).content!.videos![0];
+    (bv as { coverSource?: string }).coverSource = 'stolen';
+    bv.coverFor = 'https://evil.example.com/x.jpg';
+    migrated = migrateProject(bad);
+    expect(csOf(migrated).content!.videos![0].coverSource).toBeUndefined();
+    expect(csOf(migrated).content!.videos![0].coverFor).toBeUndefined();
+    const orphan = structuredClone(project);
+    csOf(orphan).content!.videos![0].coverSource = 'none';
+    migrated = migrateProject(orphan);
+    expect(csOf(migrated).content!.videos![0].coverSource).toBeUndefined();
   });
 });
 

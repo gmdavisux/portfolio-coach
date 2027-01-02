@@ -115,9 +115,14 @@ export interface FileBlock {
 
 export type VideoProvider = 'youtube' | 'vimeo';
 
+/** Where a video cover came from. Missing on older saves: cover bytes
+ *  present means the person's own ('custom'), absent means none yet. */
+export type VideoCoverSource = 'provider' | 'custom' | 'none';
+
 /**
  * A YouTube or Vimeo video added by hand, shown click-to-play: the cover
- * (an uploaded image, bytes keyed "<id>-cover" in the image store) or a plain
+ * (bytes keyed "<id>-cover" in the image store, fetched once from the
+ * provider when the address is added or the person's own upload) or a plain
  * field with a play button, and nothing loads from the provider until the
  * visitor clicks. Always handAdded; the AI never writes one.
  */
@@ -130,6 +135,14 @@ export interface VideoBlock {
   hash?: string;
   /** The address as pasted, kept so the panel can show and re-edit it. */
   url: string;
+  /** Cover origin: fetched from the provider, the person's own upload, or
+   *  removed by hand ('none' suppresses refetching for coverFor's video). */
+  coverSource?: VideoCoverSource;
+  /** Which video the cover state belongs to, "youtube:<id>" / "vimeo:<id>".
+   *  A fetched cover is replaced when the address changes to another
+   *  video; a removed cover stays removed until then. Custom covers
+   *  carry no coverFor and survive address changes. */
+  coverFor?: string;
   /** Optional. Missing means 12. */
   width?: Width;
   breakBefore?: boolean;
@@ -318,8 +331,9 @@ export interface SiteSettings {
    */
   presentAs?: PresentAs;
   /**
-   * How the person plans to draft text, site-wide. Missing or unknown
-   * reads as 'paste' (Copypasta), the default selection (see draftModeOf).
+   * How the person plans to draft text, site-wide. Missing means no
+   * working method has been selected yet (Robot is offered first);
+   * migration fills Copypasta for older projects with work under way.
    */
   draftMode?: DraftMode;
   /**

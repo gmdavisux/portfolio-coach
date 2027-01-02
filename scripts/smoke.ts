@@ -104,18 +104,107 @@ try {
     }, id);
   }
 
-  // No first-run gate: the mode card starts closed with Copypasta selected,
-  // and the empty-state message shows at once, naming that mode.
-  assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft mode card shows first');
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'the card starts closed showing the Copypasta default');
-  assert(await page.getByTestId('draft-change').isVisible(), 'Change is offered on the closed card');
-  assert((await page.getByTestId('draft-close').count()) === 0, 'no Done button while the card is closed');
-  assert(await page.getByTestId('questions-body').isVisible(), 'questions load below the closed card');
+  /** Every media panel (image, card, file, video) puts its source
+   *  control first in the panel body, above Style, and opens scrolled
+   *  to that top so Add/Replace is the first thing seen. */
+  const assertSourceAtTop = async (p: typeof page, what: string) => {
+    assert(await p.evaluate(() => {
+      const source = document.querySelector('[data-testid="panel-source"]');
+      const body = document.querySelector('.pcp .dlg-body');
+      const inspector = document.querySelector('[data-testid="inspector"]');
+      if (!source || !body) return false;
+      const s = source.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      return body.firstElementChild === source
+        && body.scrollTop === 0
+        && s.top >= b.top - 1 && s.top < b.bottom
+        && (!inspector || s.top < inspector.getBoundingClientRect().top);
+    }), `${what} source sits first at the top of the sidebar, above Style, panel opened at the top`);
+  };
+
+  /** Robot/Nerd controls sit inside their option rectangle, below its
+   *  header, at the small control size. */
+  const assertDraftAccordion = async (panelTestId: string, optionTestId: string, what: string) => {
+    assert(await page.evaluate(({ panelTestId, optionTestId }) => {
+      const option = document.querySelector<HTMLElement>(`[data-testid="${optionTestId}"]`);
+      const panel = document.querySelector<HTMLElement>(`[data-testid="${panelTestId}"]`);
+      if (!option || !panel || panel.parentElement !== option) return false;
+      const o = option.getBoundingClientRect();
+      const p = panel.getBoundingClientRect();
+      const controls = [...panel.querySelectorAll<HTMLElement>('input, select, button')]
+        .filter((el) => !el.classList.contains('gemini-model-option'));
+      return option.classList.contains('expanded')
+        && p.left >= o.left - 1 && p.right <= o.right + 1
+        && p.top > o.top && p.bottom <= o.bottom + 1
+        && getComputedStyle(panel).borderTopWidth === '1px'
+        && controls.length > 0
+        && controls.every((el) => el.getBoundingClientRect().height <= 32.5
+          && parseFloat(getComputedStyle(el).fontSize) <= 13.5);
+    }, { panelTestId, optionTestId }), `${what} controls are small and inside the expanded option rectangle`);
+  };
+
+  // First run: drawer open, only method selection, Robot expanded and
+  // unselected until connected. No questions or control tabs yet.
+  assert(await page.getByTestId('draft-mode-card').isVisible(), 'the draft method card shows first');
+  assert((await page.getByTestId('draft-method-explainer').count()) === 1, 'method explainer shows once at the first-run gate');
+  assert((await page.getByTestId('draft-method-explainer').innerText()).replace(/\s+/g, ' ').trim() === 'Choose a writing method Let AI draft from your answers to edit from there, or write each page yourself. Either way, you stay in control of the final copy.', 'method explainer uses Gary exact wording');
+  assert(await page.evaluate(() => {
+    const card = document.querySelector('[data-testid=draft-mode-card]')!;
+    const explainer = document.querySelector('[data-testid=draft-method-explainer]')!;
+    const firstOption = document.querySelector('[data-testid=draft-option-api]')!;
+    return card.firstElementChild?.contains(explainer)
+      && explainer.getBoundingClientRect().bottom <= firstOption.getBoundingClientRect().top;
+  }), 'method explainer sits at the top of the draft card, above the options');
+  assert((await page.locator('[data-testid=draft-method-explainer] h2').innerText()) === 'Choose a writing method', 'explainer first sentence is the heading');
+  assert(await page.getByTestId('drawer').isVisible(), 'first run opens the left drawer');
+  assert(await page.getByTestId('robot-setup').isVisible(), 'Robot setup is expanded inline on first run');
+  assert(!(await page.getByTestId('draft-mode-api').isChecked()), 'Robot radio is not selected before connecting');
+  assert(await page.evaluate(() => ![...document.querySelectorAll<HTMLInputElement>('input[name=draft-mode]')].some((r) => r.checked)), 'no method radio is selected on first run');
+  assert((await page.getByTestId('connect-modal').count()) === 0, 'no floating Connect Gemini dialog');
+  assert((await page.getByTestId('draft-change').count()) === 0, 'no Change button at the method gate');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'no Close button at the method gate');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'questions wait until a method works');
+  assert((await page.getByTestId('mode-build').count()) === 0, 'control tabs wait until a method works');
+  assert(await page.getByTestId('gemini-connect').isDisabled(), 'Connect starts disabled with no key');
+  await assertDraftAccordion('robot-setup', 'draft-option-api', 'Robot setup');
+  const robotSetupText = await page.getByTestId('draft-option-api').innerText();
+  assert(robotSetupText.includes('Free key from Google AI Studio. No Card needed.')
+    && robotSetupText.includes('Key stays in your browser, sent only to Google.')
+    && !robotSetupText.includes('improve its products')
+    && !robotSetupText.includes('Answers go to Google Gemini'), 'Robot accordion keeps only Gary copy, no added Google terms');
+  assert((await page.getByTestId('robot-recommended-badge').innerText()).trim() === 'RECOMMENDED', 'Robot option carries a Recommended badge');
+  const assertRobotBadgesFit = async (what: string) => {
+    assert(await page.evaluate(() => {
+      const option = document.querySelector<HTMLElement>('[data-testid=draft-option-api]');
+      const badges = [...document.querySelectorAll<HTMLElement>('[data-testid=draft-option-api] .draft-badges .mode-badge')];
+      if (!option || badges.length !== 2) return false;
+      const o = option.getBoundingClientRect();
+      const [first, second] = badges.map((b) => b.getBoundingClientRect());
+      return badges.map((b) => b.textContent?.trim().toUpperCase()).join('|') === 'ROBOT MODE|RECOMMENDED'
+        && Math.abs(first.top - second.top) <= 1
+        && first.left >= o.left && second.right <= o.right
+        && option.scrollWidth <= option.clientWidth + 1;
+    }), `Robot mode and Recommended badges share one uncrowded row inside the rectangle at ${what}`);
+  };
+  await assertRobotBadgesFit('drawer width');
+  await page.screenshot({ path: join(ART, 'first-run-method.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('draft-option-api').scrollIntoViewIfNeeded();
+  await assertRobotBadgesFit('phone width');
+  await page.screenshot({ path: join(ART, 'first-run-method-phone.png') });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('[data-testid=draft-option-api] .draft-option-head').click();
+  assert((await page.getByTestId('robot-setup').count()) === 0, 'clicking expanded Robot rectangle collapses its controls');
+  assert(!(await page.getByTestId('draft-mode-api').isChecked()), 'collapsing Robot setup does not select its radio');
+  await page.locator('[data-testid=draft-option-api] .draft-option-head').click();
+  assert(await page.getByTestId('robot-setup').isVisible(), 'clicking collapsed Robot rectangle expands its controls again');
+  assert(!(await page.getByTestId('draft-mode-api').isChecked()), 'expanding Robot setup still does not select its radio');
   // Theme gallery: six live miniature home pages with sample content,
   // no Got it card. Picking iDesign shows the sample full size;
   // the Design button returns to the gallery; the first answer swaps in
   // the real preview, and sample content is never saved.
   assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'new site shows the theme gallery at once');
+  assert((await page.locator('[data-testid=theme-gallery-empty] h2').innerText()) === 'Pick a look', 'gallery heading reads Pick a look');
   assert((await page.locator('.theme-card').count()) === 6, 'gallery shows all six designs');
   for (const id of ['classic', 'editorial', 'gallery', 'index', 'idesign', 'darkroom']) {
     assert(await page.getByTestId(`theme-${id}`).isVisible(), `gallery shows ${id}`);
@@ -183,6 +272,11 @@ try {
     const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
     return !!doc?.body && doc.body.className.includes('pc-design-classic') && doc.body.textContent?.includes('Maya Chen');
   });
+  // Copypasta is the low-commitment exit: it proceeds to questions at once.
+  await page.getByTestId('draft-mode-paste').click();
+  assert(await page.getByTestId('questions-body').isVisible(), 'selecting Copypasta shows the questions');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'card collapses on Copypasta');
+  assert((await page.getByTestId('draft-method-explainer').count()) === 0, 'method explainer is not repeated on the collapsed card');
   // Typing an answer starts the site and the real preview replaces the sample.
   await page.locator('[data-form] [name=name]').fill('Dana Reyes');
   assert((await page.getByTestId('theme-gallery-empty').count()) === 0, 'typing an answer dismisses the gallery');
@@ -201,11 +295,13 @@ try {
   assert(shortFooter.scroll <= shortFooter.inner + 1, 'short page does not scroll to reach the footer');
   await page.getByTestId('draft-change').click();
   assert(await page.getByTestId('draft-change').count() === 0, 'Change expands the radio card');
+  assert((await page.getByTestId('draft-method-explainer').count()) === 1, 'method explainer shows once in the change-method view');
+  assert((await page.getByTestId('draft-method-explainer').innerText()).replace(/\s+/g, ' ').trim() === 'Choose a writing method Let AI draft from your answers to edit from there, or write each page yourself. Either way, you stay in control of the final copy.', 'change-method explainer uses Gary exact wording');
   assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Copypasta is the checked default in the expanded card');
   assert((await page.getByTestId('draft-close').innerText()) === 'Close', 'expanded card button reads Close');
   const draftCardText = await page.getByTestId('draft-mode-card').innerText();
   assert(draftCardText.includes('Paste my facts into an AI') && draftCardText.includes('No setup. Answers go to your AI.'), 'Copypasta leads with no setup and where answers go');
-  assert(draftCardText.includes('Connect with an API key') && draftCardText.includes('Answers go to Google'), 'Robot names the key and where answers go');
+  assert(draftCardText.includes('Connect with an API key') && draftCardText.includes('Free key from Google AI Studio. No Card needed.'), 'Robot uses Gary key wording');
   assert(draftCardText.includes('Use AI on this computer') && draftCardText.includes('Answers stay here'), 'Nerd names privacy and Ollama setup');
   assert(!draftCardText.includes('edit everything afterward'), 'edit-afterward reassurance is omitted');
   assert(await page.evaluate(() => {
@@ -246,7 +342,7 @@ try {
   assert((await page.getByTestId('work-type').inputValue()) === '', 'kind of work is not prefilled');
   assert((await page.getByTestId('work-type').getAttribute('placeholder')) === 'UX design, photography, illustration...', 'kind of work shows example placeholders');
   assert((await page.getByTestId('writing-advice').count()) === 0, 'paste mode keeps advice behind the header button');
-  step('closed Copypasta default, theme gallery, manual mode, and mode switch work');
+  step('Robot-first method gate, Copypasta exit, theme gallery, manual mode, and mode switch work');
 
   const drawerOpen = async () => (await page.getByTestId('drawer-toggle').getAttribute('aria-expanded')) === 'true';
   /** Open the drawer if it is closed. */
@@ -808,6 +904,7 @@ try {
   await frame.locator('.pc-card').first().click();
   await page.getByTestId('image-panel').waitFor();
   assert((await page.getByTestId('image-panel').innerText()).includes('Card: Pocket Loop'), 'clicking a card opens its panel');
+  await assertSourceAtTop(page, 'card image');
   const cardSrc = await frame.locator('.pc-card img').first().getAttribute('src');
   await page.getByTestId('panel-card-file').setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: png });
   await page.waitForFunction((old) => {
@@ -2190,21 +2287,25 @@ try {
   cs = await saved();
   assert(cs.images.length === imagesBefore + 1, 'inserting an image adds a spot');
   assert(cs.images.at(-1)!.handAdded === true && cs.images.at(-1)!.purpose === 'inline', 'the inserted image is a hand-added inline spot');
-  assert(await page.evaluate(() => {
-    const source = document.querySelector('[data-testid="panel-source"]');
-    const inspector = document.querySelector('[data-testid="inspector"]');
-    return !!source && !!inspector
-      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
-      && source.textContent?.includes('Image file');
-  }), 'image file control sits at the top of the sidebar, above Style');
+  await assertSourceAtTop(page, 'image file');
+  assert((await page.getByTestId('panel-source').innerText()).includes('Image file'), 'image panel source is the image file control');
   await page.keyboard.press('Escape');
   await page.getByTestId('image-panel').waitFor({ state: 'detached' });
   const emptyInserted = frame.locator('[data-pc-empty-image]').last();
-  await emptyInserted.focus();
-  const [insertedChooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    page.keyboard.press('Enter'),
-  ]);
+  // Enter opens the picker; the chooser event occasionally never lands
+  // in headless Chrome, so close the panel and retry the same gesture.
+  let insertedChooser = null;
+  for (let attempt = 0; attempt < 3 && !insertedChooser; attempt++) {
+    await emptyInserted.focus();
+    const chooser = page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+    await page.keyboard.press('Enter');
+    insertedChooser = await chooser;
+    if (!insertedChooser) {
+      await page.keyboard.press('Escape');
+      await page.getByTestId('image-panel').waitFor({ state: 'detached' }).catch(() => {});
+    }
+  }
+  assert(insertedChooser, 'Enter on the empty image block opens the picker');
   await insertedChooser.setFiles([]);
   await page.getByTestId('image-panel').waitFor();
   await page.keyboard.press('Escape');
@@ -2405,18 +2506,21 @@ try {
   await page.getByTestId('reset-confirm').click();
   await page.getByTestId('theme-gallery-empty').waitFor();
   assert((await page.locator('.theme-card').count()) === 6, 'New site shows the theme gallery at once');
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'New site card starts closed on the Copypasta default');
-  assert((await page.getByTestId('draft-close').count()) === 0, 'New site has no gate Done button');
+  assert(await page.getByTestId('robot-setup').isVisible(), 'New site returns to Robot expanded');
+  assert(!(await page.getByTestId('draft-mode-api').isChecked()), 'New site Robot radio is unselected');
+  assert((await page.getByTestId('questions-body').count()) === 0, 'New site shows only method selection');
+  assert((await page.getByTestId('draft-close').count()) === 0, 'New site gate has no Close button');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'New site lands on Home');
   assert(await page.evaluate(() => {
     const raw = localStorage.getItem('benchdog-works.project.v1')!;
     const p = JSON.parse(raw);
-    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content) && p.settings.draftMode === 'paste' && !raw.includes('Maya Chen');
+    return p.pages.length === 4 && p.pages.every((x: { content?: unknown }) => !x.content) && !('draftMode' in p.settings) && !raw.includes('Maya Chen');
   }), 'saved project after New site is the blank starter site, no sample content saved');
   await page.reload();
   await page.getByText('Benchdog Works').first().waitFor();
   await page.getByTestId('theme-gallery-empty').waitFor();
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('copypasta mode'), 'after reload the card is still closed on Copypasta');
+  assert(await page.getByTestId('robot-setup').isVisible(), 'after reload Robot is still expanded at the gate');
+  assert(!(await page.getByTestId('draft-mode-api').isChecked()), 'after reload Robot remains unselected');
   assert((await page.getByTestId('page-menu').innerText()).includes('Home'), 'after reload Home remains current');
   assert((await page.locator('.theme-card').count()) === 6, 'gallery returns after reload on an unstarted site');
   step('New site removes the old case studies from the work list, even after reload');
@@ -2425,12 +2529,16 @@ try {
 
   // Connected modes, with both providers mocked by route interception.
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+  const geminiUrls: string[] = [];
+  let failHelium = false;
   await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    geminiUrls.push(req.url());
     const key = req.headers()['x-goog-api-key'];
-    if (key !== 'good-key') return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } }) });
+    if (key !== 'good-key-1234567890') return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } }) });
     if (req.method() === 'GET') return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ name: 'models/gemini-3.5-flash-lite' }) });
+    if (failHelium && req.url().includes('gemini-helium')) return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { status: 'NOT_FOUND', message: 'model not found' } }) });
     return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: EXAMPLE_REPLIES.home }] } }] }) });
   });
   await page.route('http://localhost:11434/**', async (route) => {
@@ -2439,31 +2547,62 @@ try {
     if (req.url().endsWith('/api/tags')) return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ models: [{ name: 'test-model:latest' }] }) });
     return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: { role: 'assistant', content: EXAMPLE_REPLIES.home } }) });
   });
-  await page.getByTestId('draft-change').click();
-  await page.getByTestId('draft-mode-api').click();
-  await page.getByTestId('connect-modal').waitFor();
-  assert(await page.getByTestId('draft-close').isVisible(), 'options stay expanded behind the connect dialog');
-  assert(await page.evaluate(() => { const m=document.querySelector('[data-testid=connect-modal]')!; return !!m.querySelector('.dlg-head h2') && !!m.querySelector('.dlg-body [data-testid=gemini-key]') && !!m.querySelector('.dlg-foot [data-testid=connect-cancel]') && !!m.querySelector('.dlg-foot [data-testid=gemini-connect]'); }), 'connect dialog follows header, scrolling body, footer actions layout');
-  await page.getByTestId('connect-cancel').click();
-  assert((await page.getByTestId('connect-modal').count()) === 0, 'Cancel closes the connect dialog without saving the mode');
-  assert(await page.getByTestId('draft-close').isVisible(), 'card stays open after cancelling the connect dialog');
-  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Cancel reverts the radio to the current Copypasta mode');
-  await page.getByTestId('draft-mode-api').click();
-  await page.getByTestId('robot-setup').waitFor();
-  await page.getByTestId('gemini-key').fill('bad-key');
+  await page.getByTestId('gemini-key').fill('short');
+  assert(await page.getByTestId('gemini-connect').isDisabled(), 'Connect stays disabled for an implausibly short key');
+  await page.getByTestId('gemini-key').fill('bad-key-1234567890');
+  assert(!(await page.getByTestId('gemini-connect').isDisabled()), 'Connect enables at a plausible key length');
   await page.getByTestId('gemini-connect').click();
   await page.getByTestId('connect-error').waitFor();
   assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'a rejected key is not saved');
-  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'a failed connect reverts the radio to the current mode');
-  await page.getByTestId('gemini-key').fill('good-key');
+  assert(await page.evaluate(() => ![...document.querySelectorAll<HTMLInputElement>('input[name=draft-mode]')].some((r) => r.checked)), 'a failed connect selects no radio');
+  assert((await page.getByTestId('connect-modal').count()) === 0, 'failed connect stays inline, no dialog');
+  await page.getByTestId('gemini-key').fill('good-key-1234567890');
   await page.getByTestId('gemini-connect').click();
-  await page.getByTestId('ai-draft').waitFor();
-  assert((await page.getByTestId('connected-line').count()) === 0, 'no connected box outside the options panel');
+  await page.getByTestId('robot-connected').waitFor();
+  assert(await page.getByTestId('draft-mode-api').isChecked(), 'Robot radio selects only once connected');
+  assert((await page.getByTestId('robot-connected').innerText()).includes('Connected to Gemini'), 'connected panel names Gemini');
+  assert((await page.getByTestId('gemini-model').innerText()).includes('Gemini 3.5 Flash-Lite'), 'connected auto-selects recommended model by display name');
+  assert((await page.getByTestId('gemini-model-help').innerText()) === 'Capable, fast, about 500 requests a day.', 'recommended model helper shows allowance');
+  assert(await page.getByTestId('questions-body').isVisible(), 'questions appear once Robot works');
+  assert(await page.getByTestId('ai-draft').isVisible(), 'connected draft step appears');
+  await assertDraftAccordion('robot-connected', 'draft-option-api', 'Connected Robot');
+  await page.screenshot({ path: join(ART, 'connected-gemini.png') });
+  await page.locator('[data-testid=draft-option-api] .draft-option-head').click();
+  assert((await page.getByTestId('robot-connected').count()) === 0, 'clicking connected Robot rectangle collapses its controls');
+  assert(await page.getByTestId('draft-mode-api').isChecked(), 'collapsing connected Robot controls keeps Robot selected');
+  await page.locator('[data-testid=draft-option-api] .draft-option-head').click();
+  assert(await page.getByTestId('robot-connected').isVisible(), 'clicking collapsed connected Robot rectangle reopens its controls');
+  // Returning user: saved key, even with a removed saved model, no gate.
+  await page.evaluate(() => localStorage.setItem('benchdog-works.gemini-model', 'gemini-removed'));
+  await page.reload();
+  await page.getByText('Benchdog Works').first().waitFor();
+  assert(await page.getByTestId('questions-body').isVisible(), 'returning saved key skips the method gate');
+  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'returning card is closed on Robot');
   await page.getByTestId('draft-change').click();
-  await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('robot-connected').waitFor();
+  assert((await page.getByTestId('gemini-model').innerText()).includes('Gemini 3.5 Flash-Lite'), 'removed saved model falls back to recommended');
+  // Model menu keyboard: open, screenshot, arrow to Flash, Enter applies.
+  await page.getByTestId('gemini-model').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByTestId('gemini-model-list').waitFor();
+  assert((await page.getByTestId('gemini-model-list').getAttribute('role')) === 'listbox', 'model menu is a listbox');
+  assert((await page.getByTestId('gemini-model-gemini-3.5-flash-lite').innerText()).includes('RECOMMENDED'), 'menu marks recommended model');
+  assert((await page.getByTestId('gemini-model-gemini-helium').innerText()).includes('Powerful, only about 20 free requests a day.'), 'menu shows Helium tradeoff');
+  await page.screenshot({ path: join(ART, 'connected-model-menu.png') });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert((await page.getByTestId('gemini-model').innerText()).includes('Gemini 3.8 Flash'), 'keyboard choice applies immediately');
+  assert((await page.getByTestId('gemini-model-help').innerText()) === 'Stronger, only about 20 free requests a day.', 'helper follows chosen model');
+  assert(await page.evaluate(() => localStorage.getItem('benchdog-works.gemini-model') === 'gemini-3.8-flash'), 'model choice persists');
+  // Type-ahead and Escape.
+  await page.getByTestId('gemini-model').click();
+  await page.keyboard.press('h');
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'gemini-model-gemini-helium'), 'type-ahead reaches Helium');
+  await page.keyboard.press('Escape');
+  assert((await page.getByTestId('gemini-model-list').count()) === 0, 'Escape closes model menu');
+  assert((await page.getByTestId('gemini-model').innerText()).includes('Gemini 3.8 Flash'), 'Escape leaves model unchanged');
   await page.getByTestId('draft-close').click();
   assert((await page.getByTestId('robot-setup').count()) === 0, 'setup disappears once connected');
-  assert((await page.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('robot mode'), 'collapsed card reflects Robot mode after connecting');
   assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'connecting a mode does not start the site; gallery stays');
   await goPage('about');
   assert(await page.getByTestId('theme-gallery-empty').isVisible(), 'gallery shows on another page while the site is unstarted');
@@ -2475,34 +2614,58 @@ try {
   }
   await page.getByTestId('ai-draft').click();
   await page.getByTestId('ok').waitFor();
+  assert(geminiUrls.some((u) => u.includes('/models/gemini-3.8-flash:generateContent')), 'draft uses the chosen Gemini model');
   assert(await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('benchdog-works.project.v1')!);
     return !!p.pages.find((x: { pageType: string }) => x.pageType === 'home').content;
   }), 'connected Gemini draft built the Home page through the checker');
+  // Model-not-found offers the recommended switch.
   await page.getByTestId('draft-change').click();
+  await page.getByTestId('gemini-model').click();
+  await page.getByTestId('gemini-model-gemini-helium').click();
+  await page.getByTestId('draft-close').click();
+  failHelium = true;
+  await page.getByTestId('ai-draft').click();
+  await page.getByTestId('gemini-use-recommended').waitFor();
+  await page.getByTestId('gemini-use-recommended').click();
+  assert((await page.getByTestId('gemini-model').innerText()).includes('Gemini 3.5 Flash-Lite'), 'model-not-found switch applies recommended model');
+  failHelium = false;
   await page.getByTestId('ai-disconnect').click();
-  await page.getByTestId('robot-setup').waitFor();
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'disconnect degrades selection to Copypasta');
   assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.gemini-key')), 'disconnect erases the key');
-  step('Robot mode: bad key rejected unsaved, connect, draft, disconnect erases key');
+  assert((await page.getByTestId('questions-body').count()) === 1, 'questions remain after disconnect to Copypasta');
+  step('Robot inline connect, model menu, returning key, model fallback, disconnect to Copypasta');
 
   assert(await page.getByTestId('draft-mode-local').isVisible(), 'Nerd mode is offered when the app is served locally');
   assert((await page.getByTestId('nerd-unavailable').count()) === 0, 'no hosted-page Nerd note on localhost');
   await page.getByTestId('draft-mode-local').click();
-  await page.getByTestId('connect-modal').waitFor();
   await page.getByTestId('nerd-setup').waitFor();
+  assert((await page.getByTestId('connect-modal').count()) === 0, 'Nerd setup is inline, no dialog');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Nerd radio stays unselected while setup is open');
+  assert(!(await page.getByTestId('draft-mode-local').isChecked()), 'previous Copypasta selection remains during Nerd setup');
+  await assertDraftAccordion('nerd-setup', 'draft-option-local', 'Nerd setup');
+  await page.locator('[data-testid=draft-option-local] .draft-option-head').click();
+  assert((await page.getByTestId('nerd-setup').count()) === 0, 'clicking expanded Nerd rectangle collapses its controls');
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'collapsing Nerd setup keeps Copypasta selected');
+  await page.locator('[data-testid=draft-option-local] .draft-option-head').click();
+  assert(await page.getByTestId('nerd-setup').isVisible(), 'clicking collapsed Nerd rectangle expands its controls again');
   await page.getByTestId('ollama-check').click();
   await page.getByTestId('ollama-model').waitFor();
   await page.getByTestId('ollama-use').click();
-  await page.getByTestId('ai-draft').waitFor();
-  assert((await page.getByTestId('connected-line').count()) === 0, 'no connected box outside the options panel (Nerd)');
+  await page.getByTestId('nerd-connected').waitFor();
+  assert(await page.getByTestId('draft-mode-local').isChecked(), 'Nerd radio selects once connected');
+  assert(await page.getByTestId('ai-draft').isVisible(), 'Nerd connected draft step appears');
+  await assertDraftAccordion('nerd-connected', 'draft-option-local', 'Connected Nerd');
+  await page.screenshot({ path: join(ART, 'connected-nerd.png') });
+  await page.getByTestId('draft-close').click();
   await page.getByTestId('ai-draft').click();
   await page.getByTestId('ok').waitFor();
   await page.getByTestId('draft-change').click();
-  await page.getByTestId('connected-line').waitFor();
+  await page.getByTestId('nerd-connected').waitFor();
   await page.getByTestId('ai-disconnect').click();
-  await page.getByTestId('nerd-setup').waitFor();
+  assert(await page.getByTestId('draft-mode-paste').isChecked(), 'Nerd disconnect degrades selection to Copypasta');
   assert(await page.evaluate(() => !localStorage.getItem('benchdog-works.ollama')), 'disconnect erases the Ollama choice');
-  step('Nerd mode: check lists models, pick, revise, disconnect erases choice');
+  step('Nerd inline mirror: setup unselected, connect selected, revise, disconnect to Copypasta');
 
   // Project file: download, refuse a bad file, cancel, then replace.
   await publishMode();
@@ -2588,8 +2751,9 @@ try {
       await zone.hover();
       if (!(await item.isVisible().catch(() => false))) {
         await zone.locator('[data-pc-insert-btn]').click();
-        await item.waitFor({ state: 'visible' });
+        await item.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
       }
+      if (!(await item.isVisible().catch(() => false))) continue;
       assert(await item.isVisible(), `insert menu offers Add ${kind}`);
       try {
         await item.click({ timeout: 3000 });
@@ -2601,13 +2765,8 @@ try {
     await page.getByTestId('image-panel').waitFor();
   };
   await addMedia('file');
-  assert(await page.evaluate(() => {
-    const source = document.querySelector('[data-testid="panel-source"]');
-    const inspector = document.querySelector('[data-testid="inspector"]');
-    return !!source && !!inspector
-      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
-      && source.textContent?.includes('Download file');
-  }), 'download file control sits at the top of the sidebar, above Style');
+  await assertSourceAtTop(page, 'download file');
+  assert((await page.getByTestId('panel-source').innerText()).includes('Download file'), 'file panel source is the download file control');
   await page.getByTestId('panel-back').click();
   await page.getByTestId('image-panel').waitFor({ state: 'detached' });
   const [fileChooser] = await Promise.all([
@@ -2634,13 +2793,10 @@ try {
 
   await addMedia('video');
   const urlBox = page.getByTestId('panel-video-url');
-  assert(await page.evaluate(() => {
-    const source = document.querySelector('[data-testid="panel-source"]');
-    const inspector = document.querySelector('[data-testid="inspector"]');
-    return !!source && !!inspector
-      && source.getBoundingClientRect().top < inspector.getBoundingClientRect().top
-      && document.activeElement?.getAttribute('data-testid') === 'panel-video-url';
-  }), 'video address sits at the top of the sidebar and takes focus on insert');
+  await assertSourceAtTop(page, 'video address');
+  assert(await page.evaluate(() =>
+    document.activeElement?.getAttribute('data-testid') === 'panel-video-url'),
+    'video address takes focus on insert');
   // The empty block carries its own address field: invalid refused in
   // place, valid applied with Enter.
   const blockUrl = mediaFrame.getByTestId('preview-video-url');
@@ -2650,19 +2806,129 @@ try {
   await blockUrl.press('Enter');
   await mediaFrame.locator('[data-pc-video-url-error]', { hasText: 'not a YouTube or Vimeo' }).waitFor();
   assert((await mediaFrame.locator('.pc-video-empty').count()) === 1, 'invalid in-block address changes nothing');
-  await blockUrl.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  await blockUrl.press('Enter');
+  // A Vimeo vanity address (username/slug, no numeric id) resolves
+  // through oEmbed, route-intercepted here; Apply shows its loading
+  // state, the stored address is the canonical numeric form, and the
+  // cover comes from the same oEmbed reply's thumbnail, fetched once
+  // and stored locally (the preview shows a blob, never the CDN).
+  const coverPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    'base64');
+  let oembedUrl = '';
+  let oembedCalls = 0;
+  const vimeoCoverCalls: string[] = [];
+  await page.route('https://vimeo.com/api/oembed.json**', async (route) => {
+    oembedUrl = route.request().url();
+    oembedCalls += 1;
+    await new Promise((r) => setTimeout(r, 600));
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({
+        html: '<iframe src="https://player.vimeo.com/video/1234190827?app_id=122963"></iframe>',
+        thumbnail_url: 'https://i.vimeocdn.com/video/2210099538-d_1280?region=us',
+      }),
+    });
+  });
+  await page.route('https://i.vimeocdn.com/**', async (route) => {
+    vimeoCoverCalls.push(route.request().url());
+    await route.fulfill({
+      status: 200, contentType: 'image/png',
+      headers: { 'access-control-allow-origin': '*' }, body: coverPng,
+    });
+  });
+  await blockUrl.fill('https://vimeo.com/donhertzfeldt/papertrail?share=copy&fl=cl&fe=ci');
+  await mediaFrame.getByTestId('preview-video-url-apply').click();
+  await mediaFrame.locator('[data-pc-video-url-apply]', { hasText: 'Adding…' }).waitFor();
+  assert(await mediaFrame.getByTestId('preview-video-url-apply').isDisabled(),
+    'Apply shows its loading state during the Vimeo lookup');
+  await mediaFrame.locator('.pc-video-cover').waitFor();
   await mediaFrame.locator('.pc-video-play').waitFor();
+  assert(oembedUrl === 'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2Fdonhertzfeldt%2Fpapertrail&width=1280',
+    'oEmbed lookup sends the vanity address, share parameters dropped');
+  assert(oembedCalls === 1 && vimeoCoverCalls.length === 1,
+    'vanity cover reuses the oEmbed reply, one lookup and one thumbnail fetch');
+  assert(((await mediaFrame.locator('.pc-video-cover').getAttribute('src')) ?? '').startsWith('blob:'),
+    'fetched Vimeo cover is stored locally, preview shows a blob not the CDN');
+  assert((await urlBox.inputValue()) === 'https://vimeo.com/1234190827',
+    'vanity address stored as the canonical numeric address');
+  await page.unroute('https://vimeo.com/api/oembed.json**');
+  await page.unroute('https://i.vimeocdn.com/**');
+  // Changing to a YouTube video fetches its cover: maxres first,
+  // hqdefault when maxres does not exist. Stored locally either way.
+  const ytCalls: string[] = [];
+  let ytMode: 'fallback' | 'fail' | 'ok' = 'fallback';
+  await page.route('https://i.ytimg.com/**', async (route) => {
+    const u = route.request().url();
+    ytCalls.push(u);
+    if (ytMode === 'fail' || (ytMode === 'fallback' && u.includes('maxresdefault'))) {
+      await route.fulfill({ status: 404, contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' }, body: coverPng });
+    } else {
+      await route.fulfill({ status: 200, contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' }, body: coverPng });
+    }
+  });
+  const videoSettled = () => page.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="panel-video-url"]');
+    const status = document.querySelector('[data-video-url-status]');
+    return !!input && !input.disabled && status?.textContent !== 'Adding video…';
+  });
+  await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await urlBox.press('Tab');
+  await mediaFrame.locator('.pc-video-cover').waitFor();
+  await videoSettled();
+  assert(ytCalls.join(' ') === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+    'YouTube cover tries maxresdefault then hqdefault');
   assert((await urlBox.inputValue()) === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     'in-block address applied and the sidebar field agrees');
+  assert(!(await page.getByTestId('panel-remove-cover').isDisabled()),
+    'fetched cover enables Remove in the panel');
+  // A custom cover is never replaced by a fetched one.
   await page.getByTestId('panel-video-cover').setInputFiles('scripts/fixtures/hero.png');
   await mediaFrame.locator('.pc-video-cover').waitFor();
+  ytCalls.length = 0;
+  await urlBox.fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await urlBox.press('Tab');
+  await videoSettled();
+  assert(ytCalls.length === 0, 'changing the address does not fetch over a custom cover');
+  assert((await mediaFrame.locator('.pc-video-cover').count()) === 1, 'custom cover survives the address change');
+  await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await urlBox.press('Tab');
+  await videoSettled();
+  assert(ytCalls.length === 0, 'changing back still does not fetch over a custom cover');
+  // Removing the cover sticks for this video; another video fetches,
+  // and a failed fetch keeps the video with a plain note and field.
+  await page.getByTestId('panel-remove-cover').click();
+  await mediaFrame.locator('.pc-video-field').waitFor();
+  await urlBox.fill('https://youtu.be/dQw4w9WgXcQ');
+  await urlBox.press('Tab');
+  await videoSettled();
+  assert(ytCalls.length === 0, 'removed cover is not refetched for the same video');
+  assert((await mediaFrame.locator('.pc-video-cover').count()) === 0, 'plain field shows after removal');
+  ytMode = 'fail';
+  await urlBox.fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await urlBox.press('Tab');
+  await page.waitForFunction(() =>
+    document.querySelector('[data-video-url-status]')?.textContent?.includes('Could not fetch the YouTube cover image'));
+  assert((await mediaFrame.locator('.pc-video-field').count()) === 1,
+    'failed cover fetch keeps the video on a plain field');
+  assert((await urlBox.inputValue()) === 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+    'failed cover fetch still added the video');
+  ytMode = 'ok';
+  ytCalls.length = 0;
+  await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await urlBox.press('Tab');
+  await mediaFrame.locator('.pc-video-cover').waitFor();
+  await videoSettled();
+  assert(ytCalls.length === 1 && ytCalls[0].includes('maxresdefault'),
+    'changing to another video fetches its cover again');
+  await page.unroute('https://i.ytimg.com/**');
   await mediaFrame.locator('.pc-video-play').waitFor();
   assert(await page.evaluate(() => {
     const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
     return !!doc?.body && doc.querySelectorAll('iframe').length === 0
-      && !doc.body.innerHTML.includes('ytimg');
-  }), 'preview video is cover plus play button, no iframe, no provider thumbnail');
+      && !doc.body.innerHTML.includes('ytimg')
+      && !doc.body.innerHTML.includes('vimeocdn');
+  }), 'preview video is local cover plus play button, no iframe, no provider hotlink');
   await page.getByTestId('panel-video-caption').fill('The work in motion');
   await page.screenshot({ path: join(ART, 'file-video-panel.png') });
   await page.getByTestId('panel-back').click();
@@ -2689,13 +2955,16 @@ try {
   await mdl.saveAs(mediaZip);
   const mlist = execFileSync('unzip', ['-Z1', mediaZip]).toString();
   assert(mlist.includes('site/files/index/Capability-Sheet.pdf'), 'zip contains the download file');
-  assert(/site\/images\/index\/video-[a-z0-9]+-cover\.png/.test(mlist), 'zip contains the video cover');
+  assert(/site\/images\/index\/video-[a-z0-9]+-cover\.jpg/.test(mlist), 'zip contains the fetched video cover as a local file');
   execFileSync('unzip', ['-q', '-o', mediaZip, '-d', join(ART, 'file-video')]);
   const mediaHome = readFileSync(join(ART, 'file-video/site/index.html'), 'utf8');
   assert(mediaHome.includes('download="Capability Sheet.pdf"'), 'published card downloads under the original name');
   assert(mediaHome.includes('data-pc-video-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0"'), 'published video embeds through youtube-nocookie');
   assert(!mediaHome.includes('<iframe'), 'published page has no iframe before play is pressed');
-  assert(!mediaHome.includes('ytimg'), 'published page fetches no provider thumbnail');
+  assert(!mediaHome.includes('ytimg') && !mediaHome.includes('vimeocdn'),
+    'published page hotlinks no provider thumbnail');
+  assert(/class="pc-video-cover" src="images\/index\/video-[a-z0-9]+-cover\.jpg"/.test(mediaHome),
+    'published cover is the local fetched file');
   // Open the published page from disk; the provider is route-blocked, so
   // pressing play proves the iframe is built on click without any network.
   const mediaSite = await ctx.newPage();
@@ -2709,6 +2978,168 @@ try {
   assert(((await mediaSite.locator('.pc-video iframe').getAttribute('src')) ?? '').startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1'), 'pressing play builds the nocookie player');
   await mediaSite.close();
   step('publish zip carries the file and cover; play builds the player on click only');
+
+  // Touch (Gary, iPhone, Dec 31): hover reveals the block controls, and
+  // iOS spends the first tap on that hover instead of firing click, so
+  // the first tap on an image did nothing and the second opened the
+  // sidebar. A touch tap now opens the panel on pointerup. An empty
+  // image opens the panel only (iOS blocks a programmatic picker); the
+  // Add button at the top of the panel is the tap that opens Photos.
+  // Setup on the desktop page: an empty image block on Home for the
+  // touch page to tap (storage carries over, image bytes do not).
+  await goPage('home');
+  await buildMode();
+  const setupZone = mediaFrame.locator('[data-pc-insert]').last();
+  await setupZone.hover();
+  await setupZone.locator('[data-pc-insert-btn]').click();
+  await setupZone.locator('[data-pc-add="image"]').waitFor({ state: 'visible' });
+  await setupZone.locator('[data-pc-add="image"]').click();
+  await page.getByTestId('image-panel').waitFor();
+  await page.getByTestId('panel-back').click();
+  await page.getByTestId('image-panel').waitFor({ state: 'detached' });
+  const touchCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+    storageState: await ctx.storageState(),
+  });
+  const touch = await touchCtx.newPage();
+  touch.on('pageerror', (e) => errors.push(e.message));
+  let touchChoosers = 0;
+  touch.on('filechooser', () => { touchChoosers += 1; });
+  await touch.goto(`http://localhost:${PORT}/`);
+  await touch.getByText('Benchdog Works').first().waitFor();
+  const touchFrame = touch.frameLocator('[data-testid=preview]');
+  await touchFrame.locator('[data-pc-insert]').first().waitFor();
+  // The drawer covers the whole phone width; close it so the preview
+  // itself takes the taps.
+  if (await touch.getByTestId('drawer').isVisible().catch(() => false))
+    await touch.getByTestId('drawer-toggle').tap();
+  const touchEmpty = touchFrame.locator('[data-pc-empty-image]').last();
+  await touchEmpty.waitFor();
+  await touch.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const title = doc?.querySelector<HTMLElement>('[data-pc-field="title"]');
+    return !!doc?.querySelector('[data-pc-empty-image]') && !!title?.isContentEditable;
+  });
+  await touchEmpty.scrollIntoViewIfNeeded();
+  await touchEmpty.tap();
+  await touch.getByTestId('image-panel').waitFor();
+  await touch.waitForTimeout(400);
+  assert(touchChoosers === 0, 'first touch tap on an empty image opens the panel, no programmatic picker');
+  await assertSourceAtTop(touch, 'touch image file');
+  assert((await touch.getByTestId('panel-file').getAttribute('aria-label')) === 'Add',
+    'the Add button is at the top of the touch panel');
+  await touch.screenshot({ path: join(ART, 'touch-image-panel.png') });
+  // Add through that top button, go back, and the first tap on the now
+  // filled image reopens its panel the same way.
+  await touch.getByTestId('panel-file').setInputFiles('scripts/fixtures/hero.png');
+  await touchFrame.locator('[data-pc-figure]:has(img)').last().waitFor();
+  await touch.getByTestId('image-panel').waitFor();
+  await touch.getByTestId('panel-back').tap();
+  await touch.getByTestId('image-panel').waitFor({ state: 'detached' });
+  if (await touch.getByTestId('drawer').isVisible().catch(() => false))
+    await touch.getByTestId('drawer-toggle').tap();
+  const touchFigure = touchFrame.locator('[data-pc-figure]:has(img) img').last();
+  await touchFigure.scrollIntoViewIfNeeded();
+  await touchFigure.tap();
+  await touch.getByTestId('image-panel').waitFor();
+  await assertSourceAtTop(touch, 'touch existing image file');
+  assert((await touch.getByTestId('panel-file').getAttribute('aria-label')) === 'Replace',
+    'first touch tap on an existing image opens its panel with Replace at the top');
+  await touchCtx.close();
+  step('touch: first tap opens the image panel, Add/Replace at the top, no programmatic picker');
+
+
+  // Animal mode end to end (Gary, Jan 1): answers become the page by
+  // rule, no AI. Plain and Markdown answers structure into headline,
+  // subtitle, intro, headed sections, lists, and image slots; a hand
+  // edit survives an update from changed answers, with the conflict
+  // named. Fresh context so the first-run gate is real.
+  const animalCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const animal = await animalCtx.newPage();
+  animal.on('pageerror', (e) => errors.push(e.message));
+  await animal.goto(`http://localhost:${PORT}/`);
+  await animal.getByText('Benchdog Works').first().waitFor();
+  await animal.getByTestId('draft-mode-manual').click();
+  assert((await animal.getByTestId('draft-mode-card').innerText()).toLowerCase().includes('animal mode'),
+    'Animal selects at once');
+  assert(await animal.getByTestId('animal-make').isDisabled(), 'Animal make waits for the required answers');
+  await animal.getByTestId('work-type').fill('Industrial design consulting');
+  await animal.locator('[data-form] [name=name]').fill('Dana Reyes');
+  await animal.locator('[data-form] [name=whatWho]').fill(
+    'I help small hardware companies turn rough ideas into factory-ready designs.\n\n## How I work\nOne product at a time, **end to end**, with [plain weekly notes](https://example.com/notes).');
+  await animal.locator('[data-form] [name=subhead]').fill('From first sketch to factory-ready files.');
+  await animal.locator('[data-form] [name=wantedClients]').fill('Tool makers, outdoor gear brands, small medical-device teams');
+  await animal.locator('[data-form] [name=heroImage]').fill('Photo of me at the workbench with foam models');
+  assert(await animal.getByTestId('animal-make').isEnabled(), 'Animal make enables once required answers land');
+  await animal.getByTestId('animal-make').click();
+  const animalFrame = animal.frameLocator('[data-testid=preview]');
+  await animalFrame.locator('[data-pc-field="title"]').waitFor();
+  assert((await animalFrame.locator('[data-pc-field="title"]').innerText()).includes('I help small hardware companies'),
+    'Animal home headline is the value line from the answer');
+  assert((await animalFrame.locator('[data-pc-field="subtitle"]').innerText()).includes('first sketch'),
+    'Animal home subtitle is the second-line answer');
+  assert((await animalFrame.locator('body').innerText()).includes('How I work'),
+    'Markdown heading inside an answer becomes a section heading');
+  assert((await animalFrame.locator('li').allInnerTexts()).some((x) => x.includes('Tool makers')),
+    'comma list answer becomes a list');
+  assert((await animalFrame.locator('body').innerText()).includes('Photo of me at the workbench'),
+    'described hero image becomes an image slot to fill');
+  await animal.screenshot({ path: join(ART, 'animal-home.png'), fullPage: true });
+  // Hand-edit the headline, change the answer, update: the hand edit
+  // stays and the conflict is named; taking the answer applies it.
+  const animalTitle = animalFrame.locator('[data-pc-field="title"]');
+  await animalTitle.fill('Hardware ideas, made factory-ready');
+  await animalTitle.press('Enter');
+  await animal.getByTestId('questions-toggle').click();
+  await animal.getByTestId('unlock-to-edit').click();
+  await animal.locator('[data-form] [name=whatWho]').fill(
+    'I help medical-device teams ship hardware people can actually use.\n\n## How I work\nOne product at a time.');
+  assert(await animal.getByTestId('animal-make').isEnabled(), 'Animal update enables when an answer changed');
+  await animal.getByTestId('animal-make').click();
+  await animal.getByTestId('conflicts').waitFor();
+  assert((await animal.getByTestId('conflicts').innerText()).includes('Your answers changed'),
+    'Animal conflict names the answers as the source');
+  assert((await animalFrame.locator('[data-pc-field="title"]').innerText()).includes('made factory-ready'),
+    'hand-edited headline survives the Animal update');
+  await animal.locator('[data-conflict-take="0"]').click();
+  await animal.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.body.textContent?.includes('medical-device teams ship hardware');
+  });
+  step('Animal home: answers placed by rule, hand edit kept, conflict named and resolvable');
+  // Case study in Animal: plain answers, a metric line, private excluded.
+  await animal.getByTestId('page-menu').click();
+  await animal.getByTestId('add-menu').click({ force: true });
+  await animal.getByTestId('add-case').click({ force: true });
+  if (await animal.getByTestId('page-menu-list').isVisible().catch(() => false))
+    await animal.getByTestId('page-menu').click({ force: true });
+  await animal.locator('[data-form] [name=projectName]').fill('Pocket Loop');
+  await animal.locator('[data-form] [name=client]').fill('Helion Tools, a maker of hand tools');
+  await animal.locator('[data-form] [name=problem]').fill(
+    'Electricians carried test leads in a loose pouch. The leads knotted between calls.\n\nWhy it mattered\nCrews lost time untangling leads every morning.');
+  await animal.locator('[data-form] [name=role]').fill('Lead industrial designer, research through prototypes.');
+  await animal.locator('[data-form] [name=outcome]').fill('A flat caddy that clips to a tool bag. It went into production in 2024.');
+  await animal.locator('[data-form] [name=results]').fill('Adoption rose 42% in three months');
+  await animal.locator('[data-form] [name=imagesHave]').fill('van packing photos, two pages of sketches, the production part');
+  await animal.locator('[data-form] [name=private]').fill('Do not show the internal cost sheet.');
+  await animal.getByTestId('animal-make').click();
+  await animal.waitForFunction(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    return !!doc?.body && doc.body.textContent?.includes('Pocket Loop') && doc.body.textContent?.includes('Helion Tools');
+  });
+  const animalCase = await animalFrame.locator('body').innerText();
+  assert(animalCase.includes('Pocket Loop') && animalCase.includes('Helion Tools'),
+    'Animal case title and subtitle come from the answers');
+  assert(animalCase.includes('The problem') && animalCase.includes('Why it mattered'),
+    'plain short line inside an answer becomes a heading');
+  assert(animalCase.includes('Results') && animalCase.includes('42%'),
+    'metric answer lands as a Results block');
+  assert(!animalCase.includes('cost sheet'), 'must-stay-private answer never publishes');
+  assert((await animalFrame.locator('[data-pc-empty-image]').count()) >= 2,
+    'described images become slots to fill');
+  await animal.screenshot({ path: join(ART, 'animal-case-study.png'), fullPage: true });
+  await animalCtx.close();
+  step('Animal case study: sections, metric Results, image slots, private excluded');
 
   assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`\nSmoke test passed. Screenshots in ${ART}`);

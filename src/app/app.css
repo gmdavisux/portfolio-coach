@@ -98,22 +98,28 @@ input[aria-invalid],textarea[aria-invalid]{border-color:var(--bad)}
 @media (prefers-reduced-motion:reduce){.acc-toggle .chev{transition:none}}
 .acc-body{margin-top:.6rem}
 .acc-body[hidden]{display:none}
-/* Draft mode card: collapsed header by default, expanded radios under Change */
+/* Draft method card: Robot expanded on first run; collapsed once a method works */
 .draft-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}
 .draft-fieldset{border:0;margin:0;padding:0;min-width:0}
 .draft-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
 .draft-top button{flex:none;border-color:transparent}
 .draft-top button.ghost:hover:not(:disabled),.draft-top button.ghost:active:not(:disabled){border-color:transparent}
-.draft-question{font-size:.85rem;font-weight:700;letter-spacing:.02em;color:var(--ink-2)}
+.draft-top-open{align-items:flex-start}
+.draft-explainer{margin:0;color:var(--ink-2);font-size:.9rem;line-height:1.45}
+.draft-explainer h2{margin:0 0 .25rem;color:var(--ink);font-size:1rem;line-height:1.3}
+.draft-explainer p{margin:0}
 .draft-body{margin-top:.5rem}
-.draft-option{display:flex;gap:.6rem;align-items:flex-start;padding:.65rem .75rem;border:1px solid var(--line);border-radius:8px;margin:0 0 .5rem;cursor:pointer}
-.draft-option:hover{border-color:var(--line-strong);background:var(--surface-2)}
-.draft-option:has(input:checked){border-color:var(--primary);background:var(--tint)}
+.draft-option{border:1px solid var(--line);border-radius:8px;margin:0 0 .5rem;background:var(--surface)}
+.draft-option-head{display:flex;gap:.6rem;align-items:flex-start;padding:.65rem .75rem;border-radius:7px;cursor:pointer}
+.draft-option:hover{border-color:var(--line-strong)}
+.draft-option-head:hover{background:var(--surface-2)}
+.draft-option.checked{border-color:var(--primary);background:var(--tint)}
 .draft-option input[type=radio]{appearance:none;-webkit-appearance:none;width:18px;height:18px;aspect-ratio:1;padding:0;margin:.15rem 0 0;flex:0 0 18px;border:2px solid var(--line-strong);border-radius:50%;background:var(--surface);cursor:pointer}
 .draft-option input[type=radio]:checked{border-color:var(--primary);background:radial-gradient(circle,var(--primary) 0 5px,var(--surface) 6px)}
 .draft-edit-note{margin:0 0 .65rem;color:var(--muted);font-size:.9rem}
-.draft-option-text{display:flex;flex-direction:column;gap:.15rem}
-.draft-option-label{font-weight:600}
+.draft-option-text{display:flex;flex-direction:column;gap:.15rem;min-width:0}
+.draft-option-label{display:flex;align-items:center;flex-wrap:wrap;column-gap:.4rem;row-gap:.3rem;font-weight:600}
+.draft-badges{display:inline-flex;align-items:center;gap:.35rem;flex:none}
 .draft-help{color:var(--muted);font-size:.9rem}
 .mode-badge{font-size:.72rem;font-weight:700;letter-spacing:.04em;color:var(--primary-d);background:var(--tint-2);border-radius:6px;padding:.1rem .4rem;vertical-align:middle;white-space:nowrap}
 .draft-card [data-testid=draft-continue]{margin-top:.6rem;width:100%}
@@ -418,10 +424,14 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .step h2{font-size:1.0625rem}
 .num{width:23px;height:23px;font-size:.8125rem}
 .draft-card{border:1.5px solid var(--primary);border-radius:12px;box-shadow:0 1px 3px rgba(20,30,45,.06);padding:16px 18px}
-.draft-option{border-radius:9px;padding:9px 10px;border-color:var(--line-2)}
-.draft-option{background:var(--surface)}
-.draft-option:hover{border-color:var(--line-strong);background:var(--tint)}
-.draft-option:has(input:checked){border-color:var(--primary);background:var(--surface);box-shadow:inset 0 0 0 1px var(--primary)}
+.draft-option{border-radius:9px;border-color:var(--line-2);background:var(--surface)}
+.draft-option-head{padding:9px 10px;border-radius:8px}
+.draft-option:hover{border-color:var(--line-strong)}
+.draft-option-head:hover{background:var(--tint)}
+.draft-option.expanded{border-color:var(--line-strong)}
+.draft-option.expanded>.draft-option-head{border-radius:8px 8px 0 0}
+.draft-option.checked{border-color:var(--primary);background:var(--surface);box-shadow:inset 0 0 0 1px var(--primary)}
+.draft-option:has(> .draft-option-head input:focus-visible){outline:2px solid var(--focus-ring);outline-offset:1px}
 .mode-badge{background:var(--surface);border:1px solid #86efac;color:var(--primary-d);border-radius:999px;padding:1px 7px;font-size:.656rem;text-transform:uppercase}
 .draft-top button.ghost{background:transparent;border-color:transparent;color:var(--primary-d);font-weight:700}
 .draft-top button.ghost:hover:not(:disabled){background:var(--tint);border-color:transparent;color:var(--primary-d)}
@@ -468,15 +478,37 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .tools li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink-2)}
 .tool-ico{flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--primary-d);font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
 
-/* Connected modes (Robot/Nerd): Change/Save fixed width, connected line */
+/* Connected modes (Robot/Nerd): small controls inside the expanded
+   option rectangle, below a full-width divider. */
 .draft-toggle-btn{width:4.75rem;text-align:center}
 .draft-mode-note{margin:.6rem 0 0;color:var(--muted);font-size:.9rem;text-align:right}
-.connected-line{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.35rem 0 .35rem 2rem;padding:.5rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600;color:var(--ink-2)}
-.connected-line button{flex:none}
-
-/* Connect dialog over the still-expanded mode options */
-.connect-modal{width:min(26rem,100%);max-height:calc(100dvh - 2rem);overflow:auto}
-.connect-modal .step{border:0;box-shadow:none;padding:0;margin:0}
+.draft-connect{border-top:1px solid var(--line-strong);margin:0;padding:8px 10px 10px;font-size:.8125rem}
+.draft-connect-label{display:block;font-size:.8125rem;margin:0 0 .3rem;color:var(--ink)}
+.draft-connect-row{display:flex;align-items:stretch;gap:.45rem}
+.draft-connect-row>input,.draft-connect-row>select{flex:1 1 auto;min-width:0}
+.draft-connect-row>button{flex:none}
+.draft-connect input,.draft-connect select{height:32px;min-height:32px;padding:4px 9px;border-radius:6px;font-size:.8125rem}
+.draft-connect-help{margin:.35rem 0 0;color:var(--muted);font-size:.8125rem;line-height:1.35}
+.draft-connect .errors,.draft-connect .notice{margin-top:.5rem;padding:7px 9px;border-radius:7px;font-size:.8125rem}
+.draft-connect .q{margin:.5rem 0 0}
+.draft-connect .qtext{margin-bottom:.25rem;font-size:.8125rem}
+.draft-connect .row{margin-top:.45rem}
+.ctl-scroll .draft-connect button{min-height:32px;padding:4px 10px;border-radius:6px;font-size:.8125rem}
+.ctl-scroll .connect-btn{background:var(--surface);border:1px solid var(--primary);color:var(--primary-d);font-weight:500}
+.ctl-scroll .connect-btn:hover:not(:disabled){background:var(--tint);border-color:var(--primary-d);color:var(--primary-dd)}
+.ctl-scroll .connect-btn:disabled{background:var(--surface);border-color:#9fd3ae;color:#7dbb8d;cursor:not-allowed}
+.ctl-scroll .danger-outline{background:var(--surface);border:1px solid var(--bad);color:var(--bad);font-weight:500}
+.ctl-scroll .danger-outline:hover:not(:disabled){background:#fff5f5;border-color:var(--bad-d);color:var(--bad-d)}
+.gemini-model{position:relative;flex:1 1 auto;min-width:0}
+.ctl-scroll .gemini-model-btn{width:100%;height:32px;min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:.75rem;background:var(--surface);border:1px solid var(--input-border);border-radius:6px;color:var(--ink);padding:4px 9px;font-size:.8125rem;font-weight:400;text-align:left}
+.ctl-scroll .gemini-model-btn:hover:not(:disabled){background:var(--surface);border-color:var(--line-strong)}
+.gemini-model-btn .chev{display:inline-flex;color:var(--ink-2)}
+.gemini-model-list{position:absolute;z-index:30;left:0;width:max(100%,340px);max-width:calc(100vw - 2rem);top:calc(100% + 6px);background:var(--surface);border:1px solid var(--line-strong);border-radius:9px;box-shadow:0 12px 30px rgba(20,30,45,.18);padding:10px 12px}
+.ctl-scroll .gemini-model-option{display:block;width:100%;min-height:0;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:var(--ink);text-align:left;font-weight:400}
+.ctl-scroll .gemini-model-option:hover:not(:disabled),.ctl-scroll .gemini-model-option:focus-visible,.ctl-scroll .gemini-model-option.active{background:var(--tint);color:var(--ink)}
+.gemini-model-name{display:block;font-size:.906rem;font-weight:700;line-height:1.25}
+.gemini-model-detail{display:block;margin-top:.1rem;color:var(--muted);font-size:.8125rem;line-height:1.3}
+@media (max-width:520px){.draft-connect-row{flex-wrap:wrap}.draft-connect-row>input,.draft-connect-row>select,.gemini-model{flex-basis:100%}.draft-connect-row>button{margin-left:auto}}
 
 /* Dialog layout standard (Gary, Dec 22): header with title and close,
    hairline below; scrolling middle; footer hairline above, actions right.
@@ -488,7 +520,6 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
 .dlg-body{flex:1;min-height:0;overflow:auto;padding:16px 18px}
 .dlg-body>:first-child{margin-top:0}
 .dlg-foot{flex:none;display:flex;justify-content:flex-end;gap:.5rem;padding:14px 18px;border-top:1px solid var(--line-2)}
-.connect-modal{overflow:hidden}
 .pcp{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .pcp .dlg-head{padding:12px 16px}
 .pcp .dlg-body{padding:4px 16px 16px}
@@ -497,7 +528,7 @@ code{background:var(--track);border-radius:5px;padding:1px 5px}
    drawer use the small size; footer actions keep normal size. Segmented
    controls, button groups, and the pages list keep their own metrics. */
 .dlg-body button:not(.seg button):not(.btn-group button):not(.font-option):not(.contrast-chip),
-.ctl-scroll button:not(.seg button):not(.btn-group button):not(.font-option):not(.contrast-chip),
+.ctl-scroll button:not(.seg button):not(.btn-group button):not(.font-option):not(.contrast-chip):not(.draft-connect button),
 .style-drawer button:not(.style-foot button):not(.btn-group button):not(.font-option):not(.style-backdrop):not(.contrast-chip){
   padding:5px 11px;min-height:36px;border-radius:7px;font-size:.8125rem;font-weight:600}
 .dlg-body button.ghost,.ctl-scroll button.ghost,.style-drawer button.ghost{font-weight:600}

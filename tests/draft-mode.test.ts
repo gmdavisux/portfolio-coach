@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftModeOf, effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted } from '../src/core/draft-mode.ts';
+import { draftModeOf, effectiveDraftMode, isDraftMode, isServedLocally, nerdUnavailable, pageNotStarted, selectedDraftMode } from '../src/core/draft-mode.ts';
 import { migrateProject } from '../src/core/migrate.ts';
 import type { SiteProject } from '../src/core/types.ts';
 
@@ -11,30 +11,32 @@ const project = (over: Partial<SiteProject> = {}): SiteProject => ({
 });
 
 describe('draftModeOf', () => {
-  it('defaults a fresh site to Copypasta, so the card starts closed', () => {
-    expect(draftModeOf(project())).toBe('paste');
+  it('offers Robot first on a fresh site, without selecting it', () => {
+    expect(selectedDraftMode(project())).toBeUndefined();
+    expect(draftModeOf(project())).toBe('api');
   });
 
-  it('defaults blank answers to Copypasta too', () => {
+  it('offers Robot first with blank answers too', () => {
     const p = project();
     p.pages[0].answers = { name: '  ', steering: '' };
-    expect(draftModeOf(p)).toBe('paste');
+    expect(selectedDraftMode(p)).toBeUndefined();
+    expect(draftModeOf(p)).toBe('api');
   });
 
-  it('defaults an existing site with answers to paste', () => {
+  it('migration gives an existing site with answers Copypasta', () => {
     const p = project();
     p.pages[0].answers = { name: 'Dana Reyes' };
-    expect(draftModeOf(p)).toBe('paste');
+    expect(migrateProject(p).settings.draftMode).toBe('paste');
   });
 
-  it('defaults an existing site with page copy to paste', () => {
+  it('migration gives an existing site with page copy Copypasta', () => {
     const p = project();
     p.pages[0].content = {
       schemaVersion: 1, pageType: 'home', slug: 'index', title: 'Hi',
       metaDescription: '', navLabel: 'Home', includeInNav: true,
       sections: [], images: [], openQuestions: [], assumptions: [], facts: [],
     };
-    expect(draftModeOf(p)).toBe('paste');
+    expect(migrateProject(p).settings.draftMode).toBe('paste');
   });
 
   it('keeps a saved choice even with no work yet', () => {
@@ -52,18 +54,24 @@ describe('draftModeOf', () => {
 });
 
 describe('draft mode migration', () => {
-  it('keeps a known mode and defaults an unknown one to Copypasta', () => {
+  it('keeps a known mode; unknown stays unselected when unstarted', () => {
     const known = project();
     known.settings.draftMode = 'manual';
     expect(migrateProject(known).settings.draftMode).toBe('manual');
 
     const unknown = project();
     (unknown.settings as { draftMode?: string }).draftMode = 'smart';
-    expect(migrateProject(unknown).settings.draftMode).toBe('paste');
+    expect(migrateProject(unknown).settings.draftMode).toBeUndefined();
   });
 
-  it('defaults an absent mode to Copypasta', () => {
-    expect(migrateProject(project()).settings.draftMode).toBe('paste');
+  it('leaves an absent mode unselected on an unstarted site', () => {
+    expect(migrateProject(project()).settings.draftMode).toBeUndefined();
+  });
+
+  it('defaults unknown or absent mode to Copypasta once work exists', () => {
+    const p = project();
+    p.settings.workType = 'UX design';
+    expect(migrateProject(p).settings.draftMode).toBe('paste');
   });
 
   it('isDraftMode knows the four modes that work today', () => {
@@ -125,7 +133,7 @@ describe('effectiveDraftMode', () => {
       expect(effectiveDraftMode(p, true)).toBe(mode);
       expect(nerdUnavailable(p, false)).toBe(false);
     }
-    expect(effectiveDraftMode(project(), false)).toBe('paste');
+    expect(effectiveDraftMode(project(), false)).toBe('api');
   });
 });
 

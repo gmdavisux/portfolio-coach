@@ -3,14 +3,14 @@ import { validCrop } from './crop.ts';
 import { factInsertAt, factSections, hasLede, headerItems, toCols } from './blocks.ts';
 import { nextSectionId, syncTitleFollowers } from './edit.ts';
 import { addEdited } from './merge.ts';
-import { isDraftMode } from './draft-mode.ts';
+import { isDraftMode, projectNotStarted } from './draft-mode.ts';
 import { presentAsOf } from './questions.ts';
 import { LEGACY_DEFAULT_SITE_STYLE, resolveStyle } from './style.ts';
 import { ensureDesignState } from './design.ts';
 import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
 import type { FileBlock, PageDraft, PortfolioPageV1, SiteProject, VideoBlock } from './types.ts';
-import { extOf, validStoredVideo } from './file-video.ts';
+import { extOf, validCoverIdentity, validStoredVideo } from './file-video.ts';
 
 const dropNewRow = (o: object) => { delete (o as { newRow?: unknown }).newRow; };
 const isNewRowPath = (path: string) => path.endsWith('.newRow');
@@ -92,6 +92,13 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
   if (!p.files) delete p.files;
   p.videos = cleanMedia(p.videos, (b) => {
     if (typeof b.url !== 'string') b.url = '';
+    // Cover origin: keep only a known source, with the video it belongs
+    // to where the refetch rules need it. Anything else drops back to
+    // absent, which reads as the person's own cover when bytes exist.
+    if (b.coverSource === 'custom') delete b.coverFor;
+    else if (b.coverSource === 'provider' || b.coverSource === 'none') {
+      if (!validCoverIdentity(b.coverFor)) { delete b.coverSource; delete b.coverFor; }
+    } else { delete b.coverSource; delete b.coverFor; }
     if (!b.videoId && !b.url) return true; // an empty frame waiting for an address
     return validStoredVideo(b);
   });
@@ -180,9 +187,14 @@ export function migrateProject(project: SiteProject): SiteProject {
   // on older saves; presentAsOf reads it as consultant, the old assumption.
   if (p.settings.presentAs !== 'employee' && p.settings.presentAs !== 'consultant' && p.settings.presentAs !== 'either')
     delete p.settings.presentAs;
-  // Draft mode: keep a mode this build knows. Absent or unknown defaults
-  // to Copypasta, the selection the closed mode card starts with.
-  if (!isDraftMode(p.settings.draftMode)) p.settings.draftMode = 'paste';
+  // Draft mode: keep a mode this build knows. Absent/unknown on a site
+  // with work under way becomes Copypasta, the behavior those projects
+  // already had. A wholly unstarted site stays unselected, so first run
+  // can offer Robot expanded without pretending it is connected.
+  if (!isDraftMode(p.settings.draftMode)) {
+    if (projectNotStarted(p)) delete p.settings.draftMode;
+    else p.settings.draftMode = 'paste';
+  }
   // Footer credit: keep a real boolean. Absent or anything else
   // defaults to true, so older saves keep the credit they had.
   if (typeof p.settings.showCredit !== 'boolean') p.settings.showCredit = true;

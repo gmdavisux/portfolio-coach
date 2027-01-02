@@ -11,16 +11,21 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
 
 ## How to use it
 
-1. **Pick how to draft text.** The card at the top of Build offers four ways,
-   site-wide. Change anytime.
-   - **Paste my facts into an AI** (Copypasta mode, default): no setup. The
-     app builds a prompt, you paste it into ChatGPT, Claude, or any AI you
+1. **Pick how to draft text.** On a new site the left drawer shows only
+   this choice, with Robot expanded first. Change anytime later.
+   - **Connect with an API key** (Robot mode, recommended): drafting happens in the app.
+     Paste a free Gemini API key in place; the radio selects only once
+     connected. Then pick from three curated Gemini models, with the
+     recommended Flash-Lite first for its larger free allowance. The key
+     and model choice stay in your browser.
+   - **Paste my facts into an AI** (Copypasta mode): no setup. The app
+     builds a prompt, you paste it into ChatGPT, Claude, or any AI you
      choose, then paste the reply back.
-   - **Connect with an API key** (Robot mode): drafting happens in the app.
-     Needs a free Gemini API key. The key stays in your browser.
    - **Use AI on this computer** (Nerd mode): needs Ollama set up, and the
-     app running locally. Your answers stay on this computer.
-   - **Write it myself** (Animal mode): no AI. Switch later anytime.
+     app running locally. Setup expands in place like Robot. Your answers
+     stay on this computer.
+   - **Write it myself** (Animal mode): no AI. Your answers become the
+     page by rule (see step 3). Switch later anytime.
 2. **Answer the questions** for each page: Home, About / Services, case
    studies, Contact. Use the page menu at the top left to switch pages and
    add new ones. Say what kind of work you do and how you present (employee,
@@ -28,7 +33,14 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    You only build the pages you want. A page you never start is not counted
    against you.
 3. **Draft the page.** Copy the prompt into your AI and paste the reply back,
-   or let a connected mode draft in place. The app checks every reply against
+   let a connected mode draft in place, or in Animal mode press **Make page
+   from my answers**: known answers land in the headline, subtitle, intro,
+   and headed sections, described images become slots to fill, and free
+   text is split by rule (blank-line paragraphs, Markdown or short-line
+   headings, lists, metric lines as Results). Markdown is honored, never
+   required, and your words are never rewritten. Guesses are yours to
+   review and edit in the preview; updating from changed answers keeps
+   hand edits and names conflicts, like an AI revise. The app checks every reply against
    a strict schema and lists anything missing in plain words. It never
    invents facts. Missing proof becomes a question for you, not a guess.
 4. **Edit in the preview.** Click any text to edit it. Select words to make
@@ -37,8 +49,10 @@ Try it: [usersimple.com/portfolio-coach](https://usersimple.com/portfolio-coach/
    replace, caption, describe, outline, or remove it. The insert controls
    also add a **file download** (a PDF or document up to 10 MB, shown as a
    download card) and a **video** (a YouTube or Vimeo address, shown
-   click-to-play under a cover you choose; nothing loads from the provider
-   until play is pressed, in the preview or on the published page). An empty
+   click-to-play under a cover fetched once from the provider and stored
+   in the project, or your own cover image; nothing loads from the
+   provider until play is pressed, in the preview or on the published
+   page). An empty
    image or file block opens the file picker when clicked; an empty video
    block takes its address right in the block. Your hand edits are
    tracked and protected: when the AI revises, your words stay yours, and
@@ -88,8 +102,7 @@ What leaves your browser depends on the draft mode:
 - **Copypasta:** nothing leaves until you paste the prompt into an AI you
   choose. What that AI does with it is between you and them.
 - **Robot:** your answers and the prompt go to Google Gemini. Your API key
-  stays in this browser and is sent only to Google. On the free tier, Google
-  may use what you send to improve its products.
+  stays in this browser and is sent only to Google.
 - **Nerd:** answers never leave this computer.
 - **Animal:** nothing leaves.
 
