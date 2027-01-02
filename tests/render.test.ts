@@ -301,19 +301,23 @@ describe('editable preview markup', () => {
 });
 
 describe('insert zones in the editable preview', () => {
-  it('puts a zone before each row and after the last, carrying the section to insert before', () => {
+  it('puts one zone per insertion point, carrying the section to insert before', () => {
     const p = filledExample();
     const c = p.pages.find((x) => x.pageType === 'caseStudy')!.content!;
     const preview = renderPage(p, c, {}, { inlineCss: true, editable: true });
     const zones = [...preview.matchAll(/data-pc-insert="(\d+)"/g)].map((m) => Number(m[1]));
     const rows = packRows(pageBlocks(c));
-    expect(zones).toHaveLength(rows.length + 1);
-    expect(zones.at(-1)).toBe(c.sections.length);
-    rows.forEach((row, i) => {
+    const rowKs = rows.map((row) => {
       const first = row[0];
-      const k = first.kind === 'text' ? first.sectionIndex : c.images[first.imageIndex].sectionIndex;
-      expect(zones[i]).toBe(k);
+      return first.kind === 'text' ? first.sectionIndex : c.images[first.imageIndex].sectionIndex;
     });
+    // One zone per insertion point: consecutive rows that map to the same
+    // section index share the first zone, and the end zone appears only
+    // when it is a new insertion point.
+    const expected = [...rowKs.filter((k, i) => i === 0 || k !== rowKs[i - 1])];
+    if (expected.at(-1) !== c.sections.length) expected.push(c.sections.length);
+    expect(zones).toEqual(expected);
+    expect(new Set(zones).size).toBe(zones.length);
     // Each zone has one "+" button (a dotted rectangle, like the Add Fact button) that opens a menu.
     expect(preview).toMatch(/<button[^>]*data-pc-insert-btn[^>]*aria-expanded="false"[^>]*>\+<\/button>/);
     expect(preview).toContain('data-pc-add="text">Add text block</button>');
