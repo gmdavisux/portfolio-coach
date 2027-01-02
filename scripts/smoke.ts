@@ -2867,15 +2867,27 @@ try {
       await route.fulfill({ status: 200, contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' }, body: coverPng });
     }
   });
-  const videoSettled = () => page.waitForFunction(() => {
+  // Settled means the panel finished applying this exact address.
+  // The preview iframe reloads separately, so preview counts below
+  // wait for their own condition instead of asserting instantly.
+  const videoSettled = (expectedUrl: string) => page.waitForFunction((url) => {
     const input = document.querySelector<HTMLInputElement>('[data-testid="panel-video-url"]');
     const status = document.querySelector('[data-video-url-status]');
-    return !!input && !input.disabled && status?.textContent !== 'Adding video…';
-  });
+    return !!input && input.value === url && !input.disabled
+      && status?.textContent !== 'Adding video…'
+      && status?.textContent !== 'Checking Vimeo…';
+  }, expectedUrl);
+  const videoPreviewCount = (selector: string, count: number, videoId: string) =>
+    page.waitForFunction(({ selector, count, videoId }) => {
+      const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+      return !!doc?.body
+        && !!doc.querySelector(`.pc-video[data-pc-video-embed*="${videoId}"]`)
+        && doc.querySelectorAll(selector).length === count;
+    }, { selector, count, videoId });
   await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   await urlBox.press('Tab');
   await mediaFrame.locator('.pc-video-cover').waitFor();
-  await videoSettled();
+  await videoSettled('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert(ytCalls.join(' ') === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
     'YouTube cover tries maxresdefault then hqdefault');
   assert((await urlBox.inputValue()) === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -2883,17 +2895,26 @@ try {
   assert(!(await page.getByTestId('panel-remove-cover').isDisabled()),
     'fetched cover enables Remove in the panel');
   // A custom cover is never replaced by a fetched one.
+  const fetchedCoverSrc = await mediaFrame.locator('.pc-video-cover').getAttribute('src');
   await page.getByTestId('panel-video-cover').setInputFiles('scripts/fixtures/hero.png');
-  await mediaFrame.locator('.pc-video-cover').waitFor();
+  // A cover already shows, so wait until it is the custom one: storing
+  // it revokes the fetched cover's blob and the preview reloads.
+  await page.waitForFunction((oldSrc) => {
+    const doc = document.querySelector<HTMLIFrameElement>('[data-testid=preview]')?.contentDocument;
+    const src = doc?.querySelector('.pc-video-cover')?.getAttribute('src');
+    return !!src && src !== oldSrc;
+  }, fetchedCoverSrc);
   ytCalls.length = 0;
   await urlBox.fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await urlBox.press('Tab');
-  await videoSettled();
+  await videoSettled('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await videoPreviewCount('.pc-video-cover', 1, 'aqz-KE-bpKQ');
   assert(ytCalls.length === 0, 'changing the address does not fetch over a custom cover');
   assert((await mediaFrame.locator('.pc-video-cover').count()) === 1, 'custom cover survives the address change');
   await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   await urlBox.press('Tab');
-  await videoSettled();
+  await videoSettled('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await videoPreviewCount('.pc-video-cover', 1, 'dQw4w9WgXcQ');
   assert(ytCalls.length === 0, 'changing back still does not fetch over a custom cover');
   // Removing the cover sticks for this video; another video fetches,
   // and a failed fetch keeps the video with a plain note and field.
@@ -2901,7 +2922,8 @@ try {
   await mediaFrame.locator('.pc-video-field').waitFor();
   await urlBox.fill('https://youtu.be/dQw4w9WgXcQ');
   await urlBox.press('Tab');
-  await videoSettled();
+  await videoSettled('https://youtu.be/dQw4w9WgXcQ');
+  await videoPreviewCount('.pc-video-field', 1, 'dQw4w9WgXcQ');
   assert(ytCalls.length === 0, 'removed cover is not refetched for the same video');
   assert((await mediaFrame.locator('.pc-video-cover').count()) === 0, 'plain field shows after removal');
   ytMode = 'fail';
@@ -2909,6 +2931,7 @@ try {
   await urlBox.press('Tab');
   await page.waitForFunction(() =>
     document.querySelector('[data-video-url-status]')?.textContent?.includes('Could not fetch the YouTube cover image'));
+  await videoPreviewCount('.pc-video-field', 1, 'aqz-KE-bpKQ');
   assert((await mediaFrame.locator('.pc-video-field').count()) === 1,
     'failed cover fetch keeps the video on a plain field');
   assert((await urlBox.inputValue()) === 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
@@ -2918,7 +2941,7 @@ try {
   await urlBox.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   await urlBox.press('Tab');
   await mediaFrame.locator('.pc-video-cover').waitFor();
-  await videoSettled();
+  await videoSettled('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert(ytCalls.length === 1 && ytCalls[0].includes('maxresdefault'),
     'changing to another video fetches its cover again');
   await page.unroute('https://i.ytimg.com/**');
