@@ -10,6 +10,7 @@
 // to keep the person's block order across a revise (see reorderSectionsToCurrent).
 import type { Conflict, PortfolioPageV1 } from './types.ts';
 import { toCols, widthPhrase } from './blocks.ts';
+import { syncPageLayout } from './layout.ts';
 
 const TOP = ['title', 'subtitle', 'metaDescription', 'navLabel', 'slug', 'includeInNav'] as const;
 const SECTION = ['heading', 'body', 'width', 'headingLevel', 'bodyStyle', 'breakBefore'] as const;
@@ -225,6 +226,11 @@ function reinsertHandAdded(current: PortfolioPageV1, incoming: PortfolioPageV1):
   // into the header row (put back above) keep their places. Items whose
   // block did not survive drop out in headerItems when rendered.
   if (current.header) p.header = structuredClone(current.header);
+  // The body layout is the person's too: rows, columns, and stacks keep
+  // their membership for surviving blocks. The AI reply never carries a
+  // layout (extract drops it), and mergeRevision reconciles the stored
+  // one with the merged flat data before returning.
+  if (current.layout) p.layout = structuredClone(current.layout);
   current.facts.forEach((f, i) => {
     if (!f.handAdded) return;
     p.facts.splice(Math.min(i, p.facts.length), 0, structuredClone(f));
@@ -290,6 +296,10 @@ export function mergeRevision(current: PortfolioPageV1, incoming: PortfolioPageV
     kept.push(basePath);
     if (!same(mine, ai)) conflicts.push({ path: basePath, label: fieldLabel(current, path), mine, ai });
   }
+  // Reconcile the preserved layout with the merged page: surviving
+  // blocks keep their columns, removed blocks purge out, and genuinely
+  // new AI blocks are placed beside their flat-order neighbors.
+  syncPageLayout(page);
   return { page, conflicts, dropped, edited: kept };
 }
 

@@ -203,6 +203,39 @@ export interface HeaderLayout {
   widths?: Partial<Record<HeaderField, Width>>;
 }
 
+/** Stable reference to one body block, by kind and stable block id. */
+export type BlockKey = `text:${string}` | `image:${string}` | `file:${string}` | `video:${string}`;
+
+/**
+ * One column in a body row. A column contains blocks stacked vertically
+ * in reading order; every block in the column shares the column span.
+ * Column widths are structure and carry across designs.
+ */
+export interface LayoutColumn {
+  id: string;
+  span: Width;
+  blocks: BlockKey[];
+}
+
+/** One body row: columns side by side on desktop, stacked column by
+ *  column on narrow screens. Row alignment is a per-design fiddle and
+ *  deliberately does not live here. */
+export interface LayoutRow {
+  id: string;
+  columns: LayoutColumn[];
+}
+
+/**
+ * Body layout by reference, following the header-layout precedent:
+ * content stays in sections/images/files/videos, structure lives here.
+ * Absent on older saves and AI replies; migration derives it from the
+ * legacy flat packing. The header row and the intro stay outside it.
+ */
+export interface PageLayout {
+  version: 1;
+  rows: LayoutRow[];
+}
+
 /** The hand-back block the AI returns (```portfolio-page). */
 export interface PortfolioPageV1 {
   schemaVersion: 1;
@@ -223,6 +256,8 @@ export interface PortfolioPageV1 {
   videos?: VideoBlock[];
   /** Header section layout. Missing on older saves and AI replies; absent means as designed. */
   header?: HeaderLayout;
+  /** Body row/column layout. Missing on older saves and AI replies; migration derives it. */
+  layout?: PageLayout;
   openQuestions: string[];
   assumptions: string[];
   facts: Fact[];

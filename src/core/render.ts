@@ -9,7 +9,8 @@ import { siteCss } from './style.ts';
 import { resolvedDesign, type DesignChoice, type ResolvedDesign } from './design.ts';
 import { captionOverrideStyle, figureOverrideStyle, imageOverrideStyle, sectionOverrideStyle, styleAttr, textOverrideStyle } from './inspector.ts';
 import type { ElementOverride } from './types.ts';
-import { blockSectionIndex, headerFieldWidth, headerItemKey, headerItems, mediaAt, mediaWidth, sectionWidth, widthClass, hasLede, headingLevels, packRows, pageBlocks, type Block } from './blocks.ts';
+import { blockSectionIndex, headerFieldWidth, headerItemKey, headerItems, mediaAt, mediaWidth, sectionWidth, widthClass, hasLede, headingLevels, pageBlocks, type Block } from './blocks.ts';
+import { blockKey, normalizeLayout, type LayoutRow } from './layout.ts';
 import { widthBarHtml } from './width-bar.ts';
 import { icon } from './icons.ts';
 import { splitTitle } from './titles.ts';
@@ -366,11 +367,12 @@ function textVisible(s: Section): boolean {
   return (!!s.heading?.trim() && s.headingLevel !== 'none') || (!!s.body.trim() && s.bodyStyle !== 'none');
 }
 
-function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>): string {
+function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, levels: ReturnType<typeof headingLevels>, inStack = false): string {
   // A full-width text block starts at the design's reading measure, as a
   // block span the person can widen, not a hidden max-width on the text
-  // inside a wider block. The text always fills its block.
-  const measureSpan = b.kind === 'text' && b.width >= 12
+  // inside a wider block. The text always fills its block. Inside a
+  // stacked column the column span is the measure, so text fills it.
+  const measureSpan = !inStack && b.kind === 'text' && b.width >= 12
     ? { classic: 12, editorial: 8, gallery: 6, index: 7, idesign: p.pageType === 'home' ? 8 : 9, darkroom: 7 }[ctx.design.preset.id]
     : b.width;
   const centerCls = ctx.design.preset.id === 'idesign' && b.kind === 'text'
@@ -418,10 +420,10 @@ function blockHtml(ctx: Ctx, p: PortfolioPageV1, b: Block, prefix: string, level
   // text bursts. The break is plain by default (the image itself bleeds);
   // an explicit framed/field override still wins. Narrower images keep the
   // design's field-backed default and their place in the row.
-  const galBreak = ctx.design.slots.caseStudy === 'bleed-breaks' && p.pageType === 'caseStudy' && b.width >= 12;
+  const galBreak = !inStack && ctx.design.slots.caseStudy === 'bleed-breaks' && p.pageType === 'caseStudy' && b.width >= 12;
   // Darkroom: a full-width image breaks edge to edge on any page, the
   // photograph at viewport width between reading-column text.
-  const drBreak = ctx.design.slots.caseStudy === 'photo-bleed' && b.width >= 12;
+  const drBreak = !inStack && ctx.design.slots.caseStudy === 'photo-bleed' && b.width >= 12;
   return `      <div class="${cls}${bleedClass(iov)}${galBreak ? ' pc-gal-break' : ''}${drBreak ? ' pc-dr-break' : ''}"${styleAttr(sectionOverrideStyle(iov))}${ed(ctx, `data-pc-block="image" data-pc-image="${b.imageIndex}" tabindex="0"`)}>${widthControls(ctx, b)}${figure(ctx, p, b.imageIndex, prefix, '', false, galBreak || drBreak ? 'plain' : ctx.design.preset.imageTreatment)}</div>`;
 }
 
@@ -442,8 +444,12 @@ function insertZone(ctx: Ctx, k: number, atEnd = false, breakBlock?: Block): str
 }
 
 /**
- * Text and image blocks in order, packed into grid rows (12 columns). Full = span 12,
- * half = span 6, third = span 4; every block spans all 12 on phones.
+ * Body blocks in their stored layout: rows of columns, columns holding
+ * blocks stacked vertically. A one-block column is display:contents, so
+ * the block itself stays the grid item and migrated pages keep their
+ * exact legacy geometry; a stacked column is the grid item, spanning
+ * its columns on desktop and all 12 on phones, where columns read
+ * column by column in DOM order.
  * In the editable preview, each row sits in a wrapper that carries the row's margin, and an
  * insert zone sits inside that wrapper over the gap above the row (the last wrapper also
  * holds the zone for after the last row), carrying the section index a new block would go
@@ -458,16 +464,33 @@ function blocksHtml(ctx: Ctx, p: PortfolioPageV1, prefix: string): string {
   // click it and add an element back. Images attached to the section are separate blocks
   // and stay either way.
   const blocks = ctx.opts.editable ? pageBlocks(p, visible) : pageBlocks(p, visible).filter((b) => b.kind !== 'text' || textVisible(p.sections[b.sectionIndex]));
-  const rows = packRows(blocks);
-  const rowHtml = (row: Block[]) => {
-    const inner = row.map((b) => blockHtml(ctx, p, b, prefix, levels)).join('\n');
-    return `    <div class="pc-row">\n${inner}\n    </div>`;
+  const byKey = new Map(blocks.map((b) => [blockKey(p, b), b]));
+  // The stored layout, reconciled with current flat data, filtered to
+  // the blocks this render shows. Columns left empty dissolve here too.
+  const rows: LayoutRow[] = normalizeLayout(p).rows
+    .map((row) => ({
+      id: row.id,
+      columns: row.columns
+        .map((col) => ({ ...col, blocks: col.blocks.filter((k) => byKey.has(k)) }))
+        .filter((col) => col.blocks.length),
+    }))
+    .filter((row) => row.columns.length);
+  const rowHtml = (row: LayoutRow) => {
+    const stacked = row.columns.some((c) => c.blocks.length > 1);
+    const inner = row.columns.map((col) => {
+      const ids = ed(ctx, `data-pc-layout-row="${esc(row.id)}" data-pc-layout-column="${esc(col.id)}"`);
+      if (col.blocks.length === 1)
+        return `      <div class="pc-layout-col"${ids}>\n${blockHtml(ctx, p, byKey.get(col.blocks[0])!, prefix, levels)}\n      </div>`;
+      const stack = col.blocks.map((k) => blockHtml(ctx, p, byKey.get(k)!, prefix, levels, true)).join('\n');
+      return `      <div class="pc-layout-col pc-layout-stack ${widthClass(col.span)}"${ids}>\n${stack}\n      </div>`;
+    }).join('\n');
+    return `    <div class="pc-row${stacked ? ' pc-row-stacked' : ''}">\n${inner}\n    </div>`;
   };
   if (!ctx.opts.editable) return rows.map(rowHtml).join('\n');
   if (!rows.length) return `    <div class="pc-insert-empty">${insertZone(ctx, 0)}</div>`;
   const parts: string[] = [];
   rows.forEach((row, ri) => {
-    const first = row[0];
+    const first = byKey.get(row.columns[0].blocks[0])!;
     // A new block goes before the section this row starts with: the text
     // block's own index, or the section the first image sits on.
     const k = blockSectionIndex(p, first);

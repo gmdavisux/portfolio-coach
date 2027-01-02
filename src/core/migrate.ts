@@ -11,6 +11,7 @@ import { siteNameVariants } from './site-text.ts';
 import { splitTitle } from './titles.ts';
 import type { FileBlock, PageDraft, PortfolioPageV1, SiteProject, VideoBlock } from './types.ts';
 import { extOf, validCoverIdentity, validStoredVideo } from './file-video.ts';
+import { syncPageLayout } from './layout.ts';
 
 const dropNewRow = (o: object) => { delete (o as { newRow?: unknown }).newRow; };
 const isNewRowPath = (path: string) => path.endsWith('.newRow');
@@ -126,6 +127,11 @@ export function migratePage(c: PortfolioPageV1, siteNames: string[]): PortfolioP
       if (split.extra.length) p.subtitle = split.extra.join(' · ');
     }
   }
+  // Body layout: derive rows/columns from legacy packing when absent,
+  // reconcile a stored layout with the flat data when present. Runs
+  // last, after ids, widths, facts, and header cleanup, and is
+  // idempotent: migrating a migrated page changes nothing.
+  syncPageLayout(p);
   return p;
 }
 

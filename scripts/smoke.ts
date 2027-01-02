@@ -1673,9 +1673,9 @@ try {
   assert(built.includes('Edited in the <strong>Edit</strong> tab.'), 'built page has the Edit-tab text');
   assert(built.includes('<title>Pocket Loop: edited in place | Reyes Studio</title>'), 'built page has the edited title and site-name override');
   assert(built.includes('alt="Pocket Loop on a bag, edited alt"'), 'built page has the edited alt text');
-  assert(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
+  assert(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Why it mattered<\/h2>[\s\S]*?<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">\s*<div class="pc-text">\s*<h2>Approach<\/h2>/.test(built), 'built page: half + half still share a row');
   assert(!/pc-newrow|data-pc-newrow|New row/.test(built), 'built page has no new-row markup');
-  assert(/<div class="pc-row">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="pc-col pc-w-8 pc-block">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
+  assert(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?<h2>Made to be molded<\/h2>[\s\S]*?<div class="pc-layout-col">\s*<div class="pc-col pc-w-8 pc-block">[\s\S]*?<h2>Outcome<\/h2>/.test(built), 'built page has a 1/3 + 2/3 row set from Preview + Edit');
   assert(/pc-head-row[\s\S]*<h1 class="pc-display-page pc-headline">Pocket Loop: edited in place<\/h1>[\s\S]*<p class="pc-subtitle[^"]*">Helion Tools · Product design · 2024<\/p>/.test(built), 'built case study: headline-only h1 with the details below');
   assert(!built.includes('pc-hero"') && readFileSync(join(ART, 'site/index.html'), 'utf8').includes('pc-hero'), 'dark header band only on home');
   assert(!/data-pc-|contenteditable|pc-wctl|tabindex/.test(built), 'built page has no editing markup');
@@ -2141,7 +2141,7 @@ try {
   const rowsBefore = await rowCount();
   const shared = await frame.locator('.pc-row').evaluateAll((rows) => {
     for (const r of rows.slice(1)) {
-      const first = r.querySelector(':scope > .pc-block');
+      const first = r.querySelector('.pc-block');
       if (first?.getAttribute('data-pc-block') === 'text') return first.getAttribute('data-pc-section');
     }
     return null;

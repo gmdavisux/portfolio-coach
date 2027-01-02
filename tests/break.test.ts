@@ -42,9 +42,11 @@ describe('break: layout and markup', () => {
     expect(out).not.toMatch(/break|data-pc-|contenteditable|pc-break/i);
     expect(out.match(/<div class="pc-row">/g)).toHaveLength(9); // 8 rows before, one more now
     expect(exported(base()).match(/<div class="pc-row">/g)).toHaveLength(8);
-    expect(out).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?The problem[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?Approach/);
+    expect(out).toMatch(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?The problem[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?Approach/);
     const css = buildSite(project).files.find((f) => f.path === 'assets/site.css')!.content as string;
-    expect(css).not.toMatch(/break/i);
+    // Print CSS legitimately uses break-after/break-inside; the row
+    // break itself must leave no class, attribute, or rule behind.
+    expect(css).not.toMatch(/pc-break|data-pc-break|breakBefore/i);
   });
   it('builds the same rows in the zip as in Preview', () => {
     const p = structuredClone(project);

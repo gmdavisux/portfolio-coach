@@ -245,7 +245,7 @@ describe('width layout in the built site', () => {
 
   it('puts two half-width sections in one row of span-6 columns (stacking on mobile)', () => {
     const html = cs();
-    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>Approach<\/h2>/);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>The problem<\/h2>[\s\S]*?<div class="pc-layout-col">\s*<div class="pc-col pc-w-6 pc-block">[\s\S]*?<h2>Approach<\/h2>/);
     // the two halves share exactly one row; the next block (full) starts another
     const row = [...html.matchAll(/<div class="pc-row">([\s\S]*?)\n    <\/div>/g)][1][1]; // first row is the top image
     expect(row.match(/pc-w-6/g)).toHaveLength(2);
@@ -260,7 +260,7 @@ describe('width layout in the built site', () => {
     c.sections[1].width = 4;
     c.sections[2].width = 8;
     const html = cs(p);
-    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?The problem[\s\S]*?<div class="pc-col pc-w-8 pc-block">[\s\S]*?Approach/);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-4 pc-block">[\s\S]*?The problem[\s\S]*?<div class="pc-layout-col">\s*<div class="pc-col pc-w-8 pc-block">[\s\S]*?Approach/);
     expect(rowsOf(html)[1]).toEqual([4, 8]);
   });
 
@@ -281,7 +281,7 @@ describe('width layout in the built site', () => {
     c.sections[5].width = 4;
     const html = cs(p);
     expect(html.match(/pc-col pc-w-4 pc-block/g)!.length).toBeGreaterThanOrEqual(3);
-    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-col pc-w-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?pc-w-4[\s\S]*?Outcome/);
+    expect(html).toMatch(/<div class="pc-row">\s*<div class="pc-layout-col">\s*<div class="pc-col pc-w-4[^"]*">[\s\S]*?Made to be molded[\s\S]*?pc-w-4[\s\S]*?Outcome/);
   });
 
   it('wraps full blocks as span 12 and uses the width set on the top image', () => {

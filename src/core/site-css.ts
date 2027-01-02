@@ -76,6 +76,16 @@ button{font-family:inherit;font-size:inherit;line-height:inherit}
 .pc-row{display:grid;grid-template-columns:repeat(12,1fr);column-gap:1.5rem;padding:1.5rem .75rem 0;margin:2rem 0}
 .pc-col{grid-column:span 12;min-width:0}
 @media (min-width:992px){.pc-w-1{grid-column:span 1}.pc-w-2{grid-column:span 2}.pc-w-3{grid-column:span 3}.pc-w-4{grid-column:span 4}.pc-w-5{grid-column:span 5}.pc-w-6{grid-column:span 6}.pc-w-7{grid-column:span 7}.pc-w-8{grid-column:span 8}.pc-w-9{grid-column:span 9}.pc-w-10{grid-column:span 10}.pc-w-11{grid-column:span 11}.pc-w-12{grid-column:span 12}}
+/* Body layout columns. A one-block column is display:contents, so the
+   block itself remains the row's grid item and migrated pages keep
+   their exact legacy geometry. A stacked column is the grid item
+   (pc-col pc-w-N): natural heights, top-aligned, no cropping to align
+   column bottoms. The stack gap matches today's 56px row separation
+   until the rhythm controls land. On narrow screens columns stack
+   column by column in DOM order with the same separation. */
+.pc-layout-col{display:contents}
+.pc-layout-stack{display:flex;flex-direction:column;gap:3.5rem;align-self:start}
+@media (max-width:991px){.pc-row-stacked{row-gap:3.5rem}}
 /* The header section: headline, subtitle, intro, and any blocks added
    into the header are items in one 12-column row, their own section.
    Body rows below never wrap onto it. A field with no width set keeps
@@ -131,6 +141,7 @@ main,.pc-container,.pc-content{max-width:none!important}
 .pc-hero,.pc-head{background:#fff!important;color:#000!important;padding-top:0!important}
 .pc-hero *,.pc-head *{color:#000!important}
 .pc-row{display:block!important;margin:1rem 0!important}
+.pc-layout-stack{display:block!important}
 .pc-block{width:100%!important;max-width:none!important;transform:none!important;margin-left:0!important;margin-right:0!important;left:auto!important;right:auto!important}
 figure{margin-left:0!important;margin-right:0!important;display:block!important;width:100%!important}
 .pc-caption,figcaption{padding-left:0!important;padding-right:0!important;width:auto!important;max-width:none!important}
